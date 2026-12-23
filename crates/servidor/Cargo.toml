@@ -1,0 +1,31 @@
+[package]
+name = "orbita-servidor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Servidor de Órbita: sesiones, bandeja y tiempo real"
+
+[dependencies]
+orbita-datos = { path = "../datos" }
+orbita-intenciones = { path = "../intenciones" }
+orbita-red = { path = "../red" }
+orbita-vista = { path = "../vista" }
+argon2 = "0.6"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
+getrandom = "0.4"
+# Las mismas opciones que ya pide la librería de WhatsApp: no compila nada de más.
+rustls = { version = "0.23", default-features = false }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = { version = "0.11.3", default-features = false }
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+
+[dev-dependencies]
+# Sin opciones por defecto: si las pruebas piden más que el programa, se recompila la librería de WhatsApp.
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
+tower = { version = "0.5", features = ["util"] }

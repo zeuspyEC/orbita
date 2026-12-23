@@ -1,0 +1,12 @@
+[package]
+name = "orbita-intenciones"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Qué pide un cliente en su mensaje. Solo lee texto: sin base, sin red y sin IA"
+
+[dependencies]
+regex = { version = "1", default-features = false, features = ["std"] }
+unicode-normalization = "0.1"

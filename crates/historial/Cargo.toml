@@ -1,0 +1,8 @@
+[package]
+name = "orbita-historial"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Cuentas sobre los lotes de historial, sin red ni datos personales en la salida"

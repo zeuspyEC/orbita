@@ -1,0 +1,13 @@
+DROP TABLE campana_destinos;
+DROP TABLE campanas;
+DROP TABLE decisiones;
+UPDATE contactos SET etapa = NULL WHERE etapa = 'sin_respuesta';
+ALTER TABLE contactos DROP CONSTRAINT contactos_etapa_check;
+ALTER TABLE contactos ADD CONSTRAINT contactos_etapa_check CHECK (etapa IN ('interesado', 'negociando', 'vendido', 'descartado'));
+ALTER TABLE contactos DROP ignorado;
+DROP INDEX conversaciones_ayuda;
+ALTER TABLE conversaciones DROP automatico, DROP entregada, DROP calma, DROP ayuda, DROP ayuda_en, DROP retomada_en;
+ALTER TABLE mensajes DROP automatico;
+ALTER TABLE vehiculos DROP matricula;
+DROP TABLE reglas;
+DROP TABLE flujos;

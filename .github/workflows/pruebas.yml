@@ -1,0 +1,36 @@
+# Lo mismo que se corre a mano, en una máquina limpia: si aquí compila y pasa, cualquiera puede montarlo.
+name: Pruebas
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  ORBITA_HILOS: 4
+  CARGO_TERM_COLOR: never
+jobs:
+  nucleo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: interfaz/package-lock.json }
+      - uses: Swatinem/rust-cache@v2
+      - name: Interfaz
+        working-directory: interfaz
+        run: npm ci && npx svelte-check --fail-on-warnings && npm run build
+      - name: Clippy, sin un solo aviso
+        run: rustup component add clippy && bash compilar.sh clippy --workspace --all-targets -- -D warnings
+      - name: Datos, servidor y WhatsApp
+        run: ORBITA_PG_BIN="$(pg_config --bindir)" bash pruebas.sh --no-fail-fast
+      - name: Pantallas en Chrome
+        run: CHROME="$(command -v google-chrome)" ORBITA_PG_BIN="$(pg_config --bindir)" bash pruebas-interfaz.sh
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: capturas, path: target/capturas, if-no-files-found: ignore }

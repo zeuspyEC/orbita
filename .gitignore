@@ -1,0 +1,7 @@
+/target/
+node_modules/
+/interfaz/dist/
+*.db
+*.db-wal
+*.db-shm
+*.log

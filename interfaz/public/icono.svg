@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Órbita">
+  <title>Órbita</title>
+  <!-- Globo de conversación -->
+  <path d="M32 2c16.600 0 30 13.400 30 30S48.600 62 32 62H8c-3.300 0-6-2.700-6-6V32C2 15.400 15.400 2 32 2z" fill="#000000" stroke="#2A2C31" stroke-width="1.500"/>
+  <!-- La «Ó»: cinco redes forman una sola órbita y la tilde es el sol -->
+  <g fill="none" stroke-width="7">
+    <path d="M45.650 30.673A16 16 0 0 1 41.034 45.587" stroke="#3F7BFF"/>
+    <path d="M41.034 45.587A16 16 0 0 1 25.913 49.469" stroke="#58C0FF"/>
+    <path d="M25.913 49.469A16 16 0 0 1 14.683 38.625" stroke="#FF3F90"/>
+    <path d="M14.683 38.625A16 16 0 0 1 18.035 23.377" stroke="#1FF0F5"/>
+    <path d="M18.035 23.377A16 16 0 0 1 32.778 18.243" stroke="#25F48A"/>
+  </g>
+  <circle cx="44" cy="18.500" r="7" fill="#FFB03A"/>
+</svg>

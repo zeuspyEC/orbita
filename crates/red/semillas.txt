@@ -1,0 +1,1096 @@
+# Cómo pide cada cosa la gente que compra carros usados en Quito. Escrito a mano, sin mensajes de clientes.
+# {m} modelo, {marca}, {p} precio, {d} día, {a} año, {c} color, {ciudad}.
+[disponible]
+el {marca}
+y el {marca}
+el {marca} del {a}
+ese {marca} {c}
+un {marca} {m}
+{marca} {m} {a}
+{m} {c} {a}
+el {m} de {p}
+{m}
+el {m}
+un {m}
+y el {m}
+y un {m}
+el {m} todavía está?
+aún tiene el {m}
+todavía lo tiene a la venta
+sigue en venta
+sigue disponible ese carro
+ya vendió el {m}
+ya no tiene ese {m}
+está disponible todavía
+tiene {m}
+tendrá un {m}
+tendrás algún {m} por ahí
+de pronto un {m}
+de casualidad tiene {m}
+no tiene un {m}
+no le queda algún {m}
+quiero un {m}
+busco un {m}
+estoy buscando un {m} del {a}
+me interesa un {m} {c}
+hay {m}
+qué {m} tiene
+algún {m} que tenga
+y {m} no tiene
+y en {marca} qué tiene
+algo en {marca}
+tal vez {marca}
+{m} del {a}
+el {m} {c} ya se fue
+ese ya se vendió
+todavía lo tienen ahí
+hasta cuándo lo tienen
+no está el {m} en la lista
+no veo el {m}
+el {c}
+el de color {c}
+el que publicó en facebook
+el que mostró en el live
+ese {m} del video
+quisiera saber si aún tiene el {m}
+veo que tiene un {m}
+el {m} que está en {p}
+{m} o {m} tiene
+[precio]
+{m} {a} cuánto
+a cuánto el {m} {c}
+y el {m} del {a} en cuánto
+cuánto
+cuánto cuesta el {m}
+cuánto vale ese carro
+qué precio tiene
+en cuánto está el {m}
+en cuánto lo está dando
+en cuánto me sale
+a cómo el {m}
+a cómo está
+qué valor tiene
+cuánto pide por el {m}
+cuánto por el {c}
+precio del {m}
+precios
+cuánto sería
+y ese cuánto
+el {m} cuánto
+cuánto piden por ese
+qué costo tiene
+me da el precio
+cuánto está costando
+valor del {m} por favor
+ayúdeme con el precio
+me ayuda con los precios
+de cuánto estamos hablando
+y el valor
+en qué valor está
+[credito]
+dan crédito
+trabajan con crédito
+financian
+tiene financiamiento
+me lo puede dar a crédito
+con cuánto de entrada
+cuánto es la entrada
+puedo pagar por mes
+se puede pagar en partes
+a cuotas se puede
+las mensualidades de cuánto serían
+trabajan con algún banco
+hacen crédito directo
+una parte ahora y el resto a meses
+no tengo todo el dinero, me financian
+le doy {p} de entrada y el saldo mensual
+dan facilidades de pago
+me da a plazos
+puedo quedar debiendo una parte
+quisiera sacarlo con un préstamo
+letras hacen
+le puedo ir pagando poco a poco
+qué necesito para el crédito
+estoy en la central de riesgo, dan crédito
+le firmo unas letras
+[contado]
+aceptan tarjeta
+con tarjeta de crédito se puede
+pago en efectivo
+es de contado
+cómo sería el pago
+cómo se le paga
+reciben transferencia
+le pago todo de una
+puedo diferir con la tarjeta
+el pago es solo en efectivo
+formas de pago
+se puede pagar con tarjeta diferido
+tengo el dinero en el banco, le transfiero
+de contado en cuánto sale
+tengo el efectivo listo
+[cambio]
+cogen carros en parte de pago
+cogen motos como parte de pago
+reciben otros vehículos por pago
+aceptan otro carro en pago
+la mía es {a}
+yo tengo dos motos
+le puedo dar mi moto más algo de dinero
+le llevo la moto para que la vea
+esa moto se la dejo como parte
+con mi carrito viejo más plata
+qué tal si hacemos cambio
+me interesa el cambio
+le mando fotos del mío para que me diga cuánto
+reciben carro en parte de pago
+me recibe mi carro
+recibe mi moto como parte
+hace cambio con un {m}
+tengo un {m} para dar en parte de pago
+le doy mi moto y la diferencia
+cambio carro por carro
+le interesa un {m} como parte de pago
+yo tengo una moto y quisiera cambiar
+aceptas motos
+cuánto me reconoce por mi carro
+en cuánto me recibe mi {m}
+recibe vehículo de menor valor
+quiero dejar el mío y llevarme otro
+le doy un {m} del {a} más plata
+hacen canje
+pelo a pelo no hace
+por mi moto cuánto me daría
+tengo dos motos que quiero dar por un carro
+mi carro es un {m} del {a}, cuánto me da
+le ofrezco mi moto más dinero encima
+cuánto tendría que darle encima
+de vuelto cuánto me da
+la moto es 2020 papeles al día, le interesa
+ustedes ven el carro mío y me dicen cuánto me dan
+quiero cambiar mi moto por un carrito
+[negociable]
+ayúdeme con este amigo
+hágame el favor con ese precio
+no sea malo mi amigo
+un descuentito
+un precio de amigos
+me ajusta el precio
+apóyeme con el precio que es para trabajar
+para mi hija que se gradúa, ayúdeme con el precio
+me falta un poquito ayúdeme
+y si le pago hoy mismo en cuánto
+con ese dinero me compro uno mejor
+cuánto sería lo último
+lo último en cuánto
+cuánto lo menos
+en cuánto me lo deja
+me hace un descuento
+rebájeme algo
+bájele un poquito
+es negociable
+una ayudita con el precio
+deme la mano con el precio
+no sea malito rebaje
+está muy caro
+se me sale del presupuesto
+un poco menos no se puede
+hasta en cuánto lo deja
+precio final cuánto
+de contado cuánto lo último
+colabóreme con el precio
+me lo deja más barato
+ya lo último para llevarlo
+qué descuento me hace si voy hoy
+algo de rebaja
+haga una rebajita
+quiero que me ayude con el precio, es mi primer carro
+échele la manito
+me parece mucho para ese carro
+debería costar menos con esos detalles
+en {p} estaría bien
+no me alcanza por poquito
+póngale un precio bueno
+[oferta]
+le doy {p}
+le ofrezco {p}
+tengo {p} en mano
+{p} y me lo llevo
+{p} le parece
+qué dice {p}
+unos {p} qué dice
+le doy {p} de una
+si me lo deja en {p} voy ahorita
+{p} de contado
+hay {p}
+{p} cerrado
+en {p} lo compro
+por {p} no me lo deja
+{p} es lo que puedo
+le pongo {p} en la mano
+acepta {p}
+{p} y cerramos trato
+la verdad unos {p}
+no le bajan a {p}
+yo daría hasta {p} por ese
+le caigo con {p}
+[fotos]
+fotos
+me manda fotos
+más fotos por favor
+tiene fotos del interior
+mande foto
+una foto del motor
+páseme las fotos
+envíemelas
+mándemelas
+quiero verlo por dentro
+tiene video
+un videito
+fotos del {m}
+me enseña cómo es
+a ver cómo es por dentro
+quisiera verle mejor
+como para ver
+muéstreme el {m}
+me puede enviar imágenes
+no me llegaron las fotos
+no abren las fotos
+déjeme ver cómo está
+pase las fotos de ese
+fotos reales
+de los asientos una foto
+sí mándeme
+listo envíe
+[tecnico]
+qué año es
+de qué año
+q año
+año
+qué kilometraje tiene
+cuántos kilómetros
+cuánto recorrido
+qué motor tiene
+q cilindraje
+es 1.4 o 1.6
+es manual o automático
+de cuántas puertas es
+a gasolina o diésel
+qué color es
+es {c}
+las características
+información completa del {m}
+los datos del carro
+más detalles del {m}
+qué modelo es
+cuánto de km
+es 4x4
+cuántos caballos
+de cuántas velocidades
+ficha técnica
+qué versión es
+[papeles]
+los papeles están en regla
+tiene los papeles al día
+a nombre de quién está
+el traspaso quién paga
+cuánto cuesta el traspaso
+incluye la notaría
+hacen el traspaso
+los documentos cómo están
+de quién es el carro
+es del dueño o es consignación
+de qué provincia es la placa
+la placa de dónde es
+cuánto demora el traspaso
+firma el dueño directamente
+hay que ir a la notaría
+la matrícula sale a mi nombre
+tiene contrato de compra venta
+quién es el propietario
+papeles originales
+entregan con papeles
+[deuda]
+está endeudadísimo ese carro
+debe bastante ese carro
+cuánto es todo lo que debe
+ya está pagada la matrícula
+cuánto debe
+debe algo de matrícula
+está matriculado
+tiene multas
+cuánto adeuda
+debe matrícula de cuántos años
+está al día en todo
+cuánto hay que pagar de matrícula
+tiene valores pendientes
+qué deudas tiene
+cuántos años debe
+cuánto está debiendo
+ya pasó la revisión este año
+la matrícula hasta qué año está pagada
+debe muchísimo ese carro
+hay que ponerle al día
+tiene algo por pagar
+[garantia]
+dan garantía
+qué garantía me da
+cómo sé que no es estafa
+es confiable
+no es robado
+cómo sé que es seguro
+y si se daña al otro día
+me garantiza el motor
+qué seguridad tengo
+hay mucha estafa por facebook
+no me vaya a hacer perder el viaje
+asegúreme que está bueno
+quién me responde si sale malo
+tienen local fijo
+son una empresa seria
+[estado]
+está para trabajar
+tiene la revisión técnica
+qué tal sale ese carro
+es bueno ese modelo
+no da problemas ese motor
+se abre el techo
+se dañó algo
+la furgoneta aguanta un viaje largo
+en qué estado está
+está bueno
+cómo está de motor
+qué tal está de caja
+tiene algún golpe
+está chocado
+qué fallas tiene
+qué le falta
+hay que arreglarle algo
+cómo está la pintura
+funciona todo
+sirve todo lo eléctrico
+aguanta un viaje largo
+está para viajar
+suena raro
+quema aceite
+las llantas cómo están
+por qué tan barato
+qué detalles tiene
+cómo anda de frenos
+está sano
+jala bien
+no recalienta
+tiene la caja buena
+prende bien en frío
+el freno es a cable o a líquido
+está reparado
+[prueba]
+lo puedo probar
+se puede manejar antes
+puedo dar una vuelta en el carro
+puedo llevar mi mecánico
+quiero que lo revise mi mecánico
+prueba de manejo hacen
+puedo subirlo a un taller para que lo vean
+le puedo pasar por el escáner
+me lo deja probar
+voy con un mecánico
+[ubicacion]
+dónde están
+dónde queda
+ubicación
+la dirección
+mándeme la ubicación
+en qué parte de quito
+en qué parte de quito están
+por dónde es
+dónde lo puedo ver
+cómo llego
+en qué sector
+están en el norte o en el sur
+de qué ciudad son
+queda lejos del trole
+cerca de qué queda
+páseme el mapa
+un punto de referencia
+dónde es el patio
+la calle principal cuál es
+son de quito
+por la avenida principal es
+ayúdeme con la dirección exacta
+dónde le encuentro
+[horario]
+hasta qué hora atienden
+desde qué hora abren
+atienden los domingos
+trabajan sábados
+qué días atienden
+el feriado atienden
+atienden en navidad
+hasta qué hora está
+está abierto ahorita
+a qué hora cierran
+en la noche atienden
+horario de atención
+hoy están atendiendo
+qué horario tienen
+al mediodía están
+[visita]
+mañana estaré por ahí
+el {d} estaremos por allá
+ahí le caigo mañana
+mañana le llego
+me doy un salto el {d}
+mañana paso viendo
+ahí nos vemos mañana
+mañana me asomo
+el {d} subo a quito y paso viendo
+ya bro mañana caigo por ahí
+listo jefe mañana estoy allá
+ando por allá el {d}
+me doy una vuelta mañana
+voy a ir con un amigo
+quiero conocer el patio
+voy a acercarme a verlos
+estoy por el sector puedo pasar
+ya estoy cerca
+ya estoy en la puerta
+no encuentro el local, ya estoy por aquí
+voy a pasar viendo
+quiero ir a verlo
+puedo pasar a verlo
+cuándo lo puedo ver
+voy para allá
+ya estoy afuera
+ya llego
+en media hora estoy ahí
+en 10 minutos llego
+quiero visitarlos
+me gustaría verlo en persona
+voy a pasar por ahí
+quisiera darme una vuelta
+podemos ir a ver el carro
+se puede ver hoy
+paso a ver
+voy con mi esposa a verlo
+vamos a ir a ver
+me acerco al patio
+llego en un rato
+ya salgo para allá
+estoy cerca puedo pasar
+le caigo más tarde
+voy bajando
+estoy en camino
+le visito
+déjeme ver si me llego por allá
+yo vivo cerca me doy una vuelta
+[dia]
+ya mi bro mañana
+listo el {d} sin falta
+dale mañana mismo
+el {d} a primera hora
+si dios quiere el {d}
+el {d} o si no el {d}
+máximo el {d}
+de aquí a unos quince días
+a mediados de semana
+mañana
+el sábado
+hoy en la tarde
+mañana a las 10
+el {d} puedo
+el {d} estoy por ahí
+el {d} en la mañana
+puede ser el {d}
+pasado mañana
+este fin de semana
+a las 3
+tipo 4 de la tarde
+el {d} sin falta
+quedamos el {d}
+el día {d} me acerco
+el {d} tengo libre
+podría ir el {d}
+mejor el {d}
+el {d} o el {d}
+la próxima semana
+para la otra semana
+en estos días le visito
+entre semana
+yo creo que para la otra semana
+[aplaza]
+mañana estaré ocupado
+mañana tengo una reunión
+mañana viajo
+me toca trabajar el {d}
+mañana paso ocupado
+mañana trabajo
+yo mañana trabajo temprano
+no puedo mañana
+a esa hora no puedo
+no me da tiempo
+salgo tarde del trabajo
+cómo podemos hacer
+cómo hacemos
+hoy no alcanzo
+estoy ocupado esos días
+se me complica entre semana
+tengo turno
+trabajo hasta las 6
+no me dan permiso en el trabajo
+no pude ir
+no alcancé a llegar
+se me hizo tarde
+tuve un problema y no pude
+estoy de viaje
+regreso el {d}
+estoy fuera de la ciudad
+solo puedo domingos
+el trabajo no me deja
+[reserva]
+me lo puede tener hasta el {d}
+le doy algo para que no lo venda
+puedo separarlo con {p}
+hágame el favor de guardármelo
+me lo puede separar
+con cuánto lo reservo
+me lo guarda
+apárteme ese carro
+puedo dejar un abono
+le dejo una seña
+no lo venda ya voy
+me espera hasta el {d}
+resérveme el {m}
+con {p} me lo aparta
+cuánto hay que dar para separarlo
+no se lo dé a nadie más
+[avisa]
+si ve alguno por ahí me avisa
+apenas tenga otro así me escribe
+si llega un {m} me escribe por favor
+me avisa cualquier novedad
+cuando salga algo así me pasa la voz
+téngame en cuenta para cuando llegue otro
+me avisa si le llega uno
+cuando tenga uno me escribe
+si ve uno por ahí me avisa
+avíseme cuando le llegue un {m}
+cualquier cosita me avisa si sale
+si le llega un {m} me dice
+esté pendiente si llega
+me tiene en cuenta si entra uno
+cuando ingrese uno así me escribe
+[catalogo]
+ayúdeme enviando porfa
+me ayuda enviando lo que tenga
+me puede ayudar mandando todo
+le han llegado carros nuevos
+le ha llegado algo
+qué otras opciones hay
+de otro tipo tiene
+otros modelos parecidos
+qué carritos me ofrece por ese valor
+quisiera ver todos los que tiene
+páseme todo lo que hay en el patio
+catálogo
+qué carros tiene
+qué tiene disponible
+qué más tiene
+mándeme lo que tenga
+otros carros
+algún otro
+algún otro tipo
+otra opción
+qué otros modelos tiene
+muéstreme lo que hay
+qué le ha llegado
+qué novedades tiene
+tiene más
+la lista de carros
+qué autos vende
+qué ofrece
+todo lo que tenga en stock
+qué hay de nuevo
+qué me ofrece
+envíeme la información de todos
+quiero ver opciones
+qué vehículos maneja
+sobre los carritos
+un pdf
+qué hay por ese precio
+[interes]
+cuente si se puede con ese carro
+cómo haríamos para llevarme ese
+qué me cuenta de ese carrito
+dígame cómo sería
+quiero saber cómo es el proceso para comprar
+cuénteme bien por favor
+explíqueme por escrito por favor
+no puedo oír audios, me lo escribe
+quisiera averiguar por un vehículo
+ese me gusta
+está bonito ese
+qué belleza de carro
+me anoto con ese
+me interesa
+información
+info por favor
+más información
+estoy interesado
+quisiera saber del carro
+le escribo por el carro
+le escribo por el anuncio
+vengo del live
+vi su publicación
+vengo de tiktok
+quiero ese
+este quiero
+me gustó ese
+me encanta
+me puede dar información
+quería averiguar por un carro
+qué más me dice de ese
+cuénteme más
+cómo es
+explíqueme
+qué me puede decir del {m}
+me llamó la atención ese
+esa belleza de carro sigue ahí
+ese mismo
+me indica por favor
+[tipo]
+motos no tiene
+de motos tiene algo
+qué modelos de moto tiene
+del {a}
+modelo {a}
+{a}
+del {a} en adelante
+un carro fuerte para el campo
+algo que aguante el trabajo
+uno bajito de gasolina
+no importa el color
+que tenga aire
+para una señora
+uno que esté bueno de motor
+no muy grande
+para siete personas
+para cargar mercadería
+busco un carro económico
+algo barato
+quiero un carrito para trabajar
+algo para la familia
+uno pequeño
+una camioneta
+camioneta doble cabina
+un jeep
+algo 4x4
+uno automático
+que sea a diésel
+que sea manual
+3 puertas
+de 5 puertas
+1.4
+uno más nuevo
+muy viejo ese
+muchos años
+del {a} para arriba
+para uber
+para indriver
+mi primer carro
+algo que no gaste mucho
+que gaste poca gasolina
+uno para mi hijo
+para mi esposa
+una furgoneta
+una moto
+qué motos tiene
+con cajuela
+sin cajuela
+otro igual a ese pero {c}
+algo más actual
+que consuma poco
+uno que no sea tan viejo
+cuál me recomienda
+cuál me conviene
+algo bueno y barato
+un carrito para aprender a manejar
+[presupuesto]
+tengo {p}
+mi presupuesto es {p}
+hasta {p}
+cuento con {p}
+tengo {p} dólares
+entre {p} y {p}
+no más de {p}
+algo de {p}
+máximo {p}
+con {p} qué me alcanza
+con {p} qué puedo llevar
+{p}
+{p} tengo ahorita
+manejo unos {p}
+por ahí de {p}
+lo que tengo es {p}
+solo tengo {p}
+[viaje]
+estoy lejos, vivo en {ciudad}
+me sale caro el viaje
+cuánto me sale el envío
+en qué me voy hasta allá
+quisiera llevarlo rodando hasta {ciudad}
+me garantizan que llego hasta {ciudad}
+soy de provincia
+soy de {ciudad}
+estoy en {ciudad}
+vengo de lejos
+soy de la costa
+hacen envíos
+me lo pueden mandar
+envían a {ciudad}
+viajo desde {ciudad}
+son varias horas de viaje
+hasta acá pueden venir
+me toca viajar
+cuánto cobran por llevarlo
+no soy de quito
+ustedes pueden venir a verlo acá
+[vende]
+quiero vender mi carro
+me ayuda a vender mi moto
+compran carros
+ustedes compran
+cuánto cobran por vender
+quiero dejar mi carro en consignación
+tengo un {m} para la venta
+recibe carros a comisión
+vendo un {m} del {a}
+me compra mi carro
+qué necesito para dejarlo en su patio
+quiero poner mi carro a la venta con ustedes
+[dato]
+es ex taxi
+fue taxi
+tiene aire acondicionado
+tiene airbag
+es de vidrios eléctricos
+dirección hidráulica
+tiene radio
+cuánto gasta por galón
+cuántos dueños ha tenido
+tiene alarma
+tiene doble llave
+es ensamblado aquí
+tiene techo corredizo
+qué aro tiene
+tiene frenos abs
+tiene cámara de reversa
+cuántos pasajeros entran
+fue chocado alguna vez
+tiene gancho
+es full equipo
+el tablero prende todo
+[despues]
+por el momento no puedo
+por ahora no me alcanza
+me interesaba pero por ahora no puedo
+más adelante cuando junte la plata
+ya los voy a verificar
+ahorita los reviso
+en media hora le confirmo
+en un rato le digo
+ya le reviso y le digo
+déjeme verlo bien y le aviso
+apenas pueda le escribo
+estoy manejando ya le escribo
+dentro de un rato le contesto
+ya mismo le confirmo
+lo converso en la casa y le digo
+cuando cobre le escribo
+luego le aviso
+yo le aviso
+ya le confirmo
+déjeme pensarlo
+voy a consultar con mi esposa
+lo voy a pensar
+más tarde le escribo
+en la noche le escribo
+estoy viendo nomás
+solo estoy viendo
+por ahora no
+todavía estoy ahorrando
+cuando tenga el dinero le aviso
+fin de mes me pagan
+ahorita no puedo
+estoy trabajando le escribo luego
+cuando salga del trabajo veo
+ya lo reviso
+deme unos días
+mañana hablamos
+estaremos en contacto
+cualquier cosa le escribo
+gracias yo le aviso
+después de navidad
+el otro mes
+aún no me decido
+[descarte]
+ya compré
+ya conseguí
+ya no
+ya no me interesa
+no gracias
+no me interesa
+ya no estoy buscando
+muchas gracias ya compré uno
+encontré otro
+ya me vendieron uno
+desistí
+ya no voy a comprar
+no es lo que busco gracias
+descartado
+dejemos ahí nomás
+[no]
+no
+no por ahora
+no es de mi gusto
+no me gusta ese
+ese no
+ninguno
+ninguno de esos
+no tanto
+esos no
+no me convence
+nada de eso
+no me gustó
+tampoco
+no ese no
+[si]
+sí
+si
+claro
+ok
+listo
+dale
+ya
+bueno
+perfecto
+de una
+por favor
+sí por favor
+está bien
+correcto
+así es
+claro que sí
+simón
+vale
+okis
+de ley
+[saludo]
+hola
+buenas
+buenos días
+buenas tardes
+buenas noches
+hola buenas tardes
+qué tal
+cómo está
+hola cómo le va
+buen día
+saludos
+qué más
+qué dice mi amigo
+buenas compita
+hola amigo
+qué fue pana
+habla ñaño
+[cortesia]
+gracias
+muchas gracias
+mil gracias
+muy amable
+gracias por toda la información
+bendiciones
+dios le pague
+dios lo bendiga
+que tenga buen día
+igualmente
+hasta luego
+nos vemos
+le agradezco
+muy gentil
+disculpe
+mil disculpas
+quedo pendiente
+gracias por la atención
+feliz navidad
+feliz año
+un abrazo
+[queja]
+nadie me contesta
+no me responden
+eso no fue lo que pregunté
+ya le pregunté y no me dice nada
+me están tomando el pelo
+qué mala atención
+ustedes son estafadores
+me mintieron con el carro
+me hicieron ir en vano
+ya me cansé de preguntar
+no me sirve eso que me manda
+siempre me manda lo mismo
+ya me mandó eso
+no me entiende
+no quiero que me manden más mensajes
+[humano]
+quiero hablar con una persona
+es un robot
+estoy hablando con una máquina
+me puede llamar
+páseme un número para llamar
+con quién hablo
+quién es
+me atiende alguien
+llámeme
+puedo hablar con el dueño
+no me gusta hablar con bots
+[aclara]
+no le entiendo
+no entiendo
+cómo así
+de qué me habla
+qué me quiere decir
+sobre qué carro
+de cuál carro me habla
+a qué se refiere
+para qué sería
+perdón quién es
+de dónde sacó mi número
+no me acuerdo haberle escrito
+[persona]
+el día {d} le deposito lo que falta
+todavía no me pagan, me espera unos días con el saldo
+necesito una prórroga para pagarle
+le mando la foto del depósito
+a qué cuenta le deposito
+deme el número de cuenta
+ya firmé los papeles qué sigue
+cuándo sale la matrícula del carro que compré
+présteme {p} hasta el {d}
+me puede hacer un favor personal
+ya le hice la transferencia
+le mando el comprobante
+le deposité
+le falta firmar los papeles que quedamos
+cuándo me entrega el carro
+el carro que le compré tiene un problema
+se me dañó el carro que me vendió
+cuándo me paga lo de mi carro
+ya vendió mi carro
+me olvidé algo en el patio
+el resto le deposito el {d}
+quiero retirar el carro que separé
+présteme dinero
+necesito la factura del carro que le compré
+[nada]
+así dice mi primo
+es de mi hermano
+ya le digo pues
+eso pasó ayer
+estoy comiendo
+mira qué feo el día
+esa foto es de antes
+ah bueno pues
+le cuento que ayer salí
+jajaja
+amigo
+mi estimado
+en este momento
+la otra
+eso mismo
+un rato
+aquí estoy
+mira esto
+el de mi primo
+qué cosas no
+ya ves
+y qué hace
+todo bien
+ahí vamos
+me quedaron mal
+estoy en la casa
+vea esto
+[otro]
+arreglan llantas
+me arreglan la llanta
+venden repuestos
+sabe dónde venden repuestos
+tiene repuestos para {m}
+hacen mantenimiento
+cambian aceite
+cuánto cobran el cambio de aceite
+lavan carros
+pintan carros
+hacen enderezada
+arreglan motores
+me recomienda un mecánico
+alquilan carros
+cuánto el alquiler por día
+necesito una grúa
+hacen fletes
+hacen mudanzas
+venden celulares
+vende casas
+vende terrenos
+arriendan departamentos
+arrienda local
+venden baterías
+venden llantas
+venden motores usados
+compran chatarra
+tiene trabajo
+necesito trabajo
+están contratando
+busco empleo de chofer
+quiere trabajar con nosotros
+le ofrezco publicidad para su negocio
+somos una agencia de marketing
+le ayudamos a vender más por redes
+le ofrecemos un seguro
+seguro vehicular le ofrezco
+le ofrezco una tarjeta de crédito
+soy de la cooperativa y le ofrezco un préstamo
+hacemos páginas web
+vendemos cámaras de seguridad
+instalamos alarmas
+le invito a un evento
+mire esta promoción
+gane dinero desde su casa
+comparta esta cadena
+me pasa el código que le llegó
+cuántos años tiene usted
+está casado
+le gusta el fútbol
+quién ganó el partido
+qué hora es
+qué hace hoy
+dónde vive usted
+cómo está su familia
+mi hijo se graduó
+estoy en una reunión
+yo soy cristiano
+vamos a almorzar
+nos vemos en la iglesia
+feliz cumpleaños
+cómo saco la licencia
+dónde se saca el turno para la revisión
+cuánto cuesta sacar la licencia
+dónde pago la matrícula
+sabe si hay pico y placa hoy
+el trámite en la agencia de tránsito cómo es
+me equivoqué de número
+perdón número equivocado
+este es el número de marcos
+es la pizzería
+hacen domicilio
+quiero pedir una pizza
+a cómo el quintal de arroz

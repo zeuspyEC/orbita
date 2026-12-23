@@ -1,0 +1,258 @@
+@font-face {
+  font-family: Inter;
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  color-scheme: light dark;
+}
+/* «.noche» es una zona siempre oscura: sus tonos se resuelven ahí, no en la raíz. */
+.noche {
+  color-scheme: dark;
+}
+:root,
+.noche {
+  /* Cada red, su luz. Donde no manda ninguna, «--canal» es la tinta. */
+  --whatsapp: #25f48a;
+  --facebook: #3f7bff;
+  --messenger: #58c0ff;
+  --instagram: #ff3f90;
+  --tiktok: #1ff0f5;
+  --canal: var(--accion);
+  /* El sol de la galaxia. En la interfaz ese color solo significa «--aviso». */
+  --ambar: #ffb03a;
+
+  /* Lo que se hace, lo que pide atención, lo que ya quedó y lo que se pierde. */
+  --accion: light-dark(#17181c, #f4f4f2);
+  --sobre-accion: light-dark(#ffffff, #0c0d0f);
+  --aviso: #ffb03a;
+  --sobre-aviso: #2b1a00;
+  --sobre-canal: #06120b;
+  --ganas: light-dark(#c2410c, #ff8a3d);
+  --aviso-letra: light-dark(#7a4200, #ffb03a);
+  --ok: light-dark(#056a39, #25f48a);
+  --peligro: light-dark(#b02a1b, #ff9c8c);
+
+  /* El fondo, un panel y lo que resalta dentro del panel. */
+  --sup-0: light-dark(#e6ebf1, #000000);
+  --sup-1: light-dark(#fbfcfd, #0a0b0d);
+  --sup-2: light-dark(#e2e8ef, #191b20);
+  --borde: light-dark(#d3d9e1, #26282d);
+  --tinta: light-dark(#14181f, #eef0f3);
+  --tenue: light-dark(#53565c, #a1a5ad);
+  --sobre-campo: light-dark(#14181f, #ffffff);
+  --sobre-campo-tenue: light-dark(#49515d, #b2b6be);
+
+  --radio-sm: 6px;
+  --radio-md: 10px;
+  --radio-lg: 14px;
+  --e-1: 4px;
+  --e-2: 8px;
+  --e-3: 12px;
+  --e-4: 16px;
+  --e-5: 24px;
+  --e-6: 32px;
+
+  --nebulosa:
+    radial-gradient(60vmax 46vmax at 0 0, rgb(37 244 138 / 0.16), transparent 70%),
+    radial-gradient(55vmax 50vmax at 100% 0, rgb(61 149 255 / 0.17), transparent 70%),
+    radial-gradient(60vmax 50vmax at 100% 100%, rgb(255 63 144 / 0.16), transparent 70%),
+    radial-gradient(55vmax 46vmax at 0 100%, rgb(31 240 245 / 0.14), transparent 70%);
+  --curva: cubic-bezier(0.2, 0.9, 0.2, 1);
+  --fuente: Inter, system-ui, sans-serif;
+  color: var(--tinta);
+}
+:root {
+  font-family: var(--fuente);
+  font-size: 15px;
+  line-height: 1.45;
+  background: var(--sup-0);
+  accent-color: var(--accion);
+}
+:root[data-tema="claro"] {
+  color-scheme: light;
+}
+:root[data-tema="oscuro"] {
+  color-scheme: dark;
+}
+/* Ni blanco ni negro: grafito con luz cálida, para estar horas delante. */
+:root[data-tema="neutro"] {
+  color-scheme: dark;
+  --accion: #f0ebe2;
+  --sobre-accion: #1a1c20;
+  --tinta: #ebe7df;
+  --tenue: #b8b7b4;
+  --sup-0: #1a1c20;
+  --sup-1: #23262b;
+  --sup-2: #30343b;
+  --borde: #3b3f46;
+  --sobre-campo: #f3efe7;
+  --sobre-campo-tenue: #bab9b6;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+/* «hidden» todavía se corre al llevar algo a la vista, y lo que pone «body» lo toma la ventana salvo que lo ponga «html». */
+html {
+  overflow: hidden;
+}
+body {
+  margin: 0;
+  height: 100dvh;
+  overflow: clip;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+b,
+strong {
+  font-weight: 600;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+/* Todo lo que se pulsa cede un poco. */
+button:active {
+  scale: 0.97;
+}
+:focus-visible {
+  outline: 2px solid var(--accion);
+  outline-offset: 2px;
+}
+
+.icono {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: var(--radio-md);
+  color: var(--tenue);
+  transition:
+    background 0.15s,
+    scale 0.15s;
+}
+.icono:active,
+.boton:active {
+  scale: 0.94;
+}
+.icono:hover {
+  background: var(--sup-2);
+  color: var(--tinta);
+}
+/* Tres alturas (32, 40 y 48) y cuatro papeles. El principal, uno por vista: lo que se espera que hagas ahora. */
+.boton {
+  min-height: 40px;
+  padding: 0 var(--e-4);
+  border-radius: var(--radio-md);
+  font-weight: 600;
+  background: var(--accion);
+  color: var(--sobre-accion);
+  transition:
+    filter 0.15s,
+    background 0.15s,
+    scale 0.15s;
+}
+.boton:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+.boton:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.boton.suave {
+  background: var(--sup-2);
+  color: var(--tinta);
+}
+.boton.terciario {
+  background: none;
+  color: var(--tenue);
+}
+.boton.terciario:hover {
+  color: var(--tinta);
+}
+.boton.peligro {
+  background: color-mix(in srgb, var(--peligro) 14%, var(--sup-1));
+  color: var(--peligro);
+}
+.boton.chico {
+  min-height: 32px;
+  padding: 0 var(--e-3);
+  font-size: 13px;
+}
+@media (max-width: 719px) {
+  .boton:not(.chico) {
+    min-height: 48px;
+  }
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.55);
+  backdrop-filter: blur(6px);
+}
+/* El pie de una ventana: cerrar o volver, y a la derecha lo principal. */
+.al-pie {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--e-2);
+  padding: var(--e-3) var(--e-5) max(var(--e-3), env(safe-area-inset-bottom));
+  border-top: 1px solid var(--borde);
+}
+.al-pie > span {
+  flex: 1 1 80px;
+  font-size: 13px;
+  color: var(--tenue);
+}
+@media (max-width: 719px) {
+  .al-pie {
+    padding-inline: var(--e-4);
+  }
+}
+.vacio {
+  display: grid;
+  justify-items: center;
+  gap: var(--e-3);
+  padding: 48px var(--e-5);
+  text-align: center;
+  color: var(--tenue);
+}
+
+/* El cambio de tema lo dibuja `tema.ts`. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+}

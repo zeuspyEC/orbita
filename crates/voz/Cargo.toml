@@ -1,0 +1,14 @@
+[package]
+name = "orbita-voz"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Pasa a texto las notas de voz, en esta PC y sin mandar el audio a nadie"
+
+[dependencies]
+opus-decoder = "0.1.1"
+rten = { version = "0.28", default-features = false, features = ["all-ops", "contrib", "onnx_format"] }
+rten-tensor = "0.28"
+rustfft = "6"

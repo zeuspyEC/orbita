@@ -1,0 +1,16 @@
+[package]
+name = "orbita-datos"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Persistencia en PostgreSQL: migraciones y cola de tareas"
+
+[dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+sha2 = { version = "0.11.3", default-features = false }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "migrate", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }

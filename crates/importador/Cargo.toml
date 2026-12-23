@@ -1,0 +1,17 @@
+[package]
+name = "orbita-importador"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Lleva chats exportados a la base de Órbita, sin duplicar"
+
+[dependencies]
+orbita-datos = { path = "../datos" }
+orbita-historial = { path = "../historial" }
+# Sin opciones por defecto: activarlas obliga a recompilar toda la librería de WhatsApp.
+sha2 = { version = "0.11.3", default-features = false }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
