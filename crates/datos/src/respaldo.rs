@@ -14,7 +14,7 @@ type Fallo = Box<dyn std::error::Error + Send + Sync>;
 
 /// En el orden en que se pueden volver a cargar, con la versión en que apareció cada una: una copia antigua se
 /// comprueba con las que existían entonces. Las sesiones abiertas y los códigos para vincular no se guardan.
-const TABLAS: [(&str, i64); 38] = [
+const TABLAS: [(&str, i64); 41] = [
     // En orden de carga: cada una después de las que nombra.
     ("empresas", 1), ("usuarios", 1), ("conexiones", 1), ("contactos", 1), ("identidades", 1), ("listas", 17), ("conversaciones", 1),
     ("mensajes", 1), ("archivos", 1), ("tareas", 1), ("auditoria", 1), ("respuestas", 7), ("perfiles", 10),
@@ -23,6 +23,7 @@ const TABLAS: [(&str, i64); 38] = [
     ("etiquetas", 19), ("etiquetas_chats", 19), ("etiquetas_pedidos", 19),
     ("frases", 21), ("citas", 21), ("modelos", 21), ("sugerencias", 21), ("toques", 22), ("faltas_catalogo", 24),
     ("saberes", 33), ("preguntas", 33), ("palabras", 33), ("fallos", 33), ("pedidos", 34), ("avisos", 34), ("lo_dicho", 35), ("dias_especiales", 36),
+    ("tratos", 37), ("trato_pagos", 37), ("trato_movimientos", 37),
 ];
 const FUERA: [&str; 3] = ["sesiones", "vinculaciones", "_sqlx_migrations"];
 const MANIFIESTO: &str = "manifiesto.txt";
@@ -94,6 +95,27 @@ pub async fn respaldar(base: &PgPool, destino: &Path) -> Result<PathBuf, Fallo> 
     renombrar(&parcial, &lista)?;
     verificar(&lista)?;
     Ok(lista)
+}
+
+/// Las fotos de los comprobantes van también a la carpeta de las copias, una sola vez cada una: ahí no rotan. Las demás fotos no: son muchas y
+/// ninguna es de dinero. Devuelve cuántas se copiaron.
+pub async fn comprobantes(base: &PgPool, archivos: &Path, destino: &Path) -> Result<usize, Fallo> {
+    let rutas: Vec<String> = sqlx::query_scalar("SELECT DISTINCT a.ruta FROM trato_pagos p JOIN archivos a ON a.mensaje_id = p.mensaje_id WHERE a.ruta IS NOT NULL AND a.estado = 'disponible'").fetch_all(base).await?;
+    let carpeta = destino.join("comprobantes");
+    let mut n = 0;
+    for r in rutas {
+        let Some(nombre) = Path::new(&r).file_name() else { continue };
+        let (de, a) = (archivos.join(&r), carpeta.join(nombre));
+        if a.exists() || !de.exists() {
+            continue;
+        }
+        fs::create_dir_all(&carpeta)?;
+        let parcial = a.with_extension("parcial");
+        fs::copy(&de, &parcial)?;
+        renombrar(&parcial, &a)?;
+        n += 1;
+    }
+    Ok(n)
 }
 
 /// En Windows, si otro programa (un antivirus, el buscador) está leyendo algo recién escrito, se niega un instante

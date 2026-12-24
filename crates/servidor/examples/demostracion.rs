@@ -4,6 +4,7 @@
 //!   demostracion canal acepta|rechaza   Finge el canal para lo que hay en la cola. No envía nada a nadie
 //!   demostracion archivo                Finge que llegó lo que alguien pidió descargar
 //!   demostracion vincular acepta|rechaza Finge el conector: toma el pedido, muestra un QR y un código inventados y termina
+//!   demostracion trato CONVERSACION      Ese cliente reservó un vehículo y espera que se verifique un pago
 //!   demostracion mensaje CONVERSACION    Simula mensajes recibidos: uno por cada línea de la entrada estándar
 
 use orbita_datos::archivos::{self, Adjunto};
@@ -12,6 +13,7 @@ use orbita_datos::contactos::{Alias, conversacion_individual};
 use orbita_datos::grupos;
 use orbita_datos::envios::{self, Tropiezo};
 use orbita_datos::mensajes::{self, Identidad, Nuevo, Origen};
+use orbita_datos::tratos;
 use orbita_datos::sqlx::{self, PgPool};
 use orbita_datos::vinculacion::{self, Clave};
 use orbita_datos::{migrar, respuestas, sesiones, voz};
@@ -227,6 +229,18 @@ async fn recibir(b: &PgPool, conversacion: i64) -> Resultado<()> {
     Ok(())
 }
 
+/// Ese cliente reservó el segundo vehículo: ya se le confirmó un pago y mandó otro comprobante.
+async fn reservar(b: &PgPool, conversacion: i64) -> Resultado<()> {
+    let (empresa, vehiculo): (i64, i64) =
+        sqlx::query_as("SELECT c.empresa_id, v.id FROM conversaciones c JOIN vehiculos v ON v.empresa_id = c.empresa_id AND v.nombre = 'Marca Lucero' WHERE c.id = $1").bind(conversacion).fetch_one(b).await?;
+    let nuevo = tratos::Nuevo { vehiculo: Some(vehiculo), nombre: "Marca Lucero 2012".into(), precio: Some(4100), papeles_incluidos: true, dijo: "quiero reservarlo".into() };
+    let id = tratos::abrir_del_dueno(b, empresa, conversacion, &nuevo).await?.ok_or("Ya está reservado")?;
+    tratos::confirmar(b, id, &[tratos::Llego { centavos: Some(50_000), medio: Some("efectivo"), ..Default::default() }]).await?;
+    let mensaje: i64 = sqlx::query_scalar("SELECT id FROM mensajes WHERE conversacion_id = $1 AND NOT propio ORDER BY id DESC LIMIT 1").bind(conversacion).fetch_one(b).await?;
+    tratos::recoger(b, id, &tratos::Comprobante { mensaje, centavos: Some(30_000), numero: Some("55667788".into()), ojo: None }).await?;
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Resultado<()> {
     let url = std::env::var("ORBITA_BASE").map_err(|_| "Falta ORBITA_BASE")?;
@@ -237,6 +251,11 @@ async fn main() -> Resultado<()> {
         && orden == "mensaje"
     {
         return recibir(&b, c.parse()?).await;
+    }
+    if let [orden, c] = args.as_slice()
+        && orden == "trato"
+    {
+        return reservar(&b, c.parse()?).await;
     }
     if args == ["archivo"] {
         let p = archivos::siguiente(&b, 1, true).await?.ok_or("Nadie pidió un archivo")?;

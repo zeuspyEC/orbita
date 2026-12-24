@@ -36,6 +36,9 @@ pub struct Vehiculo {
     /// Cuándo dejó de estar disponible, en segundos desde 1970.
     #[sqlx(default)]
     pub salio_en: Option<i64>,
+    /// Así consta en su catálogo, sin contar los tratos de aquí.
+    #[sqlx(default)]
+    pub fuera_de_venta: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,9 +49,14 @@ pub enum Guardado {
     NoValido(&'static str),
 }
 
+/// Con un trato abierto está reservado para los demás, aunque el catálogo todavía no lo sepa; si ya se entregó, vendido.
 const COLUMNAS: &str = "id, externo, nombre, anio, precio, kilometraje, color, transmision, combustible, detalle, matricula, \
-     CASE WHEN estado = 'disponible' AND dicho_vendido_en IS NOT NULL THEN 'vendido' ELSE estado END AS estado, fotos, tarjeta, moto, dicho_vendido_en IS NOT NULL AS dicho_vendido, \
-     se_dice_vendido, extract(epoch FROM CASE WHEN estado = 'disponible' THEN dicho_vendido_en ELSE salio_en END)::bigint AS salio_en";
+     CASE WHEN estado <> 'disponible' THEN estado WHEN dicho_vendido_en IS NOT NULL THEN 'vendido' \
+          ELSE coalesce((SELECT CASE WHEN t.estado = 'entregado' THEN 'vendido' ELSE 'reservado' END FROM tratos t WHERE t.vehiculo_id = vehiculos.id AND NOT t.prueba AND t.estado <> 'cancelado' \
+                         AND (t.estado <> 'entregado' OR t.movido_en > vehiculos.llego_en) ORDER BY t.id DESC LIMIT 1), estado) END AS estado, \
+     fotos, tarjeta, moto, dicho_vendido_en IS NOT NULL AS dicho_vendido, estado <> 'disponible' AS fuera_de_venta, \
+     se_dice_vendido, extract(epoch FROM CASE WHEN estado <> 'disponible' THEN salio_en \
+          ELSE coalesce(dicho_vendido_en, (SELECT max(t.creado_en) FROM tratos t WHERE t.vehiculo_id = vehiculos.id AND NOT t.prueba AND t.estado NOT IN ('cancelado', 'entregado'))) END)::bigint AS salio_en";
 
 /// El dueño dijo en un chat que se vendió, o que se puede volver a ofrecer. `false`: ya estaba así o no existe.
 pub async fn dicho_vendido(base: &PgPool, empresa: i64, id: i64, si: bool) -> sqlx::Result<bool> {
@@ -58,6 +66,19 @@ pub async fn dicho_vendido(base: &PgPool, empresa: i64, id: i64, si: bool) -> sq
         .bind(si)
         .execute(base)
         .await?;
+    Ok(n.rows_affected() > 0)
+}
+
+/// Se cayó la venta: vuelve a ofrecerse, como si acabara de llegar, y el casillero de «se vendió» se desmarca. `false`: ya estaba a la venta.
+pub async fn volver(base: &PgPool, empresa: i64, id: i64) -> sqlx::Result<bool> {
+    let n = sqlx::query(
+        "UPDATE vehiculos SET estado = 'disponible', dicho_vendido_en = NULL, se_dice_vendido = false, salio_en = NULL, llego_en = now(), actualizado_en = now()
+         WHERE empresa_id = $1 AND id = $2 AND estado <> 'retirado' AND (estado <> 'disponible' OR dicho_vendido_en IS NOT NULL OR se_dice_vendido)",
+    )
+    .bind(empresa)
+    .bind(id)
+    .execute(base)
+    .await?;
     Ok(n.rows_affected() > 0)
 }
 

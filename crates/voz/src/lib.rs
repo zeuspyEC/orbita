@@ -18,15 +18,19 @@ pub type Falla = Box<dyn Error>;
 
 /// Lo que el modelo espera: 16 000 muestras por segundo.
 const RITMO: usize = 16_000;
-/// Una nota larga se escucha por trozos de 30 segundos: la memoria que usa crece con lo que dura.
-const TROZO: usize = 30 * RITMO;
+/// Una nota larga se escucha por trozos. De 30 segundos el modelo se pasaba al inglés a mitad de camino y se perdía hasta un tercio de lo dicho;
+/// de 8, casi nunca (medido con notas reales, 23-dic: `docs/VOZ.md`). También usa menos memoria: crece con lo que dura cada trozo.
+const TROZO: usize = 8 * RITMO;
+/// Con menos certeza que esto, un trozo se vuelve a oír en dos mitades y se queda lo que salga mejor.
+const DUDOSO: f32 = 0.8;
 /// Un momento cada 10 ms, mirando 25 ms.
 const SALTO: usize = 160;
 const VENTANA: usize = 400;
 const FFT: usize = 512;
 const BANDAS: usize = 128;
-/// Una nota más larga la oye una persona: transcribirla ocuparía la PC varios minutos.
-pub const MAXIMO_SEGUNDOS: usize = 180;
+/// Una nota más larga la oye una persona: transcribirla ocuparía la PC varios minutos. Un cliente explicó en cuatro lo que esperaba de su compra,
+/// y con el límite en tres nadie lo leyó (23-dic).
+pub const MAXIMO_SEGUNDOS: usize = 480;
 
 /// Los archivos del modelo, dentro de su carpeta.
 const OYE: &str = "encoder-model.int8.onnx";
@@ -148,18 +152,18 @@ fn espectro(audio: &[f32]) -> NdTensor<f32, 3> {
     NdTensor::from_data([1, BANDAS, momentos], mel)
 }
 
-/// Dónde partir una nota larga: en el momento más callado de los últimos segundos, para no cortar una palabra.
-fn trozos(audio: &[f32]) -> Vec<&[f32]> {
+/// El momento más callado entre esos dos, para no cortar una palabra.
+fn callado(audio: &[f32], desde: usize, hasta: usize) -> usize {
+    let tramo = RITMO / 10;
+    (desde..hasta - tramo).step_by(tramo / 2).min_by_key(|i| (audio[*i..i + tramo].iter().map(|x| x * x).sum::<f32>() * 1e6) as u64).map_or(hasta, |i| i + tramo / 2)
+}
+
+/// Dónde partir una nota larga: en lo más callado del final de cada trozo.
+fn trozos(audio: &[f32], largo: usize) -> Vec<&[f32]> {
     let mut v = vec![];
     let mut resto = audio;
-    while resto.len() > TROZO {
-        let tramo = RITMO / 10;
-        let desde = TROZO - 6 * RITMO;
-        let corte = (desde..TROZO - tramo)
-            .step_by(tramo / 2)
-            .min_by_key(|i| (resto[*i..i + tramo].iter().map(|x| x * x).sum::<f32>() * 1e6) as u64)
-            .map_or(TROZO, |i| i + tramo / 2);
-        let (a, b) = resto.split_at(corte);
+    while resto.len() > largo {
+        let (a, b) = resto.split_at(callado(resto, largo - (largo * 2 / 5).min(6 * RITMO), largo));
         v.push(a);
         resto = b;
     }
@@ -172,6 +176,11 @@ pub struct Oido {
     pub texto: String,
     /// De 0 a 1: la probabilidad que el modelo le da, en promedio, a cada pedazo de palabra.
     pub certeza: f32,
+}
+
+/// Cuánta certeza hay en conjunto: una palabra muy dudosa pesa más que diez seguras.
+fn certeza(notas: &[f32]) -> f32 {
+    if notas.is_empty() { 0.0 } else { (notas.iter().map(|p| p.max(1e-6).ln()).sum::<f32>() / notas.len() as f32).exp() }
 }
 
 /// La posición del mayor y la probabilidad que le toca.
@@ -215,9 +224,24 @@ impl Oyente {
     }
 
     pub fn escuchar(&self, audio: &[f32]) -> Result<Oido, Falla> {
+        self.escuchar_en(audio, TROZO)
+    }
+
+    /// Lo mismo, en trozos de hasta `largo` muestras: para medir cuál conviene.
+    pub fn escuchar_en(&self, audio: &[f32], largo: usize) -> Result<Oido, Falla> {
         let (mut texto, mut notas) = (String::new(), vec![]);
-        for t in trozos(audio).into_iter().filter(|t| t.len() >= RITMO / 5) {
-            let (ids, n) = self.trozo(t)?;
+        for t in trozos(audio, largo).into_iter().filter(|t| t.len() >= RITMO / 5) {
+            let (mut ids, mut n) = self.trozo(t)?;
+            // Suele ser que se pasó al inglés: con menos por delante vuelve al español.
+            if certeza(&n) < DUDOSO && t.len() > 3 * RITMO {
+                let (a, b) = t.split_at(callado(t, t.len() / 3, t.len() * 2 / 3));
+                let (mut a, b) = (self.trozo(a)?, self.trozo(b)?);
+                a.0.extend(b.0);
+                a.1.extend(b.1);
+                if certeza(&a.1) > certeza(&n) {
+                    (ids, n) = a;
+                }
+            }
             let dicho: String = ids.iter().map(|i| self.palabras[*i].as_str()).collect();
             if !texto.is_empty() {
                 texto.push(' ');
@@ -225,8 +249,7 @@ impl Oyente {
             texto += dicho.trim();
             notas.extend(n);
         }
-        let certeza = if notas.is_empty() { 0.0 } else { (notas.iter().map(|p: &f32| p.max(1e-6).ln()).sum::<f32>() / notas.len() as f32).exp() };
-        Ok(Oido { texto: texto.trim().to_owned(), certeza })
+        Ok(Oido { texto: texto.trim().to_owned(), certeza: certeza(&notas) })
     }
 
     /// Avanza por el audio escribiendo pedazos de palabra, cada uno con su certeza.
@@ -299,11 +322,17 @@ mod pruebas {
     fn una_nota_larga_se_parte_donde_hay_silencio() {
         let mut a = vec![0.3f32; 50 * RITMO];
         a[27 * RITMO..27 * RITMO + RITMO / 2].fill(0.0);
-        let v = trozos(&a);
+        let v = trozos(&a, 30 * RITMO);
         assert_eq!(v.len(), 2);
         assert!((27 * RITMO..27 * RITMO + RITMO / 2).contains(&v[0].len()));
         assert_eq!(v.iter().map(|x| x.len()).sum::<usize>(), a.len(), "no se pierde nada");
-        assert_eq!(trozos(&a[..TROZO]).len(), 1);
+        assert_eq!(trozos(&a[..30 * RITMO], 30 * RITMO).len(), 1);
+        // Por defecto, de ocho en ocho: ninguno más largo, y se corta donde calla.
+        a[6 * RITMO..6 * RITMO + RITMO / 2].fill(0.0);
+        let v = trozos(&a, TROZO);
+        assert!((6 * RITMO..6 * RITMO + RITMO / 2).contains(&v[0].len()) && v.iter().all(|x| x.len() <= TROZO));
+        assert_eq!(v.iter().map(|x| x.len()).sum::<usize>(), a.len());
+        assert!(certeza(&[0.99, 0.99, 0.2]) < 0.7 && certeza(&[]) == 0.0);
     }
 
     /// Una página con estos paquetes, todos de menos de 255 bytes.

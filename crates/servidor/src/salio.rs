@@ -112,6 +112,13 @@ pub(crate) fn contestar(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> O
     Some(Contestacion { texto: saludando(s, textos, &format!("{texto}\n\n{sigue}")), gancho, adjunto, aviso, etapa: Some("interesado"), ..Default::default() })
 }
 
+/// Quiere apartar o pagar uno que ya es de otra persona.
+pub(crate) fn no_esta(s: &Situacion, textos: &[&str], v: &Vehiculo) -> Option<Contestacion> {
+    let (texto, gancho) = dicho(if recien(v, s.ahora) { "recien" } else { "ya_salio" }, s, v)?;
+    let (sigue, adjunto) = en_su_lugar(s, v);
+    Some(Contestacion { texto: saludando(s, textos, &format!("{texto}\n\n{sigue}")), gancho, adjunto, etapa: Some("interesado"), ..Default::default() })
+}
+
 /// Lo mismo, escribiéndole nosotros: tenía visita por ese carro, esperaba un dato o le tocaba un seguimiento.
 pub(crate) fn avisar(s: &Situacion, v: &Vehiculo) -> Option<Contestacion> {
     if quiza_es_suyo(s.historia, v.salio_en.unwrap_or(s.ahora)) {

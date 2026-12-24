@@ -37,6 +37,8 @@ pub struct Gusto {
     cilindros: Option<u16>,
     /// Pidió 4x4.
     cuatro: bool,
+    /// Lo quiere con aire acondicionado.
+    aire: bool,
     /// Doble cabina (`true`) o simple.
     doble: Option<bool>,
     /// Lo que se le mostró le pareció viejo.
@@ -57,6 +59,7 @@ impl Gusto {
             + usize::from(self.puertas.is_some())
             + usize::from(self.cilindros.is_some())
             + usize::from(self.cuatro)
+            + usize::from(self.aire)
             + usize::from(self.doble.is_some())
     }
 
@@ -70,6 +73,7 @@ impl Gusto {
             _ => {}
         }
         v.extend(self.cuatro.then(|| "4x4".to_owned()));
+        v.extend(self.aire.then(|| "con aire acondicionado".to_owned()));
         v.extend(self.caja.map(|c| CAJAS[c].0.to_owned()));
         v.extend(self.motor.map(|m| MOTORES[m].0.to_owned()));
         v.extend(self.desde.map(|a| format!("del {a} en adelante")));
@@ -94,6 +98,7 @@ impl Gusto {
             && self.tipo.is_none_or(|t| de_tipo(v, t))
             && self.desde.is_none_or(|a| v.anio.is_none_or(|x| x >= a))
             && (!self.cuatro || es_4x4(v))
+            && (!self.aire || con_aire(v))
             && self.doble.is_none_or(|d| cabina_doble(v).is_none_or(|x| x == d))
             && v.precio.is_none_or(|p| p <= max)
     }
@@ -196,6 +201,18 @@ fn es_4x4(v: &Vehiculo) -> bool {
     t.contains("4x4") || t.contains("4wd") || t.contains("awd")
 }
 
+/// Su nombre en el catálogo lo dice: «Corsa 5P A/C 1.4L», «Cheyenne 4X4 T/M A/A».
+fn con_aire(v: &Vehiculo) -> bool {
+    let t = format!(" {} ", normalizar(&format!("{} {}", v.nombre, v.detalle.as_deref().unwrap_or(""))).replace(',', " "));
+    [" a/c ", " a/a ", " ac ", " aire acondicionado "].iter().any(|x| t.contains(x))
+}
+
+/// «Páseme los que vengan con aire», «busco uno con aire». «¿Tiene aire?» pregunta por el que está viendo.
+pub(crate) fn pide_con_aire(t: &str) -> bool {
+    let t = format!(" {} ", t.split(|c: char| !c.is_alphanumeric()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" "));
+    ["los que", "las que", "cuales", "alguno", "algun ", "alguna", "uno ", "una ", "carros", "carritos", "autos", "vehiculos"].iter().any(|x| t.contains(&format!(" {x}"))) && [" aire acondicionado ", " con aire ", " tengan aire ", " tienen aire "].iter().any(|x| t.contains(x))
+}
+
 /// «Muchos años», «más nuevo», «algo más actual».
 fn quiere_mas_nuevo(t: &str) -> bool {
     let t = format!(" {} ", t.split(|c: char| !c.is_alphanumeric()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" "));
@@ -243,6 +260,7 @@ pub fn gusto(historia: &[Linea]) -> Gusto {
         // «Uno no tan caro», «que no sea muy caro»: también pide algo económico.
         g.barato = g.barato || p.iter().enumerate().any(|(i, x)| ["caro", "cara", "caros", "caras"].contains(x) && p[i.saturating_sub(2)..i].contains(&"no"));
         g.doble = g.doble.or_else(|| cabina_que_pide(&normal));
+        g.aire = g.aire || pide_con_aire(&normal);
         g.cuatro = g.cuatro || ["4x4", "4 x 4", "4 por 4", "4wd"].iter().any(|x| normal.contains(x));
         g.motos = g.motos || p.iter().any(|x| x.starts_with("moto"));
     }
@@ -256,7 +274,7 @@ pub fn pide_uno_asi(textos: &[&str]) -> bool {
     }
     let l: Vec<Linea> = textos.iter().rev().map(|t| Linea { texto: Some((*t).to_owned()), propio: false, tipo: "texto".into(), fecha: 0 }).collect();
     let g = gusto(&l);
-    g.mas_nuevo || g.puertas.is_some() || g.cilindros.is_some() || g.desde.is_some() || g.caja.is_some() || g.motor.is_some() || g.tipo.is_some() || g.cuatro || g.doble.is_some()
+    g.mas_nuevo || g.puertas.is_some() || g.cilindros.is_some() || g.desde.is_some() || g.caja.is_some() || g.motor.is_some() || g.tipo.is_some() || g.cuatro || g.aire || g.doble.is_some()
 }
 
 /// `None`: el catálogo no lo dice.
@@ -342,11 +360,11 @@ pub fn ofrecer(g: &Gusto, todos: &[Vehiculo], historia: &[Linea]) -> Option<Ofer
         todos.iter().filter(|v| v.estado == "disponible" && v.moto == g.motos && !presentados.contains(&v.id)).collect();
     // Si el catálogo no distingue ese tipo, no se puede decir ni que hay ni que no hay.
     let tipo = g.tipo.filter(|t| libres.iter().any(|v| de_tipo(v, *t)));
-    if libres.is_empty() || (tipo.is_none() && (g.tipo.is_some() || ((g.caja, g.motor, g.desde, g.dinero, g.puertas, g.cilindros, g.cuatro, g.doble) == Default::default() && !g.barato))) {
+    if libres.is_empty() || (tipo.is_none() && (g.tipo.is_some() || ((g.caja, g.motor, g.desde, g.dinero, g.puertas, g.cilindros, g.cuatro, g.aire, g.doble) == Default::default() && !g.barato))) {
         return None;
     }
     // «Económico» sin decir cuánto: lo más barato del patio puede ofender a quien piensa en $15.000. Se pregunta.
-    if g.barato && (g.dinero, g.caja, g.motor, g.desde, g.tipo, g.puertas, g.cilindros, g.cuatro, g.doble) == Default::default() {
+    if g.barato && (g.dinero, g.caja, g.motor, g.desde, g.tipo, g.puertas, g.cilindros, g.cuatro, g.aire, g.doble) == Default::default() {
         let ya = historia.iter().any(|l| l.propio && l.texto.as_deref().is_some_and(le_pregunto_cuanto));
         return (!ya).then(|| Oferta {
             texto: format!("Tengo varios carritos. Para pasarte los que mejor te queden, {}", minuscula(PREGUNTAS[0])),
@@ -373,6 +391,7 @@ pub fn ofrecer(g: &Gusto, todos: &[Vehiculo], historia: &[Linea]) -> Option<Ofer
         .filter(|v| g.puertas.is_none_or(|n| puertas(v) == Some(n)))
         .filter(|v| g.cilindros.is_none_or(|n| motor(v) == Some(n)))
         .filter(|v| !g.cuatro || es_4x4(v))
+        .filter(|v| !g.aire || con_aire(v))
         .filter(|v| g.doble.is_none_or(|d| cabina_doble(v) == Some(d)))
         // Más nuevo, pero no de otro mundo: hasta el doble de lo que costaba el que vio.
         .filter(|v| g.dinero.is_some() || g.cerca_de.is_none_or(|c| v.precio.is_some_and(|p| p <= c * 2)))
@@ -384,7 +403,7 @@ pub fn ofrecer(g: &Gusto, todos: &[Vehiculo], historia: &[Linea]) -> Option<Ofer
 
     if van.is_empty() {
         // Ya vio lo que hay: mandárselo otra vez no le sirve. Se le avisa cuando llegue uno así.
-        if (g.puertas.is_some() || g.cilindros.is_some() || g.mas_nuevo || g.cuatro || g.doble.is_some()) && !presentados.is_empty() {
+        if (g.puertas.is_some() || g.cilindros.is_some() || g.mas_nuevo || g.cuatro || g.aire || g.doble.is_some()) && !presentados.is_empty() {
             let asi = g.dicho(true);
             let mut l = asi.chars();
             let asi: String = l.next().map(|c| c.to_uppercase().chain(l).collect()).unwrap_or_default();
@@ -403,7 +422,7 @@ pub fn ofrecer(g: &Gusto, todos: &[Vehiculo], historia: &[Linea]) -> Option<Ofer
     let dichas: Vec<String> = historia.iter().filter(|l| l.propio).filter_map(|l| l.texto.as_deref()).map(usted).collect();
     let falta = [g.dinero.is_none(), g.caja.is_none(), true];
     // «Solo quiero 1.4 nomás»: ya dijo lo que quiere, no se le pregunta más.
-    let invita = g.cilindros.is_some() || g.puertas.is_some() || g.mas_nuevo || g.cuatro || g.doble.is_some();
+    let invita = g.cilindros.is_some() || g.puertas.is_some() || g.mas_nuevo || g.cuatro || g.aire || g.doble.is_some();
     let pregunta = if invita { "" } else { PREGUNTAS.iter().zip(falta).enumerate().map(|(i, (p, f))| (p, f && !(i == 0 && dichas.iter().any(|d| le_pregunto_cuanto(d))))).find(|(p, f)| *f && !dichas.iter().any(|d| d.contains(&usted(pelada(p))))).map_or("", |x| x.0) };
     let intro = if g.mas_nuevo {
         "Más nuevos tengo estos:"

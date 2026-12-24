@@ -117,7 +117,8 @@ pub(crate) fn es_ella(s: &Situacion) -> bool {
 }
 
 pub(crate) fn en_femenino(t: &str) -> String {
-    [("te lo recibo", "te la recibo"), ("se lo recibo", "se la recibo"), ("venderlo", "venderla"), ("lo quieres dejar", "la quieres dejar"), ("¿Lo das", "¿La das"), ("Lo tuyo lo revisamos", "La tuya la revisamos"), ("lo traes", "la traes"), ("digo viéndolo", "digo viéndola")].iter().fold(t.to_owned(), |t, (a, b)| t.replace(a, b))
+    [("te lo recibo", "te la recibo"), ("se lo recibo", "se la recibo"), ("venderlo", "venderla"), ("lo quieres dejar", "la quieres dejar"), ("¿Lo das", "¿La das"), ("Lo tuyo lo revisamos", "La tuya la revisamos"), ("lo traes", "la traes"), ("digo viéndolo", "digo viéndola"), ("te lo compramos", "te la compramos"), ("te lo vendemos", "te la vendemos"), ("lo revisamos", "la revisamos"), ("irlo revisando", "irla revisando"),
+        ("te lo reservo", "te la reservo"), ("lo completes te lo llevas", "lo completes te la llevas"), ("la compra y te lo llevas", "la compra y te la llevas"), ("no está listo", "no está lista"), ("Ya está listo", "Ya está lista"), ("lo están arreglando", "la están arreglando"), ("venir a retirarlo", "venir a retirarla"), ("para que lo retires", "para que la retires"), ("El vehículo ya está pagado", "La moto ya está pagada")].iter().fold(t.to_owned(), |t, (a, b)| t.replace(a, b))
 }
 
 #[cfg(test)]

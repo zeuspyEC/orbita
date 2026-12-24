@@ -35,6 +35,13 @@ bandeja sigue abierta y lo dice.
 
 «Escribir a varios» usa la misma cola, de uno en uno y con un tope diario.
 
+## Cuando quieren pagar
+
+1. Antes de decidir, las fotos nuevas de ese chat se leen con el lector de Windows, en esta PC (`crates/vista`).
+2. `crates/servidor/src/tratos.rs` decide qué se dice; `crates/datos/src/tratos.rs` mueve el trato en la misma transacción que la respuesta. Si
+   otro cliente apartó el vehículo mientras tanto, no se guarda nada y se decide de nuevo.
+3. Solo una orden del dueño, en su propio chat, da un pago por recibido. Más en [reservas y pagos](TRATOS.md).
+
 ## Cuando mandan una nota de voz
 
 1. El conector guarda el audio, como cualquier archivo. El original no se toca.

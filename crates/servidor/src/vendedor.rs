@@ -4,6 +4,7 @@
 use std::sync::LazyLock;
 
 use orbita_datos::catalogo::Vehiculo;
+use orbita_datos::flujos::Linea;
 use orbita_intenciones::cuando::{decir_dia, decir_hora, dias_que_nombra, fecha};
 use orbita_intenciones::{Intencion, Regex, normalizar, patron, vendedor as pregunta};
 
@@ -80,8 +81,12 @@ fn como_esta(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Conte
     if let Some(r) = v.and_then(|v| s.saberes.iter().find(|x| x.vehiculo == Some(v.id) && (pregunta::de_fallas(&x.pregunta) || pregunta::de_fallas(&x.respuesta)))) {
         return di(s, "estado_sabido", &[("{dato}", r.respuesta.trim().trim_end_matches('.'))]);
     }
-    // Lo recordó hace un momento y sigue preguntando por lo mismo.
-    let hace_poco = || s.historia.iter().filter(|l| !l.propio).take(8).filter_map(|l| l.texto.as_deref()).any(pregunta::nos_recuerda).then(|| textos.join(" · "));
+    // Lo recordó hace un momento y sigue preguntando por lo mismo, si nadie se lo ha explicado todavía: un audio, o algo más que un par de palabras.
+    let explicado = |l: &Linea| l.propio && (l.tipo == "audio" || l.texto.as_deref().is_some_and(|t| t.split_whitespace().count() > 12 && !t.contains('?')));
+    let hace_poco = || {
+        let hasta = s.historia.iter().take(16).take_while(|l| !explicado(l));
+        hasta.filter(|l| !l.propio).filter_map(|l| l.texto.as_deref()).any(pregunta::nos_recuerda).then(|| textos.join(" · "))
+    };
     let que = recuerda.map(str::to_owned).or_else(hace_poco)?;
     let c = di(s, "nos_recuerda", &[]).unwrap_or_else(|| crate::flujos::omitir("Ya se le dijo que se le confirma"));
     Some(Contestacion { aviso: Some(format!("Te recuerda algo que le dijiste: «{que}»")), pregunta: Some((v.map(|v| v.id), que)), ..c })

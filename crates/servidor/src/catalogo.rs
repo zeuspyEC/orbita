@@ -150,6 +150,7 @@ fn unidad(u: &Value, fotos: Option<&Value>, tarjeta: Option<&Value>) -> Option<V
         // «De este carro se puede decir que se vendió»: casillero de AutoPublicador (dueño, 23-dic).
         se_dice_vendido: u.get("decirVendido").and_then(Value::as_bool),
         salio_en: None,
+        fuera_de_venta: false,
     };
     // Una foto con otro precio diría algo que ya no es cierto: sin ella, va la foto normal.
     let precio = |x: &Value| x.get("precio").and_then(Value::as_f64).map(|p| p.round() as i64);
@@ -224,6 +225,45 @@ pub(crate) fn ahora_mismo(direccion: &str, clave: &str) -> Result<Vec<Vehiculo>,
     let l = traer(direccion, clave)?;
     // Con uno que no se entiende no se puede saber si cambió.
     if l.mal > 0 { Err("Algunos vehículos vienen con datos que no se entienden".into()) } else { Ok(l.lista) }
+}
+
+/// Se cayó la venta de uno: en el catálogo conectado vuelve a estar disponible y su casillero de «se vendió» se desmarca. Lo demás de su ficha
+/// no cambia, y si alguien la estaba editando manda esa edición.
+fn devolver(direccion: &str, clave: &str, placa: &str) -> Result<(), String> {
+    let r = red::leer(&format!("{direccion}/catalogo"), Some(("X-Clave", clave)), TAMANO)?;
+    let j: Value = serde_json::from_slice(&r.cuerpo).map_err(|_| "Contestó algo que no es un catálogo")?;
+    let es = |u: &&Value| dato(u, &["/placa", "/id"]).as_deref() == Some(placa);
+    let mut u = j.get("unidades").and_then(Value::as_array).and_then(|v| v.iter().find(es)).cloned().ok_or("Ya no está en su catálogo")?;
+    let edicion = u.get("edicion").and_then(Value::as_i64).unwrap_or(0).to_string();
+    u["estado"] = json!("disponible");
+    if u.get("decirVendido").is_some() {
+        u["decirVendido"] = json!(false);
+    }
+    let ahora = crate::flujos::ahora();
+    let (dia, s) = (ahora.div_euclid(86_400), ahora.rem_euclid(86_400));
+    let (a, m, d) = orbita_intenciones::cuando::fecha(dia);
+    u["actualizado"] = json!(format!("{a:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.000Z", s / 3600, s / 60 % 60, s % 60));
+    let r = red::poner(&format!("{direccion}/catalogo/{placa}"), &[("X-Clave", clave), ("X-Edicion-Base", &edicion), ("X-Dispositivo", "orbita")], &u, TAMANO)?;
+    // Que conteste bien no basta: tiene que haber quedado.
+    match serde_json::from_slice::<Value>(&r.cuerpo) {
+        Ok(v) if r.codigo == 200 && v.get("estado").and_then(Value::as_str) == Some("disponible") => Ok(()),
+        _ if matches!(r.codigo, 401 | 403) => Err("La clave no permite cambiarlo".into()),
+        _ => Err(format!("No lo aceptó ({})", r.codigo)),
+    }
+}
+
+/// Vuelve a estar a la venta, aquí y en AutoPublicador. `false`: allá no se pudo cambiar, y tiene que hacerlo el dueño.
+pub(crate) async fn vuelve_a_la_venta(base: &PgPool, c: &Carpetas, empresa: i64, v: &Vehiculo) -> orbita_datos::sqlx::Result<bool> {
+    if let Some(placa) = v.externo.clone().filter(|_| v.fuera_de_venta) {
+        let (Some(f), Ok(clave)) = (catalogo::fuente(base, empresa).await?, clave_de(c, empresa)) else { return Ok(false) };
+        let hecho = tokio::task::spawn_blocking(move || devolver(&f.direccion, &clave, &placa)).await.unwrap_or_else(|e| Err(e.to_string()));
+        if let Err(m) = hecho {
+            eprintln!("catálogo: no se pudo devolver a la venta: {m}");
+            return Ok(false);
+        }
+    }
+    catalogo::volver(base, empresa, v.id).await?;
+    Ok(true)
 }
 
 // ───────────── Su clave ─────────────
@@ -354,7 +394,14 @@ fn huella(t: &str) -> String {
 }
 
 pub(crate) async fn ver(State(e): State<Estado>, yo: Yo) -> Result<Json<Value>, Fallo> {
-    let lista: Vec<_> = catalogo::listar(&e.0.base, yo.persona.empresa).await?.iter().map(visible).collect();
+    // Con quién va cada venta y cuánto falta, solo para el dueño.
+    let tratos = if yo.persona.rol == orbita_datos::sesiones::Rol::Dueno { orbita_datos::tratos::abiertos(&e.0.base, yo.persona.empresa).await? } else { vec![] };
+    let con_trato = |v: &Vehiculo| {
+        let mut x = visible(v);
+        x["trato"] = json!(tratos.iter().find(|t| t.vehiculo == Some(v.id) && !t.prueba).map(crate::tratos::en_una_linea));
+        x
+    };
+    let lista: Vec<_> = catalogo::listar(&e.0.base, yo.persona.empresa).await?.iter().map(con_trato).collect();
     let fuente = catalogo::fuente(&e.0.base, yo.persona.empresa)
         .await?
         .map(|f| json!({ "direccion": f.direccion, "leido": f.leido, "motivo": f.motivo }));
@@ -397,6 +444,7 @@ pub(crate) async fn guardar(State(e): State<Estado>, yo: Yo, Json(d): Json<Escri
         moto: false,
         se_dice_vendido: None,
         salio_en: None,
+        fuera_de_venta: false,
     };
     match catalogo::guardar(&e.0.base, &yo.persona, v).await? {
         Guardado::Hecho(v) => Ok(Json(visible(&v))),
@@ -665,7 +713,9 @@ fn a_una_letra(a: &str, b: &str) -> bool {
 fn parecido(texto: &Dice, v: &Vehiculo) -> usize {
     let nombre = del_nombre(&v.nombre);
     let dichas: Vec<&str> = nombre.iter().filter(|(p, son)| texto.dice(p, son)).map(|x| x.0.as_str()).collect();
-    if !dichas.iter().any(|p| p.len() >= 3 && p.contains(|c: char| c.is_ascii_alphabetic())) {
+    // «El C3», «la Z1»: una letra y una cifra también es un modelo. «V6» y «V8» son motores.
+    let corto = |p: &str| matches!(p.as_bytes(), [l, n] if l.is_ascii_alphabetic() && *l != b'v' && n.is_ascii_digit());
+    if !dichas.iter().any(|p| corto(p) || (p.len() >= 3 && p.contains(|c: char| c.is_ascii_alphabetic()))) {
         return 0;
     }
     let anio = v.anio.is_some_and(|a| texto.palabras.contains(a.to_string().as_str()));
@@ -1079,6 +1129,11 @@ mod pruebas {
         assert_eq!(dijo(&["busco camioneta doble cabina"]), Vec::<String>::new(), "no nombra ninguna");
         assert_eq!(dijo(&["y la bt 50?"]), Vec::<String>::new(), "dos letras no bastan");
         assert_eq!(dijo(&["sí, ese", "me interesa el aveo", "info del spark"]), ["Chevrolet Aveo Family"], "manda lo último que nombró");
+        // Una letra y una cifra también es un modelo; un motor, no.
+        let c = [v("Citroen C3 1.4", 2008, 5000), v("Marca Faro V6", 2010, 6000), v("Z1", 2020, 1100)];
+        let dijo = |t: &str| que_le_interesa(&[t], None, &c).iter().map(|x| x.0.nombre.clone()).collect::<Vec<_>>();
+        assert_eq!((dijo("el c3 todavía lo tiene?"), dijo("la Z1 cuánto cuesta?")), (vec!["Citroen C3 1.4".to_owned()], vec!["Z1".to_owned()]));
+        assert_eq!(dijo("busco un v6"), Vec::<String>::new());
     }
 
     #[test]

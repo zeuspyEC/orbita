@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use orbita_datos::respaldo::{self, respaldar, restaurar, verificar};
 use orbita_datos::sqlx::{self, PgPool, Row};
-use orbita_datos::{al_dia, deshacer_hasta};
+use orbita_datos::{al_dia, deshacer_hasta, tratos};
 
 const RARO: &str = "tab\there\nsalto \\. barra \\ ñ 👋 'comilla' \\N";
 
@@ -23,7 +23,9 @@ async fn llena(nombre: &str) -> (PgPool, PathBuf) {
          INSERT INTO mensajes (empresa_id, conversacion_id, id_externo, propio, origen, tipo, texto, enviado_en)
            SELECT 1, 1, 'M' || n, n % 2 = 0, 'historial', 'texto', 'texto ' || n, now() - n * interval '1 minute'
            FROM generate_series(1, 3000) n;
-         INSERT INTO auditoria (empresa_id, usuario_id, accion, entidad, entidad_id) VALUES (1, 1, 'tomar', 'conversacion', 1)",
+         INSERT INTO auditoria (empresa_id, usuario_id, accion, entidad, entidad_id) VALUES (1, 1, 'tomar', 'conversacion', 1);
+         INSERT INTO vehiculos (empresa_id, nombre, estado) VALUES (1, 'Marca Cometa', 'disponible');
+         INSERT INTO archivos (empresa_id, mensaje_id, mime, bytes, ruta, estado) VALUES (1, 7, 'image/jpeg', 9, 'ab/pago', 'disponible')",
     )
     .await
     .unwrap();
@@ -31,6 +33,15 @@ async fn llena(nombre: &str) -> (PgPool, PathBuf) {
     let carpeta = std::env::temp_dir().join(format!("orbita-{nombre}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&carpeta);
     (b, carpeta)
+}
+
+/// Una reserva con su comprobante, que el dueño confirmó.
+async fn reserva(b: &PgPool) {
+    let nuevo = tratos::Nuevo { vehiculo: Some(1), nombre: "Marca Cometa".into(), precio: Some(1100), papeles_incluidos: true, dijo: "quiero reservarlo".into() };
+    let id = tratos::abrir_del_dueno(b, 1, 1, &nuevo).await.unwrap().unwrap();
+    tratos::recoger(b, id, &tratos::Comprobante { mensaje: 7, centavos: Some(30_000), numero: Some("55667788".into()), ojo: None }).await.unwrap();
+    let hecho = tratos::confirmar(b, id, &[tratos::Llego { centavos: Some(30_000), ..Default::default() }]).await.unwrap();
+    assert!(matches!(hecho, tratos::Hecho::Listo(t, fotos) if t.saldo() == Some(80_000) && fotos == [7]));
 }
 
 async fn vacia(nombre: &str) -> PgPool {
@@ -47,11 +58,14 @@ async fn todo(b: &PgPool, tabla: &str) -> Vec<String> {
 #[tokio::test]
 async fn lo_restaurado_es_identico_y_se_puede_seguir_usando() {
     let (b, carpeta) = llena("res_ida_y_vuelta").await;
+    reserva(&b).await;
     let copia = respaldar(&b, &carpeta).await.unwrap();
     let n = vacia("res_nueva").await;
     let r = restaurar(&n, &copia).await.unwrap();
     assert_eq!(r.tablas.iter().find(|t| t.nombre == "mensajes").unwrap().filas, 3000);
-    for t in ["empresas", "usuarios", "conexiones", "conversaciones", "mensajes", "auditoria"] {
+    // Con cada reserva van sus pagos y todo lo que le pasó.
+    assert_eq!((todo(&n, "tratos").await.len(), todo(&n, "trato_pagos").await.len(), todo(&n, "trato_movimientos").await.len()), (1, 1, 4));
+    for t in ["empresas", "usuarios", "conexiones", "conversaciones", "mensajes", "auditoria", "tratos", "trato_pagos", "trato_movimientos"] {
         assert!(todo(&b, t).await == todo(&n, t).await, "{t}");
     }
     assert!(al_dia(&n).await.unwrap());
@@ -59,6 +73,22 @@ async fn lo_restaurado_es_identico_y_se_puede_seguir_usando() {
         .await
         .expect("la numeración continúa");
     assert!(restaurar(&n, &copia).await.is_err(), "nunca pisa una base con datos");
+    fs::remove_dir_all(carpeta).unwrap();
+}
+
+/// La base guarda qué se pagó; la foto del comprobante va aparte, y no rota con las copias viejas.
+#[tokio::test]
+async fn las_fotos_de_los_comprobantes_se_copian_una_vez() {
+    let (b, carpeta) = llena("res_comprobantes").await;
+    let archivos = carpeta.join("archivos");
+    fs::create_dir_all(archivos.join("ab")).unwrap();
+    fs::write(archivos.join("ab/pago"), "foto").unwrap();
+    assert_eq!(respaldo::comprobantes(&b, &archivos, &carpeta).await.unwrap(), 0, "todavía no es de ningún pago");
+    reserva(&b).await;
+    assert_eq!(respaldo::comprobantes(&b, &archivos, &carpeta).await.unwrap(), 1);
+    assert_eq!(fs::read(carpeta.join("comprobantes/pago")).unwrap(), b"foto");
+    assert_eq!(respaldo::comprobantes(&b, &archivos, &carpeta).await.unwrap(), 0);
+    assert!(respaldo::listar(&carpeta).unwrap().is_empty(), "esa carpeta no se confunde con una copia");
     fs::remove_dir_all(carpeta).unwrap();
 }
 

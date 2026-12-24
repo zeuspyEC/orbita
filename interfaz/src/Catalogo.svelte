@@ -207,6 +207,7 @@
                       {#each x.fotos as f, i (f)}<img src={f} alt="Foto {i + 1} de {x.nombre}" height="150" loading="lazy" onerror={(e) => (e.currentTarget as Element).remove()} />{/each}
                     </div>
                   {/if}
+                  {#if x.trato}<p class="trato">{x.trato}</p>{/if}
                   {#if x.detalle}<p>{x.detalle}</p>{/if}
                   {#if x.matricula}<p>{x.matricula}</p>{/if}
                   <div class="pie">
@@ -277,7 +278,7 @@
           <h3>Cambiar la clave o la dirección</h3>
         {/if}
         <form id="conexion" onsubmit={conectar}>
-          <p class="nota ancho">Órbita solo lee: nunca cambia nada en ese catálogo. La clave se guarda en esta PC, fuera de la base y de las copias de seguridad.</p>
+          <p class="nota ancho">Órbita solo lee. Lo único que cambia ahí es volver a poner a la venta un vehículo, cuando le escribes que se cayó la venta. La clave se guarda en esta PC, fuera de la base y de las copias de seguridad.</p>
           <label class="ancho">Dirección<input type="url" bind:value={direccion} required placeholder="https://" maxlength="300" autocomplete="off" /></label>
           <label class="ancho">Clave de acceso<input type="password" bind:value={clave} required maxlength="300" autocomplete="off" /></label>
         </form>
@@ -296,6 +297,11 @@
 </dialog>
 
 <style>
+  .trato {
+    padding: var(--e-2) var(--e-3);
+    border-left: 2px solid var(--aviso);
+    background: color-mix(in srgb, var(--aviso) 12%, transparent);
+  }
   dialog {
     width: min(760px, 100vw);
     max-width: none;

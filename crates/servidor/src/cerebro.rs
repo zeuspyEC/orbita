@@ -25,7 +25,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::flujos::{self as motor, Negocio};
-use crate::{Carpetas, Estado, Fallo, Yo, casos, catalogo, directo, frases, hilo, lectura, natural, perfiles, promesas, trato};
+use crate::{Carpetas, Estado, Fallo, Yo, casos, catalogo, directo, frases, hilo, lectura, natural, perfiles, promesas, trato, tratos};
 
 const RONDA: Duration = Duration::from_secs(45);
 /// De madrugada se estudia lo del día, cuando nadie escribe.
@@ -70,13 +70,15 @@ pub async fn vuelta(base: &PgPool, c: &Carpetas, arranque: i64) -> sqlx::Result<
     for empresa in flujos::empresas(base).await? {
         let n = motor::negocio(base, empresa).await?;
         // «Hoy no se atiende», «se vendió el Sail»: cambia lo que se sabe para todo lo demás de esta vuelta.
-        let n = if crate::dueno::escuchar(base, &n, empresa).await? { motor::negocio(base, empresa).await? } else { n };
+        let n = if crate::dueno::escuchar(base, c, &n, empresa).await? { motor::negocio(base, empresa).await? } else { n };
+        tratos::contar(base, c, &n, empresa).await?;
         v.preguntas += preguntas(base, &n, empresa).await?;
         let (fallos, aprendio) = repasar(base, &n, empresa).await?;
         (v.fallos, v.aprendio) = (v.fallos + fallos, v.aprendio + aprendio);
         v.aprendio += de_lo_que_dice(base, &n, empresa, 1).await?;
         v.retomados += retomar(base, &n, empresa, arranque).await?;
         v.notas += revisar_catalogo(base, &n, empresa).await?;
+        reclamar(base, &n, empresa).await?;
         noche(base, c, &n, empresa).await?;
     }
     Ok(v)
@@ -88,7 +90,13 @@ pub async fn vuelta(base: &PgPool, c: &Carpetas, arranque: i64) -> sqlx::Result<
 fn es_respuesta(t: &str) -> bool {
     let n = format!(" {} ", normalizar(t));
     let palabras = t.split_whitespace().count();
-    (1..=30).contains(&palabras) && !t.contains('?') && !promete_averiguar(t) && ![" espera", " luego"].iter().any(|x| n.contains(x))
+    (1..=30).contains(&palabras) && !t.contains('?') && !promete_averiguar(t) && !solo_asiente(t) && ![" espera", " luego"].iter().any(|x| n.contains(x))
+}
+
+/// «Ya mi pana», «listo, jefe»: solo asiente. Tomarlo por la respuesta dejó guardado que un carro tiene aire porque «ya mi pana» (23-dic).
+fn solo_asiente(t: &str) -> bool {
+    let n = orbita_intenciones::limpiar(&sin_vocativo(t));
+    ["ya", "ya ya", "ya listo", "ya esta", "listo", "ok", "okey", "okay", "oki", "dale", "de una", "perfecto", "bueno", "entendido", "simon", "con gusto", "a la orden"].contains(&n.trim())
 }
 
 /// «Déjeme confirmarle bien ese dato y le aviso»: todavía no es la respuesta. Tomarlo por una habría dejado al siguiente cliente con esa
@@ -103,6 +111,12 @@ fn promete_averiguar(t: &str) -> bool {
         ]
         .iter()
         .any(|x| n.contains(x))
+}
+
+/// «Me dijo que tenía una fuga» y «¿entonces cómo está el motor?» preguntan lo mismo.
+fn del_mismo_asunto(a: &str, b: &str) -> bool {
+    let de_como_esta = |t: &str| orbita_intenciones::vendedor::de_fallas(t) || t.lines().flat_map(detectar).any(|i| i == Intencion::Estado);
+    (de_como_esta(a) && de_como_esta(b)) || (asunto(a).is_some() && asunto(a) == asunto(b))
 }
 
 /// Le contesta al cliente con lo que el dueño acaba de decir.
@@ -126,7 +140,7 @@ async fn decirselo(base: &PgPool, n: &Negocio, empresa: i64, pregunta: i64, conv
 async fn preguntas(base: &PgPool, n: &Negocio, empresa: i64) -> sqlx::Result<usize> {
     let mut hechas = 0;
     // El dueño contestó en su chat, citando la pregunta.
-    for (id, dicho) in cerebro::contestada_por_el_dueno(base, empresa).await?.into_iter().filter(|x| !promete_averiguar(&x.1)) {
+    for (id, dicho) in cerebro::contestada_por_el_dueno(base, empresa).await?.into_iter().filter(|x| !promete_averiguar(&x.1) && !solo_asiente(&x.1)) {
         if let Some((conversacion, mensaje, _)) = cerebro::responder(base, empresa, id, &dicho, es_respuesta(&dicho), "dueno").await? {
             decirselo(base, n, empresa, id, conversacion, mensaje, &dicho).await?;
             hechas += 1;
@@ -134,10 +148,18 @@ async fn preguntas(base: &PgPool, n: &Negocio, empresa: i64) -> sqlx::Result<usi
     }
     let (_, minuto) = n.ajustes.local(motor::ahora());
     let mut avisada = false;
+    let mut cerradas: Vec<cerebro::Pregunta> = vec![];
+    // De la más nueva a la más vieja.
     for p in cerebro::abiertas(base, empresa).await? {
+        // Ya le contestaron lo mismo cuando volvió a preguntarlo.
+        if cerradas.iter().any(|x| (x.conversacion, x.vehiculo) == (p.conversacion, p.vehiculo) && del_mismo_asunto(&x.texto, &p.texto)) {
+            cerebro::cerrar(base, empresa, p.id).await?;
+            continue;
+        }
         // O se lo contestó directo al cliente: también se aprende.
-        if let Some(r) = cerebro::contestada_en_el_chat(base, &p).await?.filter(|r| !promete_averiguar(r)) {
+        if let Some(r) = cerebro::contestada_en_el_chat(base, &p).await?.filter(|r| !promete_averiguar(r) && !solo_asiente(r)) {
             cerebro::responder(base, empresa, p.id, &r, es_respuesta(&r), "chat").await?;
+            cerradas.push(p);
             continue;
         }
         // Ese carro ya no está: el dato no sirve. Al cliente se lo dice `seguimiento.rs`; pasado un par de días, se olvida.
@@ -375,6 +397,48 @@ fn notas(n: &Negocio) -> Vec<(String, String)> {
         catalogo::contradicciones(v).into_iter().map(|(que, d)| (format!("{}:{que}", v.id), format!("Ojo con {} en el catálogo: {d}. {}", catalogo::hablado(v), if que == "modelo" { "Revisa el nombre: a quien pide de ese tipo no se lo ofrezco" } else { "Mientras no se corrija, no lo digo" }))).collect::<Vec<_>>()
     };
     n.vehiculos.iter().filter(|v| v.estado == "disponible").flat_map(de).collect()
+}
+
+/// Desde qué minuto se le puede reclamar lo que se prometió en ese: al rato, o al rato de abrir si se prometió para la mañana. Cuenta los días.
+fn cuando_toca((dia, minuto): (i64, i32), desde: i32, hasta: i32) -> (i64, i32) {
+    const UN_RATO: i32 = 20;
+    if minuto < desde {
+        (dia, desde + UN_RATO)
+    } else if minuto < hasta {
+        (dia, minuto + UN_RATO)
+    } else {
+        (dia + 1, desde + UN_RATO)
+    }
+}
+
+/// Un cliente pidió un video o que lo llamen, Órbita le dijo que sí y el dueño no lo ha hecho: se le reclama, una vez (dueño, 23-dic).
+async fn reclamar(base: &PgPool, n: &Negocio, empresa: i64) -> sqlx::Result<()> {
+    let ahora = motor::ahora();
+    let hoy = n.ajustes.local(ahora);
+    if !DESPIERTOS.contains(&hoy.1) {
+        return Ok(());
+    }
+    for p in orbita_datos::avisos::sin_cumplir(base, empresa).await? {
+        let video = p.texto.strip_prefix("Quiere un video de ").map(|x| x.split(':').next().unwrap_or(x));
+        // Los mismos plazos que se le dijeron al cliente (`vendedor.rs`).
+        let (desde, hasta) = if video.is_some() { (n.ajustes.citas_desde, n.ajustes.citas_hasta) } else { (8 * 60, 20 * 60) };
+        if hoy < cuando_toca(n.ajustes.local(p.creado), desde, hasta) {
+            continue;
+        }
+        let quien = p.cliente.as_deref().map(|c| perfiles::completo(c).unwrap_or_else(|| c.to_owned())).unwrap_or_else(|| "Un cliente".into());
+        let hace = match (ahora - p.creado) / 60 {
+            m if m < 60 => format!("hace {m} minutos"),
+            m if m < 120 => "hace una hora".into(),
+            m if m < 6 * 60 => format!("hace {} horas", m / 60),
+            _ => "ayer".into(),
+        };
+        let texto = match video {
+            Some(v) => format!("{quien} te pidió un video {} {hace}, le dije que sí y todavía no se lo mandas. Está esperando.", format!("de {v}").replace("de el ", "del ")),
+            None => format!("{quien} te pidió que lo llames {hace} y le dije que sí. Si ya hablaron no me hagas caso; si no, llámalo ahora que está interesado."),
+        };
+        cerebro::decir_al_dueno(base, empresa, &texto, &motor::externo(&format!("reclamo:{empresa}:{}", p.aviso))).await?;
+    }
+    Ok(())
 }
 
 // ───────────── Cada noche ─────────────
@@ -718,8 +782,14 @@ mod pruebas {
     }
 
     #[test]
+    fn reclama_al_rato_o_al_rato_de_abrir() {
+        let toca = |m| cuando_toca((7, m), 510, 1050);
+        assert_eq!([toca(600), toca(400), toca(1100)], [(7, 620), (7, 530), (8, 530)]);
+    }
+
+    #[test]
     fn sabe_si_lo_que_dijo_el_dueno_sirve_para_la_proxima() {
-        for (x, si) in [("no, es de uso particular", true), ("sí tiene airbag", true), ("no sé, averiguo", false), ("cuál carro?", false), ("ya le digo", false)] {
+        for (x, si) in [("no, es de uso particular", true), ("sí tiene airbag", true), ("no sé, averiguo", false), ("cuál carro?", false), ("ya le digo", false), ("Ya mi pana", false), ("listo jefe", false), ("Sí, jefe", true)] {
             assert_eq!(es_respuesta(x), si, "{x}");
         }
     }

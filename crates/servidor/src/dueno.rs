@@ -10,7 +10,7 @@ use orbita_datos::cerebro;
 use orbita_intenciones::{Regex, normalizar, patron};
 
 use crate::flujos::{self as motor, Negocio};
-use crate::{catalogo, dias, promesas};
+use crate::{Carpetas, catalogo, dias, promesas, tratos};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Carro {
@@ -60,7 +60,18 @@ pub(crate) fn es_para_orbita(texto: &str, hoy: i64, v: &[Vehiculo]) -> bool {
     dias::es_orden(texto, hoy) || del_carro(texto).is_some_and(|que| !de_cual(texto, que, v).is_empty())
 }
 
-async fn carro(base: &PgPool, n: &Negocio, d: &Dicho) -> sqlx::Result<Option<String>> {
+/// Se cayó la venta: vuelve a ofrecerse aquí y en AutoPublicador, y el casillero de «se vendió» se desmarca. Devuelve lo que se le dice.
+pub(crate) async fn devuelto(base: &PgPool, c: &Carpetas, empresa: i64, v: &Vehiculo) -> sqlx::Result<String> {
+    let nombre = catalogo::hablado(v);
+    Ok(if catalogo::vuelve_a_la_venta(base, c, empresa, v).await? {
+        let tambien = if v.externo.is_some() && v.fuera_de_venta { ", también en AutoPublicador" } else { "" };
+        format!("{} vuelve a estar a la venta{tambien}.", crate::natural::a_mano(&nombre))
+    } else {
+        format!("No pude cambiar {nombre} en AutoPublicador, ahí sigue como {}: cámbialo tú y yo lo ofrezco enseguida.", v.estado)
+    })
+}
+
+async fn carro(base: &PgPool, c: &Carpetas, n: &Negocio, d: &Dicho) -> sqlx::Result<Option<String>> {
     let Some(que) = del_carro(&d.texto) else { return Ok(None) };
     let v = match de_cual(&d.texto, que, &n.vehiculos)[..] {
         [] => return Ok(None),
@@ -90,20 +101,21 @@ async fn carro(base: &PgPool, n: &Negocio, d: &Dicho) -> sqlx::Result<Option<Str
             guardados::se_puede_decir(base, d.empresa, v.id, false).await?;
             format!("Listo, {de} digo solo que está reservado.")
         }
-        Carro::Volvio => {
-            guardados::dicho_vendido(base, d.empresa, v.id, false).await?;
-            if v.dicho_vendido { format!("Listo, {nombre} vuelve a estar a la venta.") } else { format!("{nombre} consta como {} en AutoPublicador: cámbialo ahí y yo lo ofrezco enseguida.", v.estado) }
-        }
+        Carro::Volvio => devuelto(base, c, d.empresa, v).await?,
     }))
 }
 
 /// Lee lo que dijo en su chat, lo aplica y le confirma. `true`: algo cambió, y lo demás de esta vuelta tiene que saberlo.
-pub(crate) async fn escuchar(base: &PgPool, n: &Negocio, empresa: i64) -> sqlx::Result<bool> {
+pub(crate) async fn escuchar(base: &PgPool, c: &Carpetas, n: &Negocio, empresa: i64) -> sqlx::Result<bool> {
     let mut cambio = false;
     for d in flujos::dichos_del_dueno(base, empresa).await? {
         let dicho = match dias::orden(base, n, &d).await? {
             Some(t) => Some(t),
-            None => carro(base, n, &d).await?,
+            // «Se cayó la venta del Sail»: si había un trato, es de ese; si no, solo del carro.
+            None => match tratos::orden(base, c, n, &d).await? {
+                Some(t) => Some(t),
+                None => carro(base, c, n, &d).await?,
+            },
         };
         if let Some(t) = dicho {
             cerebro::decir_al_dueno(base, empresa, &t, &motor::externo(&format!("dueno:{empresa}:{}", d.mensaje))).await?;

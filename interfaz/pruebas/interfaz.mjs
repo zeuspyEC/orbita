@@ -1160,8 +1160,14 @@ try {
     await enDialogo("Guardar");
     await hasta(() => /Viene mañana a las/.test(document.querySelector(".visita")?.textContent));
     await p.screenshot({ path: `${capturas}/visita.png` });
+    // Reservó un vehículo y mandó un comprobante: sale arriba, con lo que falta y cómo confirmarlo, y el vehículo lo dice.
+    await once(spawn(process.env.DEMO, ["trato", String(conversacion)], { stdio: "inherit" }), "exit");
     await p.click("[aria-label='Citas y avance']");
     await hasta(() => /Carla Ortiz/.test(document.querySelector("dialog[open] .cita")?.textContent));
+    const trato = await p.$eval("dialog[open] .espera", (e) => e.textContent.replace(/\s+/g, " "));
+    for (const dice of ["Carla Ortiz · Marca Lucero 2012", "Por verificar", "Precio $4.100", "lleva $500", "faltan $3.600", "papeles incluidos", "«Carla depositó los 300»"]) assert(trato.includes(dice), `${dice}: ${trato}`);
+    await enDialogo("Historial");
+    await hasta(() => document.querySelectorAll("dialog[open] .espera ol li").length >= 4 && /quiero reservarlo/.test(document.querySelector("dialog[open] .espera ol").textContent));
     await dialogoBien("citas");
     // Hoy no se atiende: se dice por qué, queda a la vista y se quita con un toque.
     await enDialogo("Hoy no atiendo");

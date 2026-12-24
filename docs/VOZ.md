@@ -57,6 +57,24 @@ errores, y lo automático se calla y llama: se prefiere molestar a una persona a
 excepción (22-dic): de **80** a 89, si de lo oído sale con claridad qué quiere o qué día viene, se le contesta. Un cliente dijo que
 iba el sábado, se oyó con 89 y se le pidió que lo escribiera.
 
+## De cuánto en cuánto se escucha
+
+Una nota larga se parte y cada trozo se escucha por separado. Hasta el 23-dic eran de 30 segundos, y con audios de verdad fallaba de una forma
+que las grabaciones limpias no mostraban: a mitad de camino el modelo se pasaba al inglés y dejaba de escribir parte de lo dicho. Se midió con
+las mismas quince notas reales, en la misma PC (i5-7200U, 8 GB, con el resto de Órbita en marcha):
+
+| | Trozos de 30 s | Trozos de 8 s |
+|---|---|---|
+| Diez que se oían mal: certeza | 77,3 | **90,7** |
+| Palabras que escribió | 845 | **1190** |
+| Palabras en inglés | 122 | **1** |
+| Cinco que ya se oían bien: certeza | **92,6** | 90,8 |
+| Palabras que escribió | 286 | **331** |
+
+En las que ya salían bien baja algo la certeza, porque a veces una palabra queda en el corte, pero aparece lo que antes faltaba. El corte cae donde
+hay silencio, y un trozo con menos de 80 de certeza se vuelve a oír en dos mitades y se queda lo mejor. Tarda lo mismo que dura el audio, con
+prioridad baja. El máximo pasó de tres a ocho minutos.
+
 ## Cómo se midió
 
 - **Con texto de referencia:** 40 grabaciones en español latinoamericano de FLEURS (CC-BY-4.0), las mismas con ruido a 10 dB y a

@@ -11,7 +11,9 @@ pub mod plazos;
 mod presupuesto;
 mod reglas;
 mod senales;
+pub mod comprobante;
 pub mod ordenes;
+pub mod tratos;
 pub mod vendedor;
 
 use std::collections::HashMap;
@@ -355,7 +357,7 @@ static COMPRAN: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static APARTAR: LazyLock<Regex> = LazyLock::new(|| {
-    patron(r"\b((me |te |se )?l[oa]s? (separa|aparta|guarda|reserva)n?s?|(separ|apart|guard|reserv)(e|a|ar|en)(me|melo|mela|lo|la|selo|sela)|reservar(lo|la)?|(una |la )?reserva(cion)?|separar(lo|la)?|apartar(lo|la)|abono|anticipo|(dejar|dejo|doy) (algo|una parte|un adelanto|una sena))\b")
+    patron(r"\b((me |te |se )?l[oa]s? (separa|aparta|guarda|reserva)n?s?|(separ|apart|guard|reserv)(e|a|ar|en)(me|melo|mela|lo|la|selo|sela)|reservar(lo|la)?|(una |la )?reserva(cion)?|separar(lo|la)?|apartar(lo|la)?|abono|anticipo|(dejar|dejo|doy) (algo|una parte|un adelanto|una sena))\b")
 });
 
 static SE_RIE: LazyLock<Regex> = LazyLock::new(|| patron(r"^((a?(ja|je|ji|jo){2,}[jaeio]*|xd+|lol)[ .,!]*)+$"));
@@ -377,7 +379,7 @@ pub fn pregunta_si_compran(texto: &str) -> bool {
 }
 
 static NO_MAS: LazyLock<Regex> = LazyLock::new(|| {
-    patron(r"\b(dej[ea](n|me)? de (escribir|molestar|mandar|enviar)\w*|no (me )?(escriba|escribas|escriban|moleste|molestes|molesten|mande|mandes|manden|envie|envies|envien) (mas|mensajes|nada)|no me (escriba|escribas|moleste|molestes)|^ ?no (moleste|molestes|molesten)|(borre|elimine|quite|saque)(me|n|s)? (mi numero|de (la|su|tu) lista)|(lo |te |los )(voy a )?(reporto|reportar|bloqueo|bloquear))\b")
+    patron(r"\b(dej[ea](n|me)? de (escribir|molestar|mandar|enviar)\w*|no (me )?(escriba|escribas|escriban|moleste|molestes|molesten|mande|mandes|manden|envie|envies|envien) (mas|mensajes?|nada)|no me (escriba|escribas|moleste|molestes)|ya no (me )?(envi|mand|escrib)\w+ (mas|mensajes?|nada mas)|^ ?no (moleste|molestes|molesten)|(borre|elimine|quite|saque)(me|n|s)? (mi numero|de (la|su|tu) lista)|(lo |te |los )(voy a )?(reporto|reportar|bloqueo|bloquear))\b")
 });
 
 /// «Deje de escribirme», «quíteme de su lista»: no se le escribe nunca más.
@@ -387,8 +389,11 @@ pub fn no_quiere_mas(textos: &[&str]) -> bool {
 
 /// «Ya compré, gracias», «ya conseguí en otro lado»: no busca más. Si además pregunta o pide algo, no cuenta.
 pub fn ya_compro(textos: &[&str]) -> bool {
+    // «¿Cómo está? Ya compré, gracias»: saludar no es preguntar.
+    static SALUDA: LazyLock<Regex> = LazyLock::new(|| patron(r"^[^a-z]*((hola|buen\w*|dias|tardes|noches|senor\w*|amigo|estimado|que|y) ?,? ?)*(como (esta|estan|estas|le va|te va|les va|ha estado|has estado|se encuentra)|que tal|que dice|que fue)\b.{0,24}\?$"));
     let junto = textos.join(" ");
-    !junto.contains('?') && YA_COMPRO.is_match(&normalizar(&junto)) && detectar_juntos(textos).iter().all(|i| *i == Intencion::Descarte || i.es_social())
+    let pregunta = junto.split_inclusive('?').any(|o| o.ends_with('?') && !SALUDA.is_match(&normalizar(o)));
+    !pregunta && YA_COMPRO.is_match(&normalizar(&junto)) && detectar_juntos(textos).iter().all(|i| *i == Intencion::Descarte || i.es_social())
 }
 
 /// Lo ya entendido: para decidir una respuesta se relee la misma conversación muchas veces. Vive solo en memoria.

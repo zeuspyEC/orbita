@@ -30,6 +30,7 @@ pub mod punto;
 pub mod respaldo;
 pub mod respuestas;
 pub mod seguimiento;
+pub mod tratos;
 pub mod sesiones;
 pub mod tareas;
 pub mod vinculacion;

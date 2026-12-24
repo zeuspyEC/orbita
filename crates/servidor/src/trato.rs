@@ -16,7 +16,7 @@ const PALABRAS: &[(&str, &str)] = &[
     ("llegas", "llega"), ("pasas", "pasa"), ("traes", "trae"), ("deseas", "desea"), ("gustas", "gusta"), ("cuentas", "cuenta"), ("mandas", "manda"), ("envías", "envía"), ("confirmas", "confirma"), ("alcanzas", "alcanza"), ("avisas", "avisa"), ("preguntas", "pregunta"), ("repites", "repite"),
     ("querías", "quería"), ("buscabas", "buscaba"), ("tenías", "tenía"), ("estabas", "estaba"), ("querrías", "querría"), ("tendrías", "tendría"), ("vendrías", "vendría"), ("darías", "daría"),
     ("veas", "vea"), ("vengas", "venga"), ("puedas", "pueda"), ("quieras", "quiera"), ("tengas", "tenga"), ("llegues", "llegue"), ("pases", "pase"), ("pruebes", "pruebe"), ("escribas", "escriba"),
-    ("decidas", "decida"), ("animes", "anime"), ("viajes", "viaje"), ("compres", "compre"), ("escojas", "escoja"), ("revises", "revise"), ("avises", "avise"), ("salgas", "salga"), ("preocupes", "preocupe"), ("cuentes", "cuente"), ("ocupes", "ocupe"), ("alcances", "alcance"), ("necesites", "necesite"),
+    ("decidas", "decida"), ("animes", "anime"), ("viajes", "viaje"), ("compres", "compre"), ("escojas", "escoja"), ("revises", "revise"), ("avises", "avise"), ("salgas", "salga"), ("preocupes", "preocupe"), ("cuentes", "cuente"), ("ocupes", "ocupe"), ("alcances", "alcance"), ("necesites", "necesite"), ("completes", "complete"), ("retires", "retire"), ("deposites", "deposite"),
     ("pudiste", "pudo"), ("viste", "vio"), ("alcanzaste", "alcanzó"), ("escribiste", "escribió"), ("dijiste", "dijo"), ("mandaste", "mandó"), ("tuviste", "tuvo"), ("encontraste", "encontró"),
     ("conseguiste", "consiguió"), ("llamaste", "llamó"), ("preguntaste", "preguntó"), ("pediste", "pidió"), ("interesaste", "interesó"), ("viniste", "vino"), ("decidiste", "decidió"), ("volviste", "volvió"), ("quedaste", "quedó"), ("fuiste", "fue"), ("compraste", "compró"),
     // Lo que se le pide.
@@ -125,8 +125,8 @@ pub fn de_entrada(frases: &[(String, String)]) -> bool {
     !normalizar(crate::frases::de("trato_inicial", frases)).trim().starts_with('t')
 }
 
-/// ¿De usted? A quien habla de usted, siempre y sin volver atrás; a quien tutea, de tú (guía del dueño, 23-dic). Si no se sabe, como se le
-/// venía hablando; y si es lo primero, `de_entrada`. Medido en sus chats, él empieza de usted nueve de cada diez veces.
+/// ¿De usted? Si el cliente tuteó alguna vez, de tú y sin volver atrás (dueño, 23-dic); si no, a quien habla de usted, de usted. Si no se sabe,
+/// como se le venía hablando; y si es lo primero, `de_entrada`. Medido en sus chats, él empieza de usted nueve de cada diez veces.
 /// `historia` va del más nuevo al más viejo.
 pub fn de_usted(historia: &[Linea], de_entrada: bool) -> bool {
     const CLIENTE_USTED: [&str; 44] = [
@@ -148,11 +148,11 @@ pub fn de_usted(historia: &[Linea], de_entrada: bool) -> bool {
     ];
     let suyos: Vec<String> = historia.iter().filter(|l| !l.propio).filter_map(|l| l.texto.as_deref()).map(pelado).collect();
     let dice = |v: &[&str]| suyos.iter().any(|t| v.iter().any(|x| t.contains(x)));
-    if dice(&CLIENTE_USTED) {
-        return true;
-    }
     if dice(&CLIENTE_TU) {
         return false;
+    }
+    if dice(&CLIENTE_USTED) {
+        return true;
     }
     for l in historia.iter().filter(|l| l.propio && l.tipo == "texto").take(12) {
         let Some(t) = l.texto.as_deref().map(pelado) else { continue };
@@ -228,7 +228,7 @@ mod pruebas {
         assert!(de_usted(&[], true) && !de_usted(&[], false), "a quien no se conoce, lo que diga el ajuste");
         assert!(!de_usted(&[l(false, "tienes el corsa?"), saludo()], true), "tutea: de tú");
         assert!(de_usted(&[l(false, "me puede mandar fotos"), l(true, "Dale, te espero mañana")], false), "habla de usted: de usted");
-        assert!(de_usted(&[l(false, "tienes fotos?"), l(false, "disculpe, cuánto cuesta")], false), "y no se vuelve atrás");
+        assert!(!de_usted(&[l(false, "disculpe, cuánto cuesta"), l(false, "tienes fotos?")], true), "tuteó una vez: de tú, y no se vuelve atrás");
         // No se sabe: como se le venía hablando.
         assert!(!de_usted(&[l(false, "precio?"), l(true, "Dale, te espero mañana"), saludo()], true));
         assert!(de_usted(&[l(true, "Listo"), l(true, "Cuénteme, ¿cuándo viene?"), l(true, "te espero")], false));

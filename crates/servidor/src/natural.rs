@@ -128,9 +128,14 @@ pub fn saluda(t: &str) -> bool {
     SALUDOS.iter().any(|s| t.trim_start_matches(|c: char| !c.is_alphanumeric()).starts_with(s))
 }
 
+/// Los datos para depositar: llevan un número largo.
+pub fn es_cuenta(t: &str) -> bool {
+    t.split(|c: char| !c.is_ascii_digit()).any(|x| x.len() >= 8)
+}
+
 /// Un renglón con datos de un vehículo o de una lista: no es algo que se diga, es información.
 fn es_dato(l: &str) -> bool {
-    l.contains('·') || l.contains('$') || l.trim_start().starts_with('•') || l.trim_start().starts_with('-')
+    es_cuenta(l) || l.contains('·') || l.contains('$') || l.trim_start().starts_with('•') || l.trim_start().starts_with('-')
 }
 
 /// «¿Qué tal, cómo estás?» acompaña al saludo: no es una pregunta que haya que contestar.

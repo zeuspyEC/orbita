@@ -453,7 +453,8 @@ pub(crate) const DATOS: &str = "NOT EXISTS (SELECT 1 FROM mensajes m WHERE m.con
              AND d.creada_en > now() - interval '1 day') AS hoy,
      k.etapa, coalesce(modo_chat(c.automatico, c.lista_id, f.modo) = 'respondiendo', false) AS responde,
      extract(epoch FROM now() - u.recibido_en)::bigint AS edad, c.de_prueba,
-     c.de_prueba AND u.cita_a IS NOT NULL AND EXISTS (SELECT 1 FROM preguntas p WHERE p.empresa_id = c.empresa_id AND p.aviso = u.cita_a) AS contesta_pregunta";
+     c.de_prueba AND u.cita_a IS NOT NULL AND (EXISTS (SELECT 1 FROM preguntas p WHERE p.empresa_id = c.empresa_id AND p.aviso = u.cita_a)
+       OR EXISTS (SELECT 1 FROM trato_pagos p WHERE p.empresa_id = c.empresa_id AND p.aviso = u.cita_a)) AS contesta_pregunta";
 /// Espera a una persona, salvo que Órbita ya haya retomado la conversación después de pedirla.
 const ESPERA_PERSONA: &str = "(c.ayuda IS NOT NULL AND coalesce(c.retomada_en, 'epoch') < c.ayuda_en
      AND NOT EXISTS (SELECT 1 FROM mensajes h WHERE h.conversacion_id = c.id AND h.propio
@@ -495,11 +496,24 @@ pub struct Dicho {
     pub conversacion: i64,
     pub mensaje: i64,
     pub texto: String,
+    /// El mensaje que citó al decirlo.
+    pub cita: Option<String>,
+}
+
+/// Con quién se conversa y cómo se llama, de lo más nuevo a lo más viejo.
+pub async fn nombres_de_chats(base: &PgPool, empresa: i64) -> sqlx::Result<Vec<(i64, String)>> {
+    sqlx::query_as(
+        "SELECT c.id, k.nombre FROM conversaciones c JOIN contactos k ON k.id = c.contacto_id
+         WHERE c.empresa_id = $1 AND c.tipo = 'individual' AND NOT c.de_prueba AND k.nombre IS NOT NULL ORDER BY c.ultimo_mensaje_en DESC NULLS LAST LIMIT 5000",
+    )
+    .bind(empresa)
+    .fetch_all(base)
+    .await
 }
 
 pub async fn dichos_del_negocio(base: &PgPool) -> sqlx::Result<Vec<Dicho>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT m.empresa_id AS empresa, m.conversacion_id AS conversacion, m.id AS mensaje, coalesce({DICHO}, a.oido) AS texto
+        "SELECT m.empresa_id AS empresa, m.conversacion_id AS conversacion, m.id AS mensaje, coalesce({DICHO}, a.oido) AS texto, m.cita_a AS cita
          FROM mensajes m JOIN conversaciones c ON c.id = m.conversacion_id LEFT JOIN archivos a ON a.mensaje_id = m.id
          WHERE m.propio AND NOT m.automatico AND m.origen = 'en_vivo' AND m.tipo IN ('texto', 'audio') AND m.enviado_en > now() - interval '3 hours' AND c.tipo = 'individual' AND NOT c.de_prueba
            AND coalesce({DICHO}, CASE WHEN a.certeza >= {DUDOSO} THEN a.oido END, '') <> '' AND NOT EXISTS (SELECT 1 FROM lo_dicho d WHERE d.mensaje_id = m.id)
@@ -512,7 +526,7 @@ pub async fn dichos_del_negocio(base: &PgPool) -> sqlx::Result<Vec<Dicho>> {
 /// Lo que el dueño le escribe o le dice a Órbita en su propio chat y todavía no se leyó.
 pub async fn dichos_del_dueno(base: &PgPool, empresa: i64) -> sqlx::Result<Vec<Dicho>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT m.empresa_id AS empresa, m.conversacion_id AS conversacion, m.id AS mensaje, {DICHO} AS texto
+        "SELECT m.empresa_id AS empresa, m.conversacion_id AS conversacion, m.id AS mensaje, {DICHO} AS texto, m.cita_a AS cita
          FROM mensajes m JOIN conversaciones c ON c.id = m.conversacion_id LEFT JOIN archivos a ON a.mensaje_id = m.id
          WHERE m.empresa_id = $1 AND c.de_prueba AND NOT m.propio AND m.origen = 'en_vivo' AND m.tipo IN ('texto', 'audio') AND m.enviado_en > now() - interval '3 hours'
            AND {DICHO} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM lo_dicho d WHERE d.mensaje_id = m.id)
@@ -689,6 +703,8 @@ pub struct Decision {
     pub pedido: Option<String>,
     /// Antes de este momento (segundos desde 1970) no se le insiste: lo dejó para después.
     pub seguir: Option<i64>,
+    /// Reserva, paga o manda un comprobante: se registra junto con la respuesta (`tratos.rs`).
+    pub trato: Option<crate::tratos::Paso>,
     /// Qué tan urgente es para el dueño lo que dice `ayuda` o `aviso`: de 1 a 3.
     pub nivel: i16,
 }
@@ -745,6 +761,13 @@ pub async fn decidir(base: &PgPool, c: &Caso, d: &Decision, ids: &[String], piez
     .execute(&mut *t)
     .await?;
     if n.rows_affected() == 0 {
+        return Ok(false);
+    }
+    // Mientras se pensaba, otro cliente apartó ese vehículo: no se guarda nada y se decide de nuevo, ya sabiéndolo.
+    if modo == "respondiendo"
+        && let Some(p) = &d.trato
+        && !crate::tratos::dar(&mut t, c.empresa_id, c.conversacion_id, p).await?
+    {
         return Ok(false);
     }
     if resultado == "enviada" {

@@ -257,6 +257,8 @@ mod pruebas {
             catalogo_dado: false,
             saberes: &[],
         leido: None,
+        tratos: &[],
+        imagenes: &[],
         };
         abrir(nota, general, !historia.is_empty(), &s).unwrap()
     }

@@ -162,6 +162,34 @@ export interface Dias {
   dias: DiaEspecial[];
 }
 
+/** Una reserva o una venta en marcha. El dinero, en centavos. */
+export interface Trato {
+  id: number;
+  conversacion: number;
+  cliente: string;
+  vehiculo: string;
+  estado: "reserva_pedida" | "por_verificar" | "pagado" | "saldo_pendiente" | "papeles_pendientes" | "papeles_pagados";
+  /** El estado, dicho para leerlo. */
+  dicho: string;
+  /** En cuánto quedaron, en dólares. Nulo: nadie lo ha dicho. */
+  precio: number | null;
+  recibido: number;
+  enRevision: number;
+  porVerificar: number;
+  /** Nulo si no se sabe el precio. */
+  saldo: number | null;
+  /** El que tiene firmado: el de la reserva o, con todo pagado, el de la compra total. */
+  contrato: "reserva" | "compra" | null;
+  /** Todavía no se le puede entregar. */
+  enArreglo: boolean;
+  papelesIncluidos: boolean;
+  papelesPagados: boolean;
+  /** Abierto desde el chat del dueño, probando. */
+  prueba: boolean;
+  movido: number;
+  historial: { dicho: string; centavos: number | null; quien: string; medio: string | null; nota: string | null; fecha: number; comprobante: number | null }[];
+}
+
 /** A quién le va a escribir Órbita sin que él acabe de escribir. */
 export interface Toque {
   conversacion: number;
@@ -360,6 +388,8 @@ export interface Vehiculo {
   matricula: string | null;
   /** La foto con precio que se le manda al cliente primero, si su catálogo la tiene. */
   tarjeta?: string | null;
+  /** Quién lo está pagando y cuánto le falta, en una línea. */
+  trato?: string | null;
   estado: EstadoVehiculo;
   fotos: string[];
 }

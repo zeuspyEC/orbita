@@ -85,6 +85,8 @@ pub async fn posibles(base: &PgPool, empresa: i64) -> sqlx::Result<Vec<Posible>>
             ORDER BY y.estado IN ('por_confirmar', 'confirmada') DESC, y.para DESC LIMIT 1) z ON true
          WHERE c.empresa_id = $1 AND c.tipo = 'individual' AND c.estado <> 'resuelta' AND k.ignorado IS NULL AND u.origen = 'en_vivo'
            AND (k.etapa IS NULL OR k.etapa IN ('interesado', 'negociando', 'sin_respuesta'))
+           -- Quien ya está pagando uno no necesita que le pregunten si sigue interesado.
+           AND NOT EXISTS (SELECT 1 FROM tratos t WHERE t.conversacion_id = c.id AND t.estado NOT IN ('entregado', 'cancelado'))
            AND coalesce(modo_chat(c.automatico, c.lista_id, f.modo) <> 'apagado', false)
            -- Encender para todos no despierta conversaciones viejas.
            AND (modo_chat(c.automatico, c.lista_id, NULL) = 'respondiendo' OR f.modo <> 'respondiendo' OR u.recibido_en > f.estrenado_en)
@@ -269,7 +271,7 @@ pub struct Buscaba {
 /// Vehículos que llegaron en los últimos tres días.
 pub async fn recien_llegados(base: &PgPool, empresa: i64) -> sqlx::Result<Vec<i64>> {
     sqlx::query_scalar(
-        "SELECT id FROM vehiculos v WHERE empresa_id = $1 AND estado = 'disponible' AND dicho_vendido_en IS NULL AND llego_en > now() - interval '3 days'
+        "SELECT id FROM vehiculos v WHERE empresa_id = $1 AND estado = 'disponible' AND dicho_vendido_en IS NULL AND NOT EXISTS (SELECT 1 FROM tratos t WHERE t.vehiculo_id = v.id AND NOT t.prueba AND t.estado <> 'cancelado' AND (t.estado <> 'entregado' OR t.movido_en > v.llego_en)) AND llego_en > now() - interval '3 days'
            -- Muchos a la vez no son novedad: es el catálogo que se cargó entero.
            AND (SELECT count(*) FROM vehiculos w WHERE w.empresa_id = $1 AND w.llego_en BETWEEN v.llego_en - interval '1 minute' AND v.llego_en + interval '1 minute') <= 5
          ORDER BY llego_en DESC LIMIT 20",
@@ -299,7 +301,7 @@ pub async fn buscaban(base: &PgPool, empresa: i64, vehiculo: i64) -> sqlx::Resul
 /// veces a las novedades no se le mandan más, y no salen más de veinte al día.
 pub async fn novedades(base: &PgPool, empresa: i64) -> sqlx::Result<Vec<(i64, Vec<i64>)>> {
     sqlx::query_as(
-        "WITH nuevos AS (SELECT id, llego_en FROM vehiculos v WHERE empresa_id = $1 AND estado = 'disponible' AND dicho_vendido_en IS NULL AND NOT moto AND llego_en > now() - interval '30 days'
+        "WITH nuevos AS (SELECT id, llego_en FROM vehiculos v WHERE empresa_id = $1 AND estado = 'disponible' AND dicho_vendido_en IS NULL AND NOT EXISTS (SELECT 1 FROM tratos t WHERE t.vehiculo_id = v.id AND NOT t.prueba AND t.estado <> 'cancelado' AND (t.estado <> 'entregado' OR t.movido_en > v.llego_en)) AND NOT moto AND llego_en > now() - interval '30 days'
              AND (tarjeta IS NOT NULL OR cardinality(fotos) > 0)
              AND (SELECT count(*) FROM vehiculos w WHERE w.empresa_id = $1 AND w.llego_en BETWEEN v.llego_en - interval '1 minute' AND v.llego_en + interval '1 minute') <= 5)
          SELECT c.id, (array_agg(n.id ORDER BY n.llego_en DESC))[1:8]
@@ -313,6 +315,7 @@ pub async fn novedades(base: &PgPool, empresa: i64) -> sqlx::Result<Vec<(i64, Ve
               (SELECT max(creado_en) FROM toques q WHERE q.conversacion_id = c.id AND q.clase = 'novedades' AND q.enviado)) AS en) visto
          JOIN nuevos n ON n.llego_en > visto.en
          WHERE c.empresa_id = $1 AND c.tipo = 'individual' AND NOT c.de_prueba AND h.suyo IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM tratos t WHERE t.conversacion_id = c.id AND t.estado NOT IN ('entregado', 'cancelado'))
            AND c.ultimo_mensaje_en < now() - interval '20 hours'
            AND NOT EXISTS (SELECT 1 FROM toques q WHERE q.conversacion_id = c.id AND (q.vehiculo_id = n.id OR (q.enviado AND q.creado_en > now() - interval '3 days')))
            AND (SELECT count(*) FROM toques q WHERE q.conversacion_id = c.id AND q.clase = 'novedades' AND q.enviado AND q.creado_en > h.suyo) < 2

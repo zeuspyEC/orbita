@@ -27,11 +27,11 @@ async fn estado(b: &PgPool, t: i64) -> (String, Option<String>) {
 async fn la_migracion_va_y_vuelve() {
     let b = base("ida_y_vuelta").await;
     let tablas = "SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_sqlx_migrations'";
-    assert_eq!(id(&b, tablas).await, 40);
+    assert_eq!(id(&b, tablas).await, 43);
     deshacer_hasta(&b, 0).await.unwrap();
     assert_eq!(id(&b, tablas).await, 0);
     migrar(&b).await.unwrap();
-    assert_eq!(id(&b, tablas).await, 40);
+    assert_eq!(id(&b, tablas).await, 43);
 }
 
 #[tokio::test]

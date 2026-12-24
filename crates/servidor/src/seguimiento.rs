@@ -225,8 +225,10 @@ pub(crate) async fn agenda(base: &PgPool, empresa: i64, n: &Negocio) -> sqlx::Re
     }
     let buscan = orbita_datos::pedidos::abiertos(base, empresa).await?;
     // Llegó lo que buscaba: es la mejor razón para escribirle, aunque ya no le tocara nada.
+    // Un carro con una falla que el dueño contó no se anuncia: se le explica a quien pregunte (dueño, 23-dic).
+    let con_falla = |id: i64| n.saberes.iter().any(|x| x.vehiculo == Some(id) && (orbita_intenciones::vendedor::de_fallas(&x.pregunta) || orbita_intenciones::vendedor::de_fallas(&x.respuesta)));
     for id in seguimiento::recien_llegados(base, empresa).await? {
-        let Some(nuevo) = n.vehiculos.iter().find(|x| x.id == id) else { continue };
+        let Some(nuevo) = n.vehiculos.iter().find(|x| x.id == id && !con_falla(x.id)) else { continue };
         for b in seguimiento::buscaban(base, empresa, id).await? {
             let Some(p) = v.iter().find(|p| p.conversacion == b.conversacion) else { continue };
             let impide = x.detenidos.iter().find(|d| d.0 == p.conversacion).map(|d| d.1);
@@ -234,6 +236,10 @@ pub(crate) async fn agenda(base: &PgPool, empresa: i64, n: &Negocio) -> sqlx::Re
             // Si pidió algo preciso, solo eso: a quien quiere un Corsa de 3 puertas no se le ofrece el de 5.
             let mut suyos = buscan.iter().filter(|y| y.conversacion == b.conversacion).peekable();
             let es = if suyos.peek().is_some() { suyos.any(|y| crate::pedidos::cumple(&y.busca, nuevo)) } else { lo_buscaba(&b.dijo, nuevo) };
+            // Ya se le escribió hoy y no ha contestado: otro mensaje a los tres minutos cansa (un cliente real, 23-dic).
+            if ahora - p.ultimo_en < UNA_AL_DIA {
+                continue;
+            }
             if !puede || !p.propio || x.sigue.iter().any(|q| q.conversacion == p.conversacion && q.orden < 3) || !es {
                 continue;
             }
@@ -292,6 +298,10 @@ pub(crate) async fn agenda(base: &PgPool, empresa: i64, n: &Negocio) -> sqlx::Re
     }
     // Llegaron varios que no ha visto: enseñárselos vale más que preguntarle otra vez si sigue interesado.
     for (id, nuevos) in seguimiento::novedades(base, empresa).await? {
+        let nuevos: Vec<i64> = nuevos.into_iter().filter(|v| !con_falla(*v)).collect();
+        if nuevos.is_empty() {
+            continue;
+        }
         let Some(p) = v.iter().find(|p| p.conversacion == id && p.propio && !p.espera) else { continue };
         let impide = x.detenidos.iter().find(|d| d.0 == id).map(|d| d.1);
         if !matches!(impide, None | Some(AGOTADO | "Ya pasó el momento")) || x.sigue.iter().any(|q| q.conversacion == id && q.orden <= 3) {
@@ -323,6 +333,8 @@ pub(crate) async fn agenda(base: &PgPool, empresa: i64, n: &Negocio) -> sqlx::Re
     Ok(x)
 }
 
+/// Entre dos mensajes que Órbita manda por su cuenta a la misma persona, si no contesta.
+const UNA_AL_DIA: i64 = 20 * HORA;
 /// A quien venía hoy por un carro que acaba de salir se le escribe después de este rato.
 const PUEDE_SER_EL: i64 = 20 * 60;
 

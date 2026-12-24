@@ -3,6 +3,7 @@
   import AlDia from "./AlDia.svelte";
   import Cerebro from "./Cerebro.svelte";
   import Dias from "./Dias.svelte";
+  import Tratos from "./Tratos.svelte";
   import { type Cita, type Conexion, type EstadoCita, type Fila, type Medicion, type Toque, pedir } from "./api";
   import { horaDe } from "./texto";
   import Ventana from "./Ventana.svelte";
@@ -119,7 +120,7 @@
 
   {#if parte === "cerebro" && abierta}<Cerebro {fallo} abrir={ir} />{/if}
   {#if parte === "citas"}
-    {#if abierta}<Dias {fallo} />{/if}
+    {#if abierta}<Tratos {fallo} {ir} /><Dias {fallo} />{/if}
     {#if !citas}<p class="nota" role="status">Cargando…</p>
     {:else if !grupos.length && !pasadas.length}
       <p class="nota">Todavía no hay visitas. Cuando un cliente ponga día y hora, aparecen aquí y las confirmas con un toque.</p>

@@ -51,6 +51,17 @@ pub fn leer_en(url: &str, cabecera: Option<(&str, &str)>, maximo: u64, plazo: Du
     Ok(Respuesta { codigo: r.status().as_u16(), cuerpo })
 }
 
+/// Cambia algo en un servicio de fuera: manda `cuerpo` y devuelve lo que contesta.
+pub fn poner(url: &str, cabeceras: &[(&str, &str)], cuerpo: &serde_json::Value, maximo: u64) -> Result<Respuesta, String> {
+    let mut p = AGENTE.put(url).config().timeout_global(Some(Duration::from_secs(30))).build().header("Content-Type", "application/json");
+    for (k, v) in cabeceras {
+        p = p.header(*k, *v);
+    }
+    let mut r = p.send(cuerpo.to_string()).map_err(|_| "No se pudo conectar")?;
+    let cuerpo = r.body_mut().with_config().limit(maximo).read_to_vec().map_err(|_| "La respuesta llegó incompleta")?;
+    Ok(Respuesta { codigo: r.status().as_u16(), cuerpo })
+}
+
 /// Para archivos grandes: siguen a otra dirección si se lo piden, y solo se rinden si deja de llegar nada.
 #[allow(deprecated)]
 static LARGO: LazyLock<ureq::Agent> = LazyLock::new(|| {

@@ -85,6 +85,8 @@ fn contesta_en(l: &[&str], interes: i32, cita: Option<(i64, bool)>, frases: &[(&
         catalogo_dado: true,
         saberes,
         leido: None,
+        tratos: &[],
+        imagenes: &[],
     })
 }
 
@@ -97,7 +99,7 @@ fn patio_sin(id: i64, estado: &str, se_dice: Option<bool>, hace: i64) -> Vec<Veh
 fn salio_de(h: &[Linea], v: &[Vehiculo]) -> Contestacion {
     let textos: Vec<&str> = hilo::de_ahora(h).iter().rev().filter_map(|l| l.texto.as_deref()).collect();
     let a = Ajustes::default();
-    let s = Situacion { historia: h, primero: false, abierto: true, ajustes: &a, reglas: &[], respuestas: &[], vehiculos: v, dichos: &[], turno: 0, casos: &[], citas: false, ahora: AHORA, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: true, saberes: &[], leido: None };
+    let s = Situacion { historia: h, primero: false, abierto: true, ajustes: &a, reglas: &[], respuestas: &[], vehiculos: v, dichos: &[], turno: 0, casos: &[], citas: false, ahora: AHORA, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: true, saberes: &[], leido: None, tratos: &[], imagenes: &[] };
     crate::salio::contestar(&s, &textos, &detectar_juntos(&textos)).unwrap_or_default()
 }
 
@@ -500,7 +502,7 @@ fn el_seguimiento_nombra_el_suyo_o_no_nombra_ninguno() {
     let regla = Regla { id: 1, activa: true, cuando: "silencio".into(), texto: Some("¿Te sigue interesando {vehiculo}?".into()), ..Default::default() };
     let sigue = |l: &[&str], vio: bool| {
         let (h, v, a) = (historia(l), patio(), Ajustes { zona: -300, ..Default::default() });
-        crate::flujos::insistir(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &[], respuestas: &[], vehiculos: &v, dichos: &[], turno: 0, casos: &[], citas: true, ahora: AHORA, frases: &[], ganchos: &SIN_GANCHOS, interes: 10, cita: None, catalogo_dado: vio, saberes: &[], leido: None }, &regla).texto
+        crate::flujos::insistir(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &[], respuestas: &[], vehiculos: &v, dichos: &[], turno: 0, casos: &[], citas: true, ahora: AHORA, frases: &[], ganchos: &SIN_GANCHOS, interes: 10, cita: None, catalogo_dado: vio, saberes: &[], leido: None, tratos: &[], imagenes: &[] }, &regla).texto
     };
     assert_eq!(sigue(&["C: el megane cuánto cuesta", "O: Está en $5.000"], false), "¿Te sigue interesando el Renault Megane 2005?");
     assert!(sigue(&["C: hola buenas", "O: Aquí tienes el catálogo"], true).contains("los carritos que te pasé"));
@@ -722,7 +724,7 @@ fn toda_visita_le_avisa_al_dueno() {
         let a = Ajustes { citas_solas: true, dias: vec![1, 2, 3, 4, 5, 6, 7], desde: 0, hasta: 1440, citas_desde: 510, citas_hasta: 1050, zona: -300, ..Default::default() };
         let reglas: Vec<Regla> = recomendadas().into_iter().zip(1..).map(|(r, id)| Regla { id, ..r }).collect();
         // El 23 de diciembre a las 9 de la mañana.
-        contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &[], vehiculos: &v, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 20_810 * 86_400 + 14 * 3600, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: true, saberes: &[], leido: None })
+        contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &[], vehiculos: &v, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 20_810 * 86_400 + 14 * 3600, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: true, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
     };
     let c = manana_temprano("hoy en la tarde voy");
     assert!(c.cita.is_some() && nivel(&c) == 3, "{c:?}");
@@ -736,7 +738,7 @@ fn con_dias(l: &[&str], especiales: Vec<orbita_datos::flujos::Especial>) -> Cont
     let (h, v, ahora) = (historia(l), patio(), 20_810 * 86_400 + 15 * 3600);
     let a = Ajustes { citas_solas: true, dias: vec![1, 2, 3, 4, 5, 6, 7], desde: 0, hasta: 1440, zona: -300, especiales, ..Default::default() };
     let citas = a.en_citas(ahora);
-    contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &v, dichos: &[], turno: 0, casos: &[], citas, ahora, frases: &suyas, ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: true, saberes: &[], leido: None })
+    contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &v, dichos: &[], turno: 0, casos: &[], citas, ahora, frases: &suyas, ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: true, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
 }
 
 /// «Hoy no se atiende, hay un programa» (dueño, 23-dic): nadie viene de gana. Se le piden disculpas, se le dice por qué y se le propone
@@ -894,4 +896,29 @@ fn entiende_como_se_habla_aqui() {
     }
     // «Algo de 2000» es dinero; «algo del 2000», el año.
     assert!(matches!(contesta(&["C: tiene algo de 2000?"]).adjunto, Some(Adjunto::Opciones(v)) if v == [6]));
+}
+
+/// La tarde del 23-dic, con otras palabras: ofrece la placa de lo suyo, y quiere que se lo lleven a su casa.
+#[test]
+fn ofrece_la_placa_de_lo_suyo_y_pide_que_se_lo_lleven() {
+    let c = contesta(&["C: quiero vender mi carro", "O: Mándame fotos, el año y el kilometraje", "C: más tarde le envío las fotos y el número de placa para que lo revise"]);
+    assert!(!c.ayuda.as_deref().unwrap_or_default().contains("placa de un vehículo"), "{c:?}");
+    let c = contesta(&["C: el megane me lo pueden traer hasta mi casa?"]);
+    assert!(c.aviso.as_deref() == Some("Pregunta si pueden ir hasta donde está") && c.pregunta.is_some(), "{c:?}");
+}
+
+/// Vive en la costa y solo le sirve con aire (23-dic): se le mandaron las fotos de todos y después un jeep que no lo trae.
+#[test]
+fn los_que_tengan_aire_son_solo_esos() {
+    for t in ["páseme los que vengan con aire acondicionado, por favor", "cuáles tienen aire acondicionado?", "busco uno con aire"] {
+        let c = contesta(&["C: hola, qué carritos tiene?", "O: Estos son todos los carritos que tengo, con su precio:", &format!("C: {t}")]);
+        let van = match &c.adjunto {
+            Some(Adjunto::Opciones(v)) => v.clone(),
+            _ => vec![],
+        };
+        assert!(!van.is_empty() && van.iter().all(|id| [1, 2, 7].contains(id)), "{t}: {c:?}");
+    }
+    // Del que está viendo se contesta lo que dice el catálogo.
+    let c = contesta(&["C: el corsa azul", "O: Chevrolet Corsa 5P A/C 1.4L 2004 · $4.100", "C: tiene aire acondicionado?"]);
+    assert!(c.texto.contains("aire"), "{c:?}");
 }

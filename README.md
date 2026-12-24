@@ -31,6 +31,8 @@ de su canal.
 - **Seguimiento:** quien deja de contestar recibe unos pocos mensajes, en días distintos. Cuando quiere venir o
   negociar, la conversación pasa a una persona.
 - **Escribir a varios,** de uno en uno, con minutos de por medio, un máximo al día y botón de parar.
+- **[Reservas y pagos](docs/TRATOS.md):** pasa tu cuenta, lee el comprobante, lleva la cuenta de cuánto falta y no confirma nada hasta que
+  tú digas que llegó.
 - **Catálogo de vehículos,** propio o traído de otro sistema, con un PDF siempre al día.
 - **Escucha las notas de voz** en tu propia PC y escribe lo que dicen. Si se entiende bien, contesta a eso; si no, te llama.
 - **Recomienda según lo que busca:** presupuesto, caja, combustible, tipo o año. Solo afirma lo que dice el catálogo.

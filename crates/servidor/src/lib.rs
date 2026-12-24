@@ -42,6 +42,7 @@ pub mod marcas;
 pub mod promesas;
 mod vivo;
 mod trato;
+mod tratos;
 mod vendedor;
 mod dias;
 mod dueno;
@@ -936,6 +937,7 @@ pub async fn rutas(
         .route("/api/conversaciones/{id}/pedidos", get(pedidos::ver))
         .route("/api/conversaciones/{id}/cliente", get(cliente::ver))
         .route("/api/vehiculos/{id}/ofrecer", post(catalogo::ofrecer))
+        .route("/api/tratos", get(tratos::ver))
         .route("/api/pedidos", get(pedidos::mas_pedidos))
         .route("/api/avisos", get(avisos::ver))
         .route("/api/aplicacion", get(aplicacion::ver))

@@ -330,3 +330,21 @@ fn sabe_cuando_quiere_apartarlo() {
         assert!(!orbita_intenciones::quiere_apartarlo(t), "{t}");
     }
 }
+
+/// Lo dijo por audio, con un saludo por delante, y no se le apartaba (23-dic).
+#[test]
+fn quien_ya_compro_y_saluda_tambien_se_aparta() {
+    use orbita_intenciones::{no_quiere_mas, ya_compro};
+    for t in ["¿Cómo está amigo? Disculpe, ya no quiero, ya compré", "Buenas tardes, cómo le va? ya conseguí uno, gracias", "ya compré"] {
+        assert!(ya_compro(&[t]), "{t}");
+    }
+    for t in ["ya compré uno, pero tiene otro para mi hijo?", "¿cómo está el motor? ya compré uno así"] {
+        assert!(!ya_compro(&[t]), "{t}");
+    }
+    for t in ["por favor ya no me envíe mensajes", "ya no me mande más"] {
+        assert!(no_quiere_mas(&[t]), "{t}");
+    }
+    for t in ["todavía no me manda las fotos", "no me envía nada?"] {
+        assert!(!no_quiere_mas(&[t]), "{t}");
+    }
+}

@@ -305,6 +305,8 @@ pub(crate) async fn preparar(State(e): State<Estado>, yo: Yo, Json(d): Json<Borr
             catalogo_dado: false,
             saberes: &[],
         leido: None,
+        tratos: &[],
+        imagenes: &[],
         };
         let Some(a) = apertura::abrir(&f.contexto, Some(&d.origen), conversaba, &s) else {
             v.push(json!({ "telefono": telefono, "impide": "No hay una frase para abrir con lo que se sabe" }));

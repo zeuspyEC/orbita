@@ -155,13 +155,13 @@ pub async fn cerrar(base: &PgPool, empresa: i64, id: i64) -> sqlx::Result<()> {
     sqlx::query("UPDATE preguntas SET respondida_en = now() WHERE empresa_id = $1 AND id = $2 AND respondida_en IS NULL").bind(empresa).bind(id).execute(base).await.map(|_| ())
 }
 
-/// Lo que escribió una persona en ese chat después de la pregunta, hasta que el cliente volvió a hablar: su respuesta.
+/// Lo que escribió o dijo en un audio una persona en ese chat después de la pregunta, hasta que el cliente volvió a hablar: su respuesta.
 pub async fn contestada_en_el_chat(base: &PgPool, p: &Pregunta) -> sqlx::Result<Option<String>> {
-    sqlx::query_scalar(
-        "SELECT string_agg(h.texto, ' ' ORDER BY h.enviado_en, h.id) FROM mensajes h JOIN mensajes q ON q.id = $2
-         WHERE h.conversacion_id = $1 AND h.propio AND NOT h.automatico AND h.tipo = 'texto' AND h.enviado_en >= q.enviado_en AND h.enviado_en < q.enviado_en + interval '24 hours'
-           AND NOT EXISTS (SELECT 1 FROM mensajes o WHERE o.conversacion_id = $1 AND NOT o.propio AND o.tipo <> 'aviso' AND o.enviado_en > q.enviado_en + interval '2 minutes' AND o.enviado_en < h.enviado_en)",
-    )
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT string_agg({DICHO}, ' ' ORDER BY m.enviado_en, m.id) FROM mensajes m JOIN mensajes q ON q.id = $2 LEFT JOIN archivos a ON a.mensaje_id = m.id
+         WHERE m.conversacion_id = $1 AND m.propio AND NOT m.automatico AND m.tipo IN ('texto', 'audio') AND m.enviado_en >= q.enviado_en AND m.enviado_en < q.enviado_en + interval '24 hours'
+           AND NOT EXISTS (SELECT 1 FROM mensajes o WHERE o.conversacion_id = $1 AND NOT o.propio AND o.tipo <> 'aviso' AND o.enviado_en > q.enviado_en + interval '2 minutes' AND o.enviado_en < m.enviado_en)"
+    )))
     .bind(p.conversacion)
     .bind(p.mensaje)
     .fetch_one(base)

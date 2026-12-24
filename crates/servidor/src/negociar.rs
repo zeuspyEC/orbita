@@ -359,7 +359,7 @@ pub(crate) fn foto_ajena(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> 
 pub fn nivel(texto: &str) -> i16 {
     let t = normalizar(texto);
     let hay = |v: &[&str]| v.iter().any(|x| t.contains(x));
-    if hay(&["viene ahora", "quiere venir hoy", "ya viene", "ya llego", "ofrece", "reservar", "molesto", "hablar con una persona", "fuera del horario de visitas", "que lo llames", "te va a llamar", "encontro cerrado", "habla de un pago", "se lo lleva", "nadie le contesta"]) {
+    if hay(&["viene ahora", "quiere venir hoy", "ya viene", "ya llego", "ofrece", "reservar", "molesto", "hablar con una persona", "fuera del horario de visitas", "que lo llames", "te va a llamar", "encontro cerrado", "habla de un pago", "se lo lleva", "nadie le contesta", "comprobante", "le pase la cuenta", "se quiere llevar", "por llevarselo", "abonados", "el abono", "cuanto le falta"]) {
         3
     } else if hay(&["quiere venir", "vendra", "falta un dato", "rebaja", "insiste en el precio", "ya vino", "fotos del vehiculo", "parte de pago", "para el cambio", "quiere vender", "foto de un carro", "navidad", "feriado", "quiere un video", "parece caro", "llega un poco tarde", "le hallo algo"]) {
         2

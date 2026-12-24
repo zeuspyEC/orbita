@@ -156,12 +156,17 @@ fn mostrar(c: &respaldo::Copia) {
 }
 
 /// Una copia al día mientras el servidor esté encendido.
-async fn copiar_cada_dia(base: sqlx::PgPool, copias: PathBuf) {
+async fn copiar_cada_dia(base: sqlx::PgPool, copias: PathBuf, archivos: Option<PathBuf>) {
     loop {
         match respaldo::al_dia(&base, &copias, Duration::from_secs(24 * 3600), 7).await {
             Ok(Some(c)) => println!("copia de seguridad: {}", c.display()),
             Ok(None) => {}
             Err(e) => eprintln!("no se pudo hacer la copia de seguridad: {e}"),
+        }
+        if let Some(a) = &archivos
+            && let Err(e) = respaldo::comprobantes(&base, a, &copias).await
+        {
+            eprintln!("no se pudieron copiar los comprobantes: {e}");
         }
         tokio::time::sleep(Duration::from_secs(3600)).await;
     }
@@ -177,7 +182,7 @@ async fn servir(base: sqlx::PgPool, carpetas: Carpetas, copias: Option<PathBuf>)
         return Err("Fuera de esta PC las contraseñas viajarían sin cifrar: usa HTTPS y ORBITA_HTTPS=1".into());
     }
     if let Some(copias) = copias {
-        tokio::spawn(copiar_cada_dia(base.clone(), copias));
+        tokio::spawn(copiar_cada_dia(base.clone(), copias, carpetas.archivos.clone()));
     }
     tokio::spawn(catalogo::mantener(base.clone(), carpetas.clone()));
     tokio::spawn(flujos::mantener(base.clone(), carpetas.clone()));
