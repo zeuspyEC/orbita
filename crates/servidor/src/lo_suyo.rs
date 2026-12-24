@@ -61,6 +61,12 @@ fn placa(textos: &[&str]) -> bool {
     textos.iter().any(|t| modelos::modelo(t).is_none() && (SUELTA.is_match(&normalizar(t)) || separada(t)))
 }
 
+/// «Las fotos de su Peugeot», «trae tu Vitara»: el suyo, dicho con su nombre. Recibe el texto normalizado.
+pub(crate) fn lo_nombra(t: &str) -> bool {
+    let p: Vec<&str> = t.split(|c: char| !c.is_ascii_alphanumeric()).filter(|p| !p.is_empty()).collect();
+    p.windows(2).any(|w| matches!(w[0], "su" | "tu") && modelos::modelo(w[1]).is_some())
+}
+
 fn mias(l: &[Linea]) -> impl Iterator<Item = String> {
     l.iter().filter(|l| l.propio && l.tipo == "texto").filter_map(|l| l.texto.as_deref()).map(normalizar)
 }
@@ -68,7 +74,7 @@ fn mias(l: &[Linea]) -> impl Iterator<Item = String> {
 /// Una persona del negocio ya está viendo lo de su vehículo.
 pub(crate) fn lo_ve_una_persona(s: &Situacion) -> bool {
     let antes = &s.historia[hilo::de_ahora(s.historia).len()..];
-    mias(&antes[..antes.len().min(16)]).any(|t| !t.contains(DE_ORBITA) && (PEDIMOS.is_match(&t) || TRATAMOS.is_match(&t)))
+    mias(&antes[..antes.len().min(16)]).any(|t| !t.contains(DE_ORBITA) && (PEDIMOS.is_match(&t) || TRATAMOS.is_match(&t) || lo_nombra(&t)))
 }
 
 /// Contesta a lo que se le preguntó de su vehículo, o sigue tratando con una persona cuánto vale.
@@ -83,7 +89,22 @@ pub(crate) fn trata(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Optio
     if cual_compro && !pregunta && pide.iter().all(|i| i.es_social() || matches!(i, Disponible | Interes | Descarte)) {
         return Some(Contestacion { etapa: Some("descartado"), ..omitir("Contó cuál se compró") });
     }
-    let nuestro = !catalogo::que_le_interesa(textos, None, s.vehiculos).is_empty();
+    // «El Peugeot verde es el que vendo»: aunque en el patio haya otro de esa marca, habla del suyo.
+    let es_el_suyo = pide.contains(&Vende) || textos.iter().any(|t| crate::flujos::es_suyo(&normalizar(t)));
+    let nuestro = !es_el_suyo && !catalogo::que_le_interesa(textos, None, s.vehiculos).is_empty();
+    // «¿Puede revisar cuánto debe de matrícula?», cuando se trata del suyo: no se le da la deuda de uno nuestro (un cliente real, 23-dic).
+    static ADEUDA: LazyLock<Regex> = LazyLock::new(|| {
+        patron(r"\b(adeud\w+|cuanto (se )?deb[eo]n?|cuanto (esta|hay|falta|seria|toca) (de |por |que )?pagar|(la|que|cual|cuanta) deudas?|valor(es)? (pendientes?|de la matricula)|(revis|averigu|consult|verific)\w+ .{0,24}(matricula|placa))\b")
+    });
+    // Nombrar su matrícula mientras negocia no es preguntar cuánto debe (examen con chats reales).
+    if !nuestro && ADEUDA.is_match(&junto) && !pide.iter().any(|i| matches!(i, Catalogo | Visita | Dia)) && (es_el_suyo || lo_ve_una_persona(s)) {
+        let (trato, _) = promesas::trato(s.historia);
+        const REVISA: &str = "Quiere saber cuánto debe de matrícula el suyo: con la placa lo ves en AutoPublicador";
+        return Some(match frase("deuda_del_suyo", s, &[("{trato}", trato)]).filter(|x| !ya_escrita(&x.0, s)) {
+            Some((texto, gancho)) => Contestacion { texto, gancho, etapa: Some("negociando"), aviso: Some(REVISA.into()), ..Default::default() },
+            None => dudar(REVISA),
+        });
+    }
     let trae_placa = placa(textos) && !nuestro;
     if LE_DIJE.is_match(&junto) && !pregunta {
         return Some(dudar("Te muestra lo que ya te había contado: míralo tú"));

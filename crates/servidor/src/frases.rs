@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::{Estado, Fallo, Yo};
 
 /// Clave, cuándo se usa y el texto de fábrica. `[solo texto]` al principio: se manda sin fotos ni ficha.
-pub const DE_FABRICA: [(&str, &str, &str); 217] = [
+pub const DE_FABRICA: [(&str, &str, &str); 220] = [
     ("captura_vehiculo", "Escribirle a quien preguntó en Facebook o Marketplace por un carro, desde una captura", "{saludo} {estimado} {nombre}{presentacion}.\n\nMe escribiste {origen} por {el_vehiculo}. Ahí van las fotos y los datos.\n\n¿Qué día lo vienes a ver?"),
     ("captura_conocido", "Preguntó en Facebook o Marketplace y ya le habías mandado ese carro por WhatsApp", "{saludo} {estimado} {nombre}{presentacion}.\n\nVi tu mensaje {origen}, {el_vehiculo} todavía lo tengo.\n\n¿Qué día vienes a verlo?"),
     ("captura_conocido_todos", "Escribió en Facebook o Marketplace, ya conversaron por WhatsApp y no dijo cuál le gusta", "{saludo} {estimado} {nombre}{presentacion}.\n\nVi tu mensaje {origen}. Estos son los carritos que tengo ahora, con su precio.\n\n¿Cuál te interesa?"),
@@ -247,6 +247,8 @@ pub const DE_FABRICA: [(&str, &str, &str); 217] = [
     ("pago_faltan_papeles", "Ya pagó el vehículo y faltan los papeles. {valor}: cuánto cuestan, si lo pusiste", "El vehículo ya está pagado{trato}. Faltan los papeles{valor}."),
     ("pago_papeles_incluidos", "Pregunta cuánto son los papeles y en su trato van incluidos en el precio", "Los papeles ya van incluidos en el precio{trato}, no pagas nada aparte."),
     ("pago_de_cual", "Quiere reservar o pagar y no se sabe cuál", "Con gusto{trato}. ¿Para cuál de los carritos es?"),
+    ("matricula_del_suyo", "Mandó la foto de la matrícula del vehículo que quiere vender o cambiar: te aviso para que le digas cuánto debe", "Ya me llegó la matrícula{trato}. La reviso y te confirmo cuánto debe."),
+    ("deuda_del_suyo", "Quiere que revises cuánto debe el suyo", "Con gusto{trato}, lo reviso y te confirmo cuánto debe."),
     ("pago_de_que", "Mandó una imagen y no tiene nada reservado: no se adivina", "Me llegó la imagen{trato}. ¿De qué es?"),
     ("trato_en_arreglo", "Se lo quiere llevar, o pediste que se le diga, y todavía lo están arreglando", "Todavía no está listo{trato}, aún lo están arreglando. Apenas esté te aviso por aquí para que vengas.\n---\nSigue en arreglo{trato}. No vengas todavía, yo te escribo cuando quede para que lo retires."),
     ("trato_ya_listo", "Dijiste que ya está listo: se le avisa", "Ya está listo{trato}, puedes venir a retirarlo.\n\n¿Qué día vienes?"),
@@ -268,6 +270,7 @@ pub const DE_FABRICA: [(&str, &str, &str); 217] = [
     ("quiza_todo", "Parece que busca uno, y no es seguro", "¿Te paso los carritos que tengo con su precio{trato}?"),
     ("quiza_venir", "Parece que quiere venir, y no es seguro", "¿Vienes a verlo{trato}? Atiendo de {abre} a {cierra}."),
     ("la_fija", "No se entiende qué dijo y no preguntó nada: lo que siempre viene al caso", "Ven {dia_a} acá al patio, pregunta por mí, {asesor}, y te ayudo con tu descuento."),
+    ("la_fija_escribe", "No se entendió su audio, o vive lejos y no puede venir pronto", "¿Me escribes qué carrito buscas? Así te paso las fotos y el precio."),
     ("la_fija_con_cita", "Lo mismo, si ya quedó en venir", "Te espero {dia} acá en el patio, pregunta por mí y te ayudo con tu descuento."),
     ("si_compramos", "Pregunta si aquí se compran vehículos", "Sí compramos, a precio comercial según el modelo.\n\nMándame fotos, el año y el kilometraje."),
     ("sondea_cambio", "Una vez, al hablar de cuánto tiene o del precio: por si tiene algo para dar en parte de pago", "También recibo carros o motos en parte de pago, y si tienes uno que no ocupes te ayudo a venderlo."),

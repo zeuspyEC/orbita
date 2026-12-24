@@ -1,8 +1,10 @@
 //! Qué ofrecer a quien no nombra un vehículo, pero dice cómo lo quiere. Solo se afirma lo que el catálogo dice.
 
+use std::sync::LazyLock;
+
 use orbita_datos::catalogo::Vehiculo;
 use orbita_datos::flujos::Linea;
-use orbita_intenciones::{Intencion, Presupuesto, detectar, modelos, normalizar, presupuesto};
+use orbita_intenciones::{Intencion, Presupuesto, Regex, detectar, modelos, normalizar, patron, presupuesto};
 
 use crate::catalogo::miles;
 use crate::trato::usted;
@@ -135,9 +137,9 @@ fn desde(t: &[&str]) -> Option<i32> {
     t.iter().enumerate().find_map(|(i, p)| p.parse().ok().filter(|a| (1980..=2040).contains(a) && arriba(&t[i + 1..])))
 }
 
-/// «3 puertas», «de cinco puertas».
+/// «3 puertas», «de cinco puertas». En un audio sale también «tres puertos» o «tres pueblos».
 fn puertas_que_pide(t: &[&str]) -> Option<u8> {
-    let n = t.windows(2).find(|w| w[1].starts_with("puerta"))?[0];
+    let n = t.windows(2).find(|w| ["puerta", "puerto", "pueblo"].iter().any(|x| w[1].starts_with(x)))?[0];
     match n {
         "2" | "dos" => Some(2),
         "3" | "tres" => Some(3),
@@ -147,12 +149,19 @@ fn puertas_que_pide(t: &[&str]) -> Option<u8> {
     }
 }
 
-/// Las que dice su nombre en el catálogo: «Corsa 5P», «Accent Verna 4DR».
+/// Lo que el vendedor escribió a mano; si no dice nada de eso, el nombre.
+fn a_mano(v: &Vehiculo) -> String {
+    normalizar(v.rasgos.as_deref().unwrap_or(""))
+}
+
+/// Las que dice su ficha o su nombre en el catálogo: «Corsa 5P», «Accent Verna 4DR».
 pub fn puertas(v: &Vehiculo) -> Option<u8> {
-    v.nombre.split_whitespace().find_map(|p| {
-        let p = p.to_uppercase();
-        let n = ["PTS", "DR", "P"].iter().find_map(|f| p.strip_suffix(f))?;
-        n.parse().ok().filter(|n| (2..=5).contains(n))
+    puertas_que_pide(&palabras(&a_mano(v))).or_else(|| {
+        v.nombre.split_whitespace().find_map(|p| {
+            let p = p.to_uppercase();
+            let n = ["PTS", "DR", "P"].iter().find_map(|f| p.strip_suffix(f))?;
+            n.parse().ok().filter(|n| (2..=5).contains(n))
+        })
     })
 }
 
@@ -170,14 +179,26 @@ fn cilindraje(t: &str) -> Option<u16> {
     })
 }
 
-/// El de su nombre: «Corsa 1.4L», «Megane 1.6 M/T».
+/// El de su ficha o su nombre: «Corsa 1.4L», «Megane 1.6 M/T».
 pub fn motor(v: &Vehiculo) -> Option<u16> {
-    cilindraje(&normalizar(&v.nombre))
+    cilindraje(&a_mano(v)).or_else(|| cilindraje(&normalizar(&v.nombre)))
+}
+
+/// Cómo se dice: «motor 1.6»; de una moto, «motor de 162 cc».
+pub fn motor_dicho(v: &Vehiculo) -> Option<String> {
+    let t = a_mano(v);
+    let cc = t.find(" cc").map(|i| t[..i].rsplit(' ').next().unwrap_or("").to_owned()).filter(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()));
+    cc.map(|n| format!("motor de {n} cc")).or_else(|| motor(v).map(|m| format!("motor {}.{}", m / 10, m % 10)))
+}
+
+/// Su nombre, su ficha y su detalle, para buscar una palabra.
+fn todo(v: &Vehiculo) -> String {
+    normalizar(&format!("{} {} {}", v.nombre, v.rasgos.as_deref().unwrap_or(""), v.detalle.as_deref().unwrap_or("")))
 }
 
 /// «LUV D-max CD», «Wingle CS», «doble cabina».
 fn cabina_doble(v: &Vehiculo) -> Option<bool> {
-    let t = normalizar(&format!("{} {}", v.nombre, v.detalle.as_deref().unwrap_or("")));
+    let t = todo(v);
     let p = palabras(&t);
     if t.contains("doble cabina") || p.contains(&"cd") {
         Some(true)
@@ -195,10 +216,15 @@ fn cabina_que_pide(t: &str) -> Option<bool> {
     (doble != simple).then_some(doble)
 }
 
-/// Lo dice su nombre o su detalle: «Vitara 3P 4X4».
+/// Lo dice su nombre, su ficha o su detalle: «Vitara 3P 4X4».
 fn es_4x4(v: &Vehiculo) -> bool {
-    let t = normalizar(&format!("{} {}", v.nombre, v.detalle.as_deref().unwrap_or("")));
-    t.contains("4x4") || t.contains("4wd") || t.contains("awd")
+    traccion(v) == Some("4x4")
+}
+
+/// Lo que consta. Un auto casi siempre es 4x2, pero si no lo dice nadie no se afirma.
+pub fn traccion(v: &Vehiculo) -> Option<&'static str> {
+    let de = |t: &str| if ["4x4", "4wd", "awd"].iter().any(|x| t.contains(x)) { Some("4x4") } else { t.contains("4x2").then_some("4x2") };
+    de(&a_mano(v)).or_else(|| de(&todo(v)))
 }
 
 /// Su nombre en el catálogo lo dice: «Corsa 5P A/C 1.4L», «Cheyenne 4X4 T/M A/A».
@@ -211,6 +237,12 @@ fn con_aire(v: &Vehiculo) -> bool {
 pub(crate) fn pide_con_aire(t: &str) -> bool {
     let t = format!(" {} ", t.split(|c: char| !c.is_alphanumeric()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" "));
     ["los que", "las que", "cuales", "alguno", "algun ", "alguna", "uno ", "una ", "carros", "carritos", "autos", "vehiculos"].iter().any(|x| t.contains(&format!(" {x}"))) && [" aire acondicionado ", " con aire ", " tengan aire ", " tienen aire "].iter().any(|x| t.contains(x))
+}
+
+/// «Busco un 4x4», «si hay un cuatro por cuatro, mejor», «¿tiene alguno 4x4?». Recibe el texto normalizado.
+pub(crate) fn pide_4x4(t: &str) -> bool {
+    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(busco|quiero|quisiera|necesito|hay|tien\w+|algun\w*|alguna|uno|una|un|los|las|que sea|seria mejor|prefiero) (\w+ ){0,4}4 ?(x|por) ?4\b"));
+    R.is_match(t)
 }
 
 /// «Muchos años», «más nuevo», «algo más actual».
@@ -288,7 +320,7 @@ fn de_tipo(v: &Vehiculo, tipo: usize) -> bool {
     if TIPOS[tipo].0 == "moto" {
         return v.moto;
     }
-    let t = normalizar(&format!("{} {}", v.nombre, v.detalle.as_deref().unwrap_or("")));
+    let t = todo(v);
     // El catálogo casi nunca lo escribe, pero todo el mundo sabe que una D-Max es una camioneta y un Vitara, un jeep.
     let nombre = format!(" {} ", normalizar(&v.nombre).split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" "));
     let es_de = |tipo: &str| CONOCIDOS.iter().filter(|x| x.0 == tipo).flat_map(|x| x.1).any(|m| nombre.contains(&format!(" {m} ")));
@@ -527,6 +559,20 @@ mod pruebas {
         let mut h = dice(&["ese vehículo no es de mi gusto", "busco algo hasta 6000"]);
         h.insert(1, Linea { texto: Some("Te recomiendo el Marca Lucero".into()), propio: true, tipo: "texto".into(), fecha: 0 });
         assert!(ofrecer(&gusto(&h), &p, &h).is_none_or(|o| !nombres(&o).contains(&"Marca Lucero".to_owned())));
+    }
+
+    /// Lo que el vendedor escribió a mano en la ficha (23-dic): a «busco un 4x4» solo le salía el que lo llevaba en el nombre.
+    #[test]
+    fn lo_escrito_a_mano_sirve_para_buscar_y_para_contestar() {
+        let con = |id, nombre: &str, rasgos: &str| Vehiculo { id, rasgos: (!rasgos.is_empty()).then(|| rasgos.to_owned()), ..v(nombre, 2010, 9000, "Manual", "Gasolina") };
+        let patio = [con(1, "Marca Cometa 4X4", ""), con(2, "Marca Lucero", "3 puertas · 4x4 · SUV"), con(3, "Marca Faro 4DR 1.4I", "motor 1.6 · 5 puertas · Sedán"), con(4, "Marca Trueno 4X2 1.8", "")];
+        assert_eq!(patio.iter().map(traccion).collect::<Vec<_>>(), [Some("4x4"), Some("4x4"), None, Some("4x2")]);
+        assert_eq!(patio.iter().map(puertas).collect::<Vec<_>>(), [None, Some(3), Some(5), None], "lo escrito manda sobre «4DR»");
+        assert_eq!(patio.iter().map(|x| motor_dicho(x).unwrap_or_default()).collect::<Vec<_>>(), ["", "", "motor 1.6", "motor 1.8"]);
+        let moto = Vehiculo { moto: true, ..con(5, "Marca Rayo DR160", "motor 162 cc") };
+        assert_eq!(motor_dicho(&moto).as_deref(), Some("motor de 162 cc"));
+        let jeep = TIPOS.iter().position(|t| t.0 == "jeep").unwrap();
+        assert_eq!(patio.iter().filter(|x| de_tipo(x, jeep)).map(|x| x.id).collect::<Vec<_>>(), [2]);
     }
 
     /// Un cliente real, 22-dic: vio el Corsa 2002, dijo «muchos años», luego «solo quiero 1.4 nomás»; otro pidió «3 puertas».

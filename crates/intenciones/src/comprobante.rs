@@ -52,9 +52,22 @@ pub fn es_cedula(letras: &str) -> bool {
     R.is_match(&normalizar(letras).replace('\n', " "))
 }
 
+/// La matrícula de un vehículo, la de cartón o la digital. Lo leído de una foto viene con errores: bastan tres de sus casillas.
+pub fn es_matricula(letras: &str) -> bool {
+    let t = normalizar(letras).replace('\n', " ");
+    ["matricula", "placa actual", "placa anterior", "chasis", "cilindraje", "ano fabr", "especie unica", "pais origen", "pasaj", "tonelaje", "color 1", "caduca", "avaluo", "ramv"].iter().filter(|x| t.contains(*x)).count() >= 3
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn reconoce_una_matricula_aunque_se_lea_mal() {
+        assert!(es_matricula("ESPECIE UNICA DE MATRI\nPLACA ANTERIOR\nPLACA ACTUAL\nMARCA\nFARO\nCHAS1S\nCOLOR 1"));
+        assert!(es_matricula("PLACA ACTUAL ABC0123 MODELO CHASIS 123 CILINDRAJE 1600"));
+        assert!(!es_matricula("COMPROBANTE DE TRANSFERENCIA\nMATRICULA 2026\n$ 90,00") && !es_matricula(""));
+    }
 
     #[test]
     fn lee_cuanto_dice_el_comprobante() {

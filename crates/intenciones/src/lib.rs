@@ -199,6 +199,8 @@ static AHORA_NO: LazyLock<Regex> = LazyLock::new(|| patron(r"\b((por|de|en) (el 
 static DIRECCION_DEL_CARRO: LazyLock<Regex> = LazyLock::new(|| patron(r"\bdireccion (es |esta |la tiene )?(hidraulica|electrica|asistida|mecanica|dura|suave)\b"));
 /// «Veo las fotos», «ya reviso las fotos».
 static VERA_LAS_FOTOS: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(veo|vere|reviso|revisare|miro|mirare|voy a (ver|revisar|mirar)) (bien |con calma )?(las|los|sus|todas las|todos los|esas|esos) (fotos|videos|carros|autos|vehiculos|modelos)\b"));
+/// «¿Qué motor tiene?» pide el cilindraje; «¿cómo está el motor?», cómo está.
+static QUE_MOTOR: LazyLock<Regex> = LazyLock::new(|| patron(r"\b((de )?que motor( es| tiene| trae| lleva| seria)?|cual es el motor|motor de cuanto\w*|(el |su )?motor (es|sera) (de |un )?[0-9]([.,][0-9])?)\b"));
 static ALGO_ASI: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(algo|alguno|alguna) (que sea )?(automatic[oa]|manual|a? ?diesel)\b"));
 static POR_QUE_BARATO: LazyLock<Regex> = LazyLock::new(|| patron(r"\bpor ?que .{0,15}(tan|asi de) (barat|economic|bajo)"));
 /// «¿Me lo traen a la casa para verlo?»: se le dice dónde está, no se le agenda.
@@ -491,6 +493,12 @@ fn entender(texto: &str) -> Vec<Intencion> {
     }
     if ALGO_ASI.is_match(&t) {
         v.retain(|i| *i != Intencion::Tecnico);
+    }
+    if QUE_MOTOR.is_match(&t) {
+        let sin = QUE_MOTOR.replace_all(&sin_despedida, " ");
+        let como_esta = REGLAS.iter().any(|(i, r)| *i == Intencion::Estado && r.is_match(&sin));
+        v.retain(|i| *i != Intencion::Estado || como_esta);
+        agregar(&mut v, std::iter::once(Intencion::Tecnico));
     }
     if POR_QUE_BARATO.is_match(&t) {
         v.retain(|i| !matches!(i, Intencion::Tipo | Intencion::Catalogo | Intencion::Presupuesto));

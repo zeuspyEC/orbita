@@ -114,13 +114,50 @@ fn es_moto(u: &Value, placa: &str) -> bool {
     oficial || de_moto
 }
 
+/// El motor que escribió el vendedor, con las reglas de AutoPublicador (`formatoCilindraje`): «1,6», «1600» o «1.6 L» es «1.6»; en una moto,
+/// «162 cc». Nada si no parece un motor.
+fn motor_escrito(t: &str, moto: bool) -> Option<String> {
+    let t: String = t.to_lowercase().replace(',', ".").chars().filter(|c| !c.is_whitespace()).collect();
+    let n: f64 = t.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '.').parse().ok()?;
+    match (moto, n) {
+        (true, n) if (0.04..10.0).contains(&n) => Some(format!("{:.0} cc", n * 1000.0)),
+        (true, n) if (40.0..=2500.0).contains(&n) => Some(format!("{n:.0} cc")),
+        (false, n) if (600.0..10_000.0).contains(&n) => Some(format!("{:.1}", n / 1000.0)),
+        (false, n) if (0.5..10.0).contains(&n) => Some(format!("{n:.1}")),
+        _ => None,
+    }
+}
+
+/// El motor escrito a mano manda sobre el del nombre oficial: «Faro SX 1.4I» que lleva un 1.6 es «Faro SX 1.6». Se cambian los motores, y el que
+/// tiene puesto no siempre es el registrado (dueño, 23-dic).
+fn con_su_motor(modelo: &str, motor: Option<&str>) -> String {
+    let Some(suyo) = motor.filter(|m| !m.ends_with("cc")) else { return modelo.to_owned() };
+    let es_motor = |p: &str| matches!(p.as_bytes(), [a, b'.' | b',', c, resto @ ..] if a.is_ascii_digit() && c.is_ascii_digit() && resto.len() <= 3 && resto.iter().all(u8::is_ascii_alphabetic));
+    modelo.split_whitespace().map(|p| if es_motor(p) && p[..3].replace(',', ".") != suyo { suyo } else { p }).collect::<Vec<_>>().join(" ")
+}
+
+/// Lo demás que escribió a mano y el nombre no dice. Donde va la tracción a veces escriben otra cosa.
+fn rasgos(u: &Value, motor: Option<&str>, moto: bool) -> Option<String> {
+    let a_mano = |c: &str| dato(u, &[format!("/manual/{c}").as_str()]);
+    let puertas = a_mano("puertas").and_then(|t| t.parse::<u8>().ok()).filter(|n| !moto && (2..=5).contains(n));
+    let traccion = a_mano("traccion").map(|t| normalizar(&t).replace(' ', "")).filter(|t| !moto && ["4x4", "4x2", "awd", "4wd"].contains(&t.as_str()));
+    let carroceria = a_mano("carroceria").map(|t| t.chars().take(40).collect());
+    let v: Vec<String> = [motor.map(|m| format!("motor {m}")), puertas.map(|n| format!("{n} puertas")), traccion, carroceria].into_iter().flatten().collect();
+    (!v.is_empty()).then(|| v.join(" · "))
+}
+
 fn unidad(u: &Value, fotos: Option<&Value>, tarjeta: Option<&Value>) -> Option<Vehiculo> {
     let externo = dato(u, &["/placa", "/id"])?;
     let moto = es_moto(u, &externo);
     // Lo que corrigió una persona manda sobre lo que dice la consulta oficial.
     let marca = dato(u, &["/manual/marca", "/marca", "/consulta/sri/base/descripcionMarca", "/consulta/atm/marca"]);
     let modelo = dato(u, &["/manual/modelo", "/modelo", "/consulta/sri/base/descripcionModelo", "/consulta/atm/modelo"]);
-    let partes: Vec<_> = [marca, modelo, dato(u, &["/version"])].into_iter().flatten().map(|t| titulo(&t)).collect();
+    let motor = dato(u, &["/manual/cilindraje"]).and_then(|t| motor_escrito(&t, moto));
+    let modelo = modelo.map(|m| con_su_motor(&m, motor.as_deref()));
+    // «Captiva Sport 3.6L» de versión «Sport»: ya lo dice.
+    let dicho = normalizar(modelo.as_deref().unwrap_or(""));
+    let version = dato(u, &["/version"]).filter(|v| !normalizar(v).split_whitespace().all(|p| dicho.split_whitespace().any(|x| x == p)));
+    let partes: Vec<_> = [marca, modelo, version].into_iter().flatten().map(|t| titulo(&t)).collect();
     let nombre = if partes.is_empty() { format!("Vehículo {externo}") } else { partes.join(" ") };
     let anio = dato(u, &["/manual/anio", "/anio", "/consulta/sri/base/anioAuto", "/consulta/atm/anio"]);
     let fotos = fotos.or_else(|| u.get("fotos")).and_then(Value::as_array);
@@ -137,6 +174,7 @@ fn unidad(u: &Value, fotos: Option<&Value>, tarjeta: Option<&Value>) -> Option<V
         combustible: dato(u, &["/combustible"]),
         detalle: dato(u, &["/destacados", "/detalle"]),
         matricula: matricula(u),
+        rasgos: rasgos(u, motor.as_deref(), moto),
         estado: dato(u, &["/estado"]).unwrap_or_else(|| "disponible".into()),
         fotos: fotos
             .into_iter()
@@ -382,7 +420,7 @@ pub fn visible(v: &Vehiculo) -> Value {
     let foto = |(n, f): (usize, &String)| format!("/api/vehiculos/{}/foto/{n}?v={}", v.id, &huella(f)[..8]);
     json!({
         "id": v.id, "externo": v.externo, "nombre": v.nombre, "anio": v.anio, "precio": v.precio, "kilometraje": v.kilometraje,
-        "color": v.color, "transmision": v.transmision, "combustible": v.combustible, "detalle": v.detalle, "matricula": v.matricula, "estado": v.estado, "moto": v.moto, "dichoVendido": v.dicho_vendido, "diceVendido": crate::salio::se_dice_vendido(v),
+        "color": v.color, "transmision": v.transmision, "combustible": v.combustible, "detalle": v.detalle, "matricula": v.matricula, "rasgos": v.rasgos, "estado": v.estado, "moto": v.moto, "dichoVendido": v.dicho_vendido, "diceVendido": crate::salio::se_dice_vendido(v),
         "fotos": v.fotos.iter().enumerate().map(foto).collect::<Vec<_>>(),
         // La foto con precio que le llega al cliente, si su catálogo la tiene.
         "tarjeta": v.tarjeta.as_ref().map(|t| format!("/api/vehiculos/{}/foto/{}?v={}", v.id, catalogo::TARJETA, &huella(t)[..8])),
@@ -426,9 +464,7 @@ pub(crate) struct Escrito {
 pub(crate) async fn guardar(State(e): State<Estado>, yo: Yo, Json(d): Json<Escrito>) -> Result<Json<Value>, Fallo> {
     solo_dueno(&yo)?;
     let v = Vehiculo {
-        dicho_vendido: false,
         id: d.id.unwrap_or(0),
-        externo: None,
         nombre: d.nombre,
         anio: d.anio,
         precio: d.precio,
@@ -437,14 +473,8 @@ pub(crate) async fn guardar(State(e): State<Estado>, yo: Yo, Json(d): Json<Escri
         transmision: d.transmision,
         combustible: d.combustible,
         detalle: d.detalle,
-        matricula: None,
         estado: d.estado,
-        fotos: vec![],
-        tarjeta: None,
-        moto: false,
-        se_dice_vendido: None,
-        salio_en: None,
-        fuera_de_venta: false,
+        ..Default::default()
     };
     match catalogo::guardar(&e.0.base, &yo.persona, v).await? {
         Guardado::Hecho(v) => Ok(Json(visible(&v))),
@@ -611,7 +641,8 @@ fn entregar(tipo: &'static str, b: Vec<u8>) -> Response {
 // ───────────── Qué vehículo le interesa al cliente ─────────────
 
 /// Palabras que llevan muchos nombres y no dicen cuál es.
-const COMUNES: [&str; 30] = [
+const COMUNES: [&str; 33] = [
+    "4x4", "4x2", "4wd",
     "doble", "cabina", "simple", "full", "sport", "family", "plus", "automatico", "automatica", "manual", "diesel", "gasolina", "motor",
     "moto", "auto", "carro", "camioneta", "jeep", "sedan", "suv", "vehiculo", "van", "max", "one", "new", "con", "del", "los", "las", "para",
 ];
@@ -1117,6 +1148,24 @@ mod pruebas {
         assert_eq!(l[1].tarjeta, None, "sin precio, o con otro, la foto con precio no vale");
         assert_eq!((l[1].nombre.as_str(), l[1].precio, l[1].fotos.len()), ("Kia Rio", None, 1));
         assert!(interpretar(b"<html>").is_err() && interpretar(b"{}").is_err());
+    }
+
+    /// Uno con otro motor que el registrado, y lo que se escribe a mano (23-dic): no llegaba a Órbita.
+    #[test]
+    fn lo_escrito_a_mano_llega_y_manda_sobre_el_nombre_oficial() {
+        let u = |manual: Value, version: &str| {
+            let j = json!({ "placa": "TST0009", "precio": 4000, "estado": "disponible", "version": version, "manual": manual,
+                "consulta": { "sri": { "base": { "descripcionMarca": "MARCA", "descripcionModelo": "FARO SX 1.4I", "anioAuto": 2005 } } } });
+            let v = unidad(&j, None, None).unwrap();
+            (v.nombre, v.rasgos.unwrap_or_default())
+        };
+        assert_eq!(u(json!({ "cilindraje": "1.6", "puertas": "5", "traccion": "4X4", "carroceria": "SUV" }), "SX"), ("Marca Faro SX 1.6".into(), "motor 1.6 · 5 puertas · 4x4 · SUV".into()));
+        assert_eq!(u(json!({ "cilindraje": "1,4 L" }), "Full"), ("Marca Faro SX 1.4I Full".into(), "motor 1.4".into()), "si es el mismo, el nombre no cambia");
+        assert_eq!(u(json!({ "traccion": "Sedán", "puertas": "muchas" }), ""), ("Marca Faro SX 1.4I".into(), String::new()));
+        assert_eq!(u(json!({}), ""), ("Marca Faro SX 1.4I".into(), String::new()));
+        for (t, moto, es) in [("1600", false, Some("1.6")), ("1.", false, Some("1.0")), ("3.3L", false, Some("3.3")), ("1600 c.c.", false, Some("1.6")), ("162", true, Some("162 cc")), ("0.37", true, Some("370 cc")), ("150cc", true, Some("150 cc")), ("V6", false, None), ("", false, None), ("99", false, None)] {
+            assert_eq!(motor_escrito(t, moto).as_deref(), es, "{t}");
+        }
     }
 
     #[test]

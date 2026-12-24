@@ -51,7 +51,7 @@
     const palabras = plano(buscado).split(/\s+/).filter(Boolean);
     return (todo?.vehiculos ?? []).filter((x) => {
       if (x.estado === "vendido" && !verVendidos) return false;
-      const t = plano([x.nombre, x.anio, x.color, x.externo, x.transmision, x.combustible].join(" "));
+      const t = plano([x.nombre, x.anio, x.color, x.externo, x.transmision, x.combustible, x.rasgos].join(" "));
       return palabras.every((p) => t.includes(p));
     });
   });
@@ -143,7 +143,7 @@
     });
 
   const datos = (x: Vehiculo) =>
-    [x.kilometraje && (/^\d+$/.test(x.kilometraje) ? `${Number(x.kilometraje).toLocaleString("es")} km` : x.kilometraje), x.transmision, x.combustible, x.color]
+    [x.kilometraje && (/^\d+$/.test(x.kilometraje) ? `${Number(x.kilometraje).toLocaleString("es")} km` : x.kilometraje), x.transmision, x.combustible, x.color, x.rasgos]
       .filter(Boolean)
       .join(" · ");
 

@@ -41,7 +41,8 @@ fn matricula(v: &Vehiculo) -> Option<String> {
 fn del_vehiculo(c: Campo, v: &Vehiculo) -> Option<(bool, String)> {
     Some(match c {
         Campo::Anio => (true, v.anio?.to_string()),
-        Campo::Motor => (true, recomendar::motor(v).map(|m| format!("motor {}.{}", m / 10, m % 10))?),
+        Campo::Motor => (true, recomendar::motor_dicho(v)?),
+        Campo::Traccion => (true, recomendar::traccion(v)?.to_owned()),
         Campo::Color => (true, v.color.as_deref().map(str::to_lowercase)?),
         Campo::Caja => (true, normal_o_auto(v.transmision.as_deref().filter(|_| !catalogo::caja_dudosa(v))?)),
         Campo::Combustible => (true, format!("a {}", v.combustible.as_deref()?.to_lowercase())),
@@ -68,7 +69,7 @@ fn normal_o_auto(t: &str) -> String {
 
 /// El catálogo no dice eso de ese vehículo.
 pub(crate) fn no_lo_trae(c: Campo, v: &Vehiculo) -> bool {
-    matches!(c, Campo::Dato | Campo::Aire | Campo::Kilometraje | Campo::Motor | Campo::Combustible | Campo::Puertas | Campo::Color) && del_vehiculo(c, v).is_none()
+    matches!(c, Campo::Dato | Campo::Aire | Campo::Kilometraje | Campo::Motor | Campo::Traccion | Campo::Combustible | Campo::Puertas | Campo::Color) && del_vehiculo(c, v).is_none()
 }
 
 /// Cómo se le dice hablando, sin el año: «el Chevrolet Corsa».

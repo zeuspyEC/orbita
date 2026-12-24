@@ -46,6 +46,7 @@ fn historia(l: &[&str]) -> Vec<Linea> {
             Linea { texto: (!foto).then(|| t.trim().to_owned()), propio: quien == "O", tipo: if foto { "imagen" } else { "texto" }.into(), fecha: AHORA - (n - i as i64) * 20 }
         })
         .collect();
+    hilo::sin_lo_reenviado(&mut h);
     hilo::con_presupuesto(&mut h);
     h
 }
@@ -905,6 +906,73 @@ fn ofrece_la_placa_de_lo_suyo_y_pide_que_se_lo_lleven() {
     assert!(!c.ayuda.as_deref().unwrap_or_default().contains("placa de un vehículo"), "{c:?}");
     let c = contesta(&["C: el megane me lo pueden traer hasta mi casa?"]);
     assert!(c.aviso.as_deref() == Some("Pregunta si pueden ir hasta donde está") && c.pregunta.is_some(), "{c:?}");
+}
+
+/// Vende el suyo, y en el patio hay otro de esa marca (23-dic): al reenviar lo que se le escribió se le ofreció el nuestro, y al pedir que se le
+/// revise la deuda del suyo se le dio la del nuestro.
+#[test]
+fn quien_vende_el_suyo_no_recibe_el_nuestro_de_la_misma_marca() {
+    let antes = ["C: me interesa vender mi peugeot", "O: Ya vimos las fotos de su Peugeot, le podemos dar hasta $4.000 según cómo se encuentre", "O: Para cerrar el valor tiene que acercarse al patio con el vehículo"];
+    let con = |mas: &[&str]| {
+        let l: Vec<String> = antes.iter().chain(mas).map(|x| (*x).to_owned()).collect();
+        contesta(&l.iter().map(String::as_str).collect::<Vec<_>>())
+    };
+    let nuestro = |c: &Contestacion| c.adjunto.is_some() || ["4.600", "206", "$90", "presupuest"].iter().any(|x| c.texto.contains(x));
+    let c = con(&["C: Ya vimos las fotos de su Peugeot, le podemos dar hasta $4.000 según cómo se encuentre", "C: Para cerrar el valor tiene que acercarse al patio con el vehículo"]);
+    assert!(c.omitida.is_some() && c.ayuda.is_none(), "reenviar lo nuestro no es pedir nada: {c:?}");
+    for t in ["C: me puede revisar cuánto debe de matrícula?", "C: por eso le mando los datos de lo que adeuda"] {
+        let c = con(&[t]);
+        assert!(!nuestro(&c) && c.texto.contains("confirmo cuánto debe") && c.aviso.is_some(), "{t}: {c:?}");
+    }
+    let c = con(&["C: por menos no la suelto, ya le digo que tiene matrícula y todo"]);
+    assert!(!c.texto.contains("cuánto debe"), "la nombra, no pregunta: {c:?}");
+    let c = con(&["C: es el peugeot verde el que quiero vender"]);
+    assert!(!nuestro(&c), "{c:?}");
+    // A quien mira uno nuestro sí se le dice lo que debe ese.
+    assert!(contesta(&["C: me interesa el corsa azul", "O: Chevrolet Corsa 5P A/C 1.4L 2004 · $4.100", "C: cuánto debe de matrícula?"]).texto.contains("$90"));
+}
+
+/// Un audio en que «Vitara» se oyó mal, de alguien que vive lejos y viene en enero (23-dic).
+#[test]
+fn a_quien_vive_lejos_no_se_le_dice_ven_manana_y_se_le_muestra_lo_que_pide() {
+    let mut v = patio();
+    v[7].rasgos = Some("4x4".into());
+    v.push(Vehiculo { id: 21, nombre: "Lada Niva".into(), anio: Some(2001), precio: Some(3300), estado: "disponible".into(), fotos: vec!["/f".into()], rasgos: Some("3 puertas · 4x4".into()), ..Default::default() });
+    let c = |l: &[&str]| contesta_en(l, 0, None, &[], &v, &[]);
+    let van = |c: &Contestacion| if let Some(Adjunto::Opciones(v)) = &c.adjunto { v.clone() } else { vec![] };
+    // «Un 4x4»: todos los que lo son, también el que no lo lleva en el nombre.
+    for t in ["C: busco un 4x4", "C: quiero un carrito, si hay un cuatro por cuatro mejor"] {
+        let c = c(&[t]);
+        assert!(van(&c).contains(&8) && van(&c).contains(&21) && van(&c).len() == 2, "{t}: {c:?}");
+    }
+    let lejos = ["C: vivo en Esmeraldas, me queda lejos. Quiero un carrito, si hay un cuatro por cuatro mejor", "O: ¿De cuál te paso los datos?", "C: tendría que ser en enero, ahorita imposible. Pero mándame la foto, el que quieras"];
+    assert!(van(&c(&lejos)).contains(&21), "{:?}", c(&lejos));
+    // «El Captiva», en un audio, sale «el cautiva»: y le contesta lo que pregunta de ese.
+    v.push(Vehiculo { id: 22, nombre: "Chevrolet Captiva Sport 3.6L".into(), anio: Some(2011), precio: Some(7600), color: Some("Blanco".into()), estado: "disponible".into(), fotos: vec!["/f".into()], rasgos: Some("5 puertas · 4x4".into()), ..Default::default() });
+    let d = contesta_en(&["C: el cautiva me gusta, el blanco. ese es 4x4?"], 0, None, &[], &v, &[]);
+    assert!(d.texto.contains("4x4") && !d.texto.contains("confirmo"), "{d:?}");
+    v.pop();
+    let c = |l: &[&str]| contesta_en(l, 0, None, &[], &v, &[]);
+    // Mal oído, sigue siendo un modelo: no hay, y se le muestran los que se parecen.
+    for t in ["C: albitara, el de tres puertas", "C: quiero un guitarra de tres puertas", "C: un vitara de tres puertas"] {
+        let c = c(&[t]);
+        assert!(!c.texto.is_empty() && !c.texto.contains("mañana"), "{t}: {c:?}");
+    }
+}
+
+/// «¿Qué motor tiene?» se contestaba con «venga a revisarlo», y «¿es 4x4?» con la lista de otros (23-dic).
+#[test]
+fn que_motor_cuantas_puertas_y_si_es_4x4_se_contestan_con_el_dato() {
+    let mut v = patio();
+    v[5].rasgos = Some("motor 1.3 · 3 puertas".into());
+    v[7].rasgos = Some("motor 4.3 · Camioneta".into());
+    let c = |t: &str| contesta_en(&[&format!("C: {t}")], 0, None, &[], &v, &[]).texto;
+    for (t, dice) in [("el mille qué motor tiene?", "motor 1.3"), ("de qué motor es el mille?", "motor 1.3"), ("cuántas puertas tiene el mille?", "de 3 puertas"), ("la cheyenne es 4x4?", "4x4"), ("la cheyenne tiene doble tracción?", "4x4"), ("el corsa qué motor es?", "motor 1.4")] {
+        assert!(c(t).contains(dice), "{t}: {}", c(t));
+    }
+    // Lo que no consta se le pregunta al dueño; cómo está el motor es otra cosa.
+    assert!(!c("el mille es 4x4?").contains("4x4"), "{}", c("el mille es 4x4?"));
+    assert!(!c("cómo está el motor del mille?").contains("1.3"), "{}", c("cómo está el motor del mille?"));
 }
 
 /// Vive en la costa y solo le sirve con aire (23-dic): se le mandaron las fotos de todos y después un jeep que no lo trae.

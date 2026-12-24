@@ -49,9 +49,13 @@ async fn negocio(nombre: &str) -> Negocio {
     // Su catálogo de AutoPublicador, que es quien arma los PDF.
     let dir = autopublicador().await;
     comun::sql(&n.b, format!("INSERT INTO catalogos (empresa_id, direccion) VALUES (1, '{dir}')")).await.unwrap();
-    let secretos = carpeta.join("secretos");
-    std::fs::create_dir_all(&secretos).unwrap();
-    std::fs::write(secretos.join("catalogo-1.clave"), CLAVE).unwrap();
+    // Todas usan el mismo archivo: escribirlo otra vez con las demás en marcha lo deja vacío un instante, y la que lo lee justo ahí falla.
+    static UNA: std::sync::Once = std::sync::Once::new();
+    UNA.call_once(|| {
+        let secretos = carpeta.join("secretos");
+        std::fs::create_dir_all(&secretos).unwrap();
+        std::fs::write(secretos.join("catalogo-1.clave"), CLAVE).unwrap();
+    });
     n
 }
 
@@ -1456,6 +1460,12 @@ async fn sin_el_pdf_del_catalogo_ayuda_igual_y_avisa_al_dueno() {
     n.escribe(c, "tengo hasta 9000").await;
     n.ronda().await;
     assert!(!n.sale().await.is_empty());
+    // Quien pregunta por uno que ya no está se entera de eso, aunque no haya PDF ni fotos que mandarle.
+    let otro = n.cliente(2).await;
+    n.escribe(otro, "el lucero sigue disponible?").await;
+    n.ronda().await;
+    let v = n.textos().await.join(" ");
+    assert!(v.contains("reservado") && v.contains("tiene pensado"), "{v}");
 }
 
 #[tokio::test]

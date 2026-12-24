@@ -39,6 +39,9 @@ pub struct Vehiculo {
     /// Así consta en su catálogo, sin contar los tratos de aquí.
     #[sqlx(default)]
     pub fuera_de_venta: bool,
+    /// Lo que el vendedor escribió a mano en la ficha: «motor 1.6 · 5 puertas · 4x4 · SUV». Manda sobre lo que diga el nombre.
+    #[sqlx(default)]
+    pub rasgos: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,7 +53,7 @@ pub enum Guardado {
 }
 
 /// Con un trato abierto está reservado para los demás, aunque el catálogo todavía no lo sepa; si ya se entregó, vendido.
-const COLUMNAS: &str = "id, externo, nombre, anio, precio, kilometraje, color, transmision, combustible, detalle, matricula, \
+const COLUMNAS: &str = "id, externo, nombre, anio, precio, kilometraje, color, transmision, combustible, detalle, matricula, rasgos, \
      CASE WHEN estado <> 'disponible' THEN estado WHEN dicho_vendido_en IS NOT NULL THEN 'vendido' \
           ELSE coalesce((SELECT CASE WHEN t.estado = 'entregado' THEN 'vendido' ELSE 'reservado' END FROM tratos t WHERE t.vehiculo_id = vehiculos.id AND NOT t.prueba AND t.estado <> 'cancelado' \
                          AND (t.estado <> 'entregado' OR t.movido_en > vehiculos.llego_en) ORDER BY t.id DESC LIMIT 1), estado) END AS estado, \
@@ -128,6 +131,7 @@ pub fn revisar(v: Vehiculo) -> Result<Vehiculo, &'static str> {
         combustible: limpio(v.combustible, 40)?,
         detalle: limpio(v.detalle, 2000)?,
         matricula: limpio(v.matricula, 200)?,
+        rasgos: limpio(v.rasgos, 120)?,
         ..v
     })
 }
@@ -305,10 +309,10 @@ pub async fn leido(base: &PgPool, empresa: i64, lista: &[Vehiculo]) -> sqlx::Res
     for v in lista {
         let nuevo: Option<bool> = sqlx::query_scalar(
             "INSERT INTO vehiculos AS v
-               (empresa_id, externo, nombre, anio, precio, kilometraje, color, transmision, combustible, detalle, estado, fotos, matricula, tarjeta, moto, se_dice_vendido)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, coalesce($16, false) AND $11 = 'vendido')
+               (empresa_id, externo, nombre, anio, precio, kilometraje, color, transmision, combustible, detalle, estado, fotos, matricula, tarjeta, moto, se_dice_vendido, rasgos)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, coalesce($16, false) AND $11 = 'vendido', $17)
              ON CONFLICT (empresa_id, externo) DO UPDATE SET nombre = $3, anio = $4, precio = $5, kilometraje = $6, color = $7,
-               transmision = $8, combustible = $9, detalle = $10, estado = $11, fotos = $12, matricula = $13, tarjeta = $14, moto = $15, actualizado_en = now(),
+               transmision = $8, combustible = $9, detalle = $10, estado = $11, fotos = $12, matricula = $13, tarjeta = $14, moto = $15, rasgos = $17, actualizado_en = now(),
                -- Volvió a estar disponible: es como si llegara, para quien preguntó por él.
                llego_en = CASE WHEN v.estado <> 'disponible' AND $11 = 'disponible' THEN now() ELSE v.llego_en END,
                -- El catálogo ya lo sabe: lo que se dijo en el chat sobra.
@@ -316,8 +320,8 @@ pub async fn leido(base: &PgPool, empresa: i64, lista: &[Vehiculo]) -> sqlx::Res
                salio_en = CASE WHEN $11 = 'disponible' THEN NULL WHEN v.estado = 'disponible' THEN coalesce(v.dicho_vendido_en, now()) ELSE v.salio_en END,
                -- Si el catálogo no trae el casillero, queda como estaba.
                se_dice_vendido = CASE WHEN $11 = 'vendido' THEN coalesce($16, v.se_dice_vendido) ELSE v.se_dice_vendido AND $11 = 'disponible' AND v.dicho_vendido_en IS NOT NULL END
-             WHERE (v.nombre, v.anio, v.precio, v.kilometraje, v.color, v.transmision, v.combustible, v.detalle, v.estado, v.fotos, v.matricula, v.tarjeta, v.moto)
-               IS DISTINCT FROM ($3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+             WHERE (v.nombre, v.anio, v.precio, v.kilometraje, v.color, v.transmision, v.combustible, v.detalle, v.estado, v.fotos, v.matricula, v.tarjeta, v.moto, v.rasgos)
+               IS DISTINCT FROM ($3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $17)
                OR v.se_dice_vendido <> CASE WHEN $11 = 'vendido' THEN coalesce($16, v.se_dice_vendido) ELSE $11 = 'disponible' AND v.dicho_vendido_en IS NOT NULL AND v.se_dice_vendido END
              RETURNING xmax = 0",
         )
@@ -337,6 +341,7 @@ pub async fn leido(base: &PgPool, empresa: i64, lista: &[Vehiculo]) -> sqlx::Res
         .bind(&v.tarjeta)
         .bind(v.moto)
         .bind(v.se_dice_vendido)
+        .bind(&v.rasgos)
         .fetch_optional(&mut *t)
         .await?;
         match nuevo {

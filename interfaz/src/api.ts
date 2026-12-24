@@ -386,6 +386,8 @@ export interface Vehiculo {
   detalle: string | null;
   /** Matrícula y deudas, si el catálogo lo dice. */
   matricula: string | null;
+  /** Lo que escribiste a mano en su ficha: motor, puertas, tracción y carrocería. */
+  rasgos?: string | null;
   /** La foto con precio que se le manda al cliente primero, si su catálogo la tiene. */
   tarjeta?: string | null;
   /** Quién lo está pagando y cuánto le falta, en una línea. */

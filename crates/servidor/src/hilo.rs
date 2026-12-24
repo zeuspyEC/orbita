@@ -32,6 +32,14 @@ pub fn de_ahora(historia: &[Linea]) -> Vec<&Linea> {
     v
 }
 
+/// Reenvía lo mismo que se le escribió: no dice nada nuevo. A quien vendía el suyo se le leyó como dicho por él un «las fotos de su Peugeot» nuestro y
+/// se le ofreció el del patio (un cliente real, 23-dic). `historia` va del más nuevo al más viejo.
+pub fn sin_lo_reenviado(historia: &mut Vec<Linea>) {
+    let clave = |t: &str| normalizar(t).split_whitespace().collect::<Vec<_>>().join(" ");
+    let mios: std::collections::HashSet<String> = historia.iter().filter(|l| l.propio).filter_map(|l| l.texto.as_deref()).map(clave).filter(|t| t.len() >= 25).collect();
+    historia.retain(|l| l.propio || !l.texto.as_deref().is_some_and(|t| mios.contains(&clave(t))));
+}
+
 /// «Mañana» dicho ayer es hoy. Se pone al día lo de días anteriores antes de leerlo: a quien escribió anoche «mañana voy» y se le contesta
 /// en la mañana se le estaría esperando un día tarde. Devuelve lo que cambió: cómo quedó y cómo estaba.
 pub fn al_dia(historia: &mut [Linea], ajustes: &Ajustes, ahora: i64) -> Vec<(String, String)> {

@@ -246,6 +246,13 @@ pub fn entender<'a>(s: &Situacion<'a>, textos: &[&str]) -> (Vec<Intencion>, Opti
         pide.retain(|i| i.es_social());
         pide.push(Intencion::Tipo);
     }
+    // «Busco un 4x4» también; «¿ese es 4x4?» sí pregunta por uno.
+    if textos.iter().any(|t| recomendar::pide_4x4(&normalizar(t)) && !orbita_intenciones::campos::campos(t).contains(&orbita_intenciones::campos::Campo::Traccion)) {
+        pide.retain(|i| *i != Intencion::Tecnico);
+        if !pide.contains(&Intencion::Tipo) {
+            pide.push(Intencion::Tipo);
+        }
+    }
     // «Un corsa»: con solo nombrarlo está preguntando por él.
     if pide.iter().all(|i| i.es_social()) && !catalogo::que_le_interesa(textos, None, s.vehiculos).is_empty() {
         pide = vec![Intencion::Disponible];
@@ -1028,6 +1035,9 @@ fn sostener(s: &Situacion, duda: Contestacion) -> Contestacion {
         "sostener_duda"
     } else if s.cita.is_some() {
         "la_fija_con_cita"
+    } else if no_viene_pronto(s) || hilo::de_ahora(s.historia).first().is_some_and(|l| l.tipo == "audio") {
+        // Lo que no se entendió de un audio se pide escrito, como lo hace el dueño: «escriba panita».
+        "la_fija_escribe"
     } else {
         // No preguntó nada y no se entiende: lo que siempre viene al caso (dueño, 22-dic).
         "la_fija"
@@ -1860,10 +1870,13 @@ fn por_numero(t: &str) -> bool {
 
 /// En lo último que se habló quería vender el suyo o darlo en parte de pago.
 pub(crate) fn habla_del_suyo(s: &Situacion) -> bool {
-    s.historia.iter().take(24).filter_map(|l| Some((l.propio, l.texto.as_deref()?))).any(|(propio, t)| {
+    // Un álbum son muchas líneas: cuentan los mensajes de estos días, no los últimos veinte.
+    let lo_ultimo = s.historia.first().map_or(0, |l| l.fecha);
+    let de_estos_dias = |l: &&Linea| l.fecha == 0 || lo_ultimo - l.fecha < 3 * 86_400;
+    s.historia.iter().take(80).filter(de_estos_dias).filter_map(|l| Some((l.propio, l.texto.as_deref()?))).take(24).any(|(propio, t)| {
         if propio {
             let t = normalizar(t);
-            ["mandame unas fotos", "te ayudo a vender", "en parte de pago"].iter().any(|x| t.contains(x))
+            ["mandame unas fotos", "te ayudo a vender", "en parte de pago"].iter().any(|x| t.contains(x)) || crate::lo_suyo::lo_nombra(&t)
         } else {
             orbita_intenciones::tiene_uno(t) || detectar(t).iter().any(|i| matches!(i, Intencion::Vende | Intencion::Cambio))
         }
@@ -1903,8 +1916,24 @@ fn lo_sabe_el_dueno(s: &Situacion, textos: &[&str]) -> Option<Contestacion> {
     Some(Contestacion { texto, gancho, pregunta: Some((None, (*t).to_owned())), aviso: Some(aviso.into()), etapa: Some("interesado"), ..Default::default() })
 }
 
+/// «El que quieras», «cualquiera», «de los que tengas». Recibe el texto normalizado.
+fn el_que_quieras(t: &str) -> bool {
+    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\b((el|la|los|las) que (quieras?|quiera|gustes?|guste|sea|sean|tengas?|tenga|tengan|haya)|cualquiera|cualquier (carr\w*|auto|modelo))\b"));
+    R.is_match(t)
+}
+
+/// Vive lejos, o ya dijo que por ahora no puede: «ven mañana» sería no haberlo leído (un cliente real, 23-dic).
+fn no_viene_pronto(s: &Situacion) -> bool {
+    static AHORA_NO: LazyLock<Regex> = LazyLock::new(|| {
+        patron(r"\b(lejos|imposible|(en|para|hasta|por) (enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)|(el )?(proximo|otro) mes|(a )?fin(es)? de mes|no (puedo|podria|voy a poder|alcanzo a) (ir|venir|viajar|acercarme)|estoy de viaje|fuera de la ciudad)\b")
+    });
+    let lo_ultimo = s.historia.first().map_or(0, |l| l.fecha);
+    let hace_poco = |l: &&Linea| !l.propio && (l.fecha == 0 || lo_ultimo - l.fecha < 7 * 86_400);
+    s.historia.iter().filter(hace_poco).take(20).filter_map(|l| l.texto.as_deref()).any(|t| AHORA_NO.is_match(&normalizar(t)) || detectar(t).contains(&Intencion::Viaje))
+}
+
 /// «La mía», «mi moto», «mi carro»: habla de lo suyo, no del catálogo. Recibe el texto normalizado.
-fn es_suyo(t: &str) -> bool {
+pub(crate) fn es_suyo(t: &str) -> bool {
     let t = format!(" {t} ");
     [" la mia ", " el mio ", " mi moto", " mi carr", " mi auto", " mi camioneta", " mi vehiculo", " mi motito", " mis motos"].iter().any(|x| t.contains(x))
 }
@@ -1964,6 +1993,15 @@ fn del_catalogo(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<(S
         let varios = |t: &str| de_todos(t) || [" los carr", " los aut", " los vehic", " sus carr", " que tiene"].iter().any(|x| format!(" {t}").contains(x));
         if pide.contains(&Intencion::Fotos) && todas(s.vehiculos).len() >= POCAS && !s.dichos.iter().any(|d| d == TODAS) && nuevos.iter().any(|t| varios(&normalizar(t))) {
             return Some((frase("todas_las_fotos", s, &[])?.0, Some(Adjunto::Todas), 0));
+        }
+        // «Envíame la foto, el que quieras»: que se le muestre algo que le sirva, no que vuelva a decir cuál (un cliente real, 23-dic).
+        if pide.contains(&Intencion::Fotos) && nuevos.iter().any(|t| el_que_quieras(&normalizar(t))) {
+            if let Some(o) = recomendar::ofrecer(&recomendar::gusto(s.historia), s.vehiculos, s.historia).filter(|o| !o.opciones.is_empty()) {
+                return Some((o.texto, Some(Adjunto::Opciones(o.opciones)), 0));
+            }
+            if todas(s.vehiculos).len() >= POCAS && !s.dichos.iter().any(|d| d == TODAS) {
+                return Some((frase("todas_las_fotos", s, &[])?.0, Some(Adjunto::Todas), 0));
+            }
         }
         if hay && pide.iter().any(|i| matches!(i, Intencion::Fotos | Intencion::Precio | Intencion::Tecnico | Intencion::Deuda)) {
             let que = if pide.contains(&Intencion::Fotos) { "fotos" } else { "los datos" };
@@ -2193,6 +2231,7 @@ pub(crate) struct Escena {
 
 pub(crate) async fn escena(base: &PgPool, n: &Negocio, conversacion: i64, responde: bool) -> sqlx::Result<Escena> {
     let mut historia = flujos::historia(base, conversacion).await?;
+    hilo::sin_lo_reenviado(&mut historia);
     hilo::con_palabras(&mut historia, &n.palabras);
     hilo::con_presupuesto(&mut historia);
     let ahora = ahora();
@@ -2414,15 +2453,15 @@ pub(crate) async fn armar(
     let v = &n.vehiculos[..];
     let mut archivos: Vec<(Archivo, Option<String>)> = vec![];
     if responde && let Some(x) = &d.adjunto.clone() {
+        // «Ese ya está reservado»: es lo que preguntó. Se le dice, vaya lo que vaya después en lugar del PDF.
+        let ya = natural::oraciones(&d.texto.replace("{saludo}{presentacion}. ", "")).into_iter().find(|o| o.contains("está reservad") || o.contains("se vendió"));
+        let ya = ya.map(|o| format!("{o}\n\n")).unwrap_or_default();
         let hecho = match preparar(base, c, empresa, x, v).await {
             // Sin el PDF van las fotos: sirven igual para elegir.
             Err(m) if *x == Adjunto::Catalogo => match preparar(base, c, empresa, &Adjunto::Todas, v).await {
                 Ok(a) => {
                     if let Some((t, g)) = frase("todas_las_fotos", &n.situacion(e, false, 0), &[]) {
                         let saluda = if d.texto.starts_with("{saludo}{presentacion}.") { "{saludo}{presentacion}. " } else { "" };
-                        // «Ese ya está reservado»: es lo que preguntó.
-                        let ya = natural::oraciones(&d.texto.replace("{saludo}{presentacion}. ", "")).into_iter().find(|o| o.contains("está reservad") || o.contains("se vendió"));
-                        let ya = ya.map(|o| format!("{o}\n\n")).unwrap_or_default();
                         (d.texto, d.gancho) = (format!("{saluda}{ya}{t}"), g);
                     }
                     d.adjunto = Some(Adjunto::Todas);
@@ -2442,7 +2481,7 @@ pub(crate) async fn armar(
                     Some((t, gancho)) => {
                         let saluda = if d.texto.starts_with("{saludo}{presentacion}.") { "{saludo}{presentacion}. " } else { "" };
                         let tarde = if d.texto.contains("Disculpa la demora.") { "Disculpa la demora. " } else { "" };
-                        Contestacion { texto: format!("{saluda}{tarde}\n\n{t}").trim().to_owned(), adjunto: None, gancho, ..d }
+                        Contestacion { texto: format!("{saluda}{tarde}\n\n{ya}{t}").trim().to_owned(), adjunto: None, gancho, ..d }
                     }
                     None => dudar(m),
                 };
@@ -2998,6 +3037,7 @@ pub(crate) async fn ensayar(State(e): State<Estado>, yo: Yo, Json(d): Json<Ensay
     if !d.primero && !d.antes.iter().any(|p| p.propio) {
         historia.push(Linea { texto: None, propio: true, tipo: "texto".into(), fecha: 0 });
     }
+    hilo::sin_lo_reenviado(&mut historia);
     hilo::con_palabras(&mut historia, &n.palabras);
     hilo::con_presupuesto(&mut historia);
     if d.excluir.len() > 3000 {

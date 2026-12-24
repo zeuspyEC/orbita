@@ -41,7 +41,9 @@ const MARCAS: &[(&str, &str, &str)] = &[
 ];
 
 /// Como los escribe la gente.
-const ALIAS: [(&str, &str); 18] = [
+const ALIAS: [(&str, &str); 21] = [
+    // «Al Vitara», «el Vitara», dicho en un audio (un cliente real, 23-dic).
+    ("albitara", "Vitara"), ("albitar", "Vitara"), ("elbitara", "Vitara"),
     // «d- Max», «x trail»: la «d» y la «x» sueltas se leen «de» y «por».
     ("de max", "D-Max"), ("por trail", "X-Trail"),
     ("forza", "Forsa"), ("acent", "Accent"), ("gran vitara", "Grand Vitara"), ("eco sport", "EcoSport"), ("chevy", "Chevrolet"), ("wolkswagen", "Volkswagen"),
@@ -58,6 +60,14 @@ pub fn dictado(t: &str) -> Cow<'_, str> {
     const COLORES: [&str; 16] = [
         "gris", "grises", "plomo", "plomito", "azul", "azules", "rojo", "rojos", "negro", "negros", "blanco", "verde", "plateado", "dorado", "wind", "evolution",
     ];
+    // Un modelo que en un audio sale como una palabra corriente (clientes reales, 23-dic): «un guitarra», porque la guitarra es «una», y «el
+    // cautiva», que con artículo no puede ser otra cosa.
+    for (mal, bien, solo_de_hombre) in [("guitarra", "vitara", true), ("cautiva", "captiva", false)] {
+        let con = |d: &&str| t.starts_with(&format!("{d} {mal}")) || t.contains(&format!(" {d} {mal}"));
+        if t.contains(mal) && (DE_HOMBRE.iter().any(&con) || (!solo_de_hombre && DE_MUJER.iter().any(con))) {
+            return Cow::Owned(t.replace(mal, bien));
+        }
+    }
     if !t.contains("cosita") {
         return Cow::Borrowed(t);
     }

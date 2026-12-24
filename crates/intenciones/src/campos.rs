@@ -17,6 +17,7 @@ pub enum Campo {
     Caja,
     Combustible,
     Puertas,
+    Traccion,
     Aire,
     Matricula,
     Placa,
@@ -42,7 +43,7 @@ impl Campo {
     /// La intención con que lo entienden las reglas.
     pub fn intencion(self) -> Intencion {
         match self {
-            Self::Anio | Self::Motor | Self::Kilometraje | Self::Color | Self::Caja | Self::Combustible | Self::Puertas | Self::Aire => Intencion::Tecnico,
+            Self::Anio | Self::Motor | Self::Kilometraje | Self::Color | Self::Caja | Self::Combustible | Self::Puertas | Self::Traccion | Self::Aire => Intencion::Tecnico,
             Self::Precio => Intencion::Precio,
             Self::Matricula => Intencion::Deuda,
             Self::Fotos => Intencion::Fotos,
@@ -62,13 +63,15 @@ impl Campo {
 static CAMPOS: LazyLock<Vec<(Campo, Regex)>> = LazyLock::new(|| {
     [
         (Campo::Anio, r"\b((de |del )?que (ano|modelo)|cual es (el|su) (ano|modelo)|(y |el |su )(ano|modelo)|ano y)\b|\b(ano|modelo)( es| tiene| del (carro|auto))?[ ?!.]*$|^ ?(ano|modelo)\b"),
-        (Campo::Motor, r"\b(cilindraje|cilindrada|cuantos (cilindros|cc|litros)|(que|de que|cual es el) motor|motor (que|cuanto|de cuanto|de cuantos)|de cuantos cc)\b"),
+        (Campo::Motor, r"\b(cilindraje|cilindrada|cuantos (cilindros|cc|litros)|(que|de que|cual es el) motor|motor (que|cuanto|de cuanto|de cuantos)|de cuantos cc|motor (es|sera) (de |un )?[0-9])\b"),
         (Campo::Precio, r"\b(precios?|cuanto (cuesta|cuestan|vale|valen|es|esta|estan|sale|salen|pide|piden|pides|seria|por (el|la|ese|esa))|(que|cual es el) valor|valor (del?|de la)|en cuanto (esta|sale|lo (tiene|vende|da)|la (tiene|vende|da))|a como|costo)\b|^ ?(y )?(cuanto|valor)[ ?!.]*$"),
         (Campo::Kilometraje, r"\b(kilometraje|cuantos (km|kms|kilometros)|(que|cuanto) recorrido|kilometros|kms?)\b"),
         (Campo::Color, r"\b((de )?que color(es)?|(y |el |su )color)\b|\bcolor( es| tiene)?[ ?!.]*$|^ ?color\b"),
         (Campo::Caja, r"\b(transmision|manual o automatic[oa]|automatic[oa] o manual|(es|caja|sera) (manual|mecanic[oa]|automatic[oa]))\b"),
         (Campo::Combustible, r"\b((es )?(a )?(diesel|gasolina)|combustible)\b"),
         (Campo::Puertas, r"\b((de )?cuantas puertas|puertas tiene)\b"),
+        // «¿Es 4x4?» pregunta por ese; «busco un 4x4» pide que le muestren.
+        (Campo::Traccion, r"\b(es|sera|seria|son|ese|este|esta) (un |una |el |la )?(carro |auto |camioneta |jeep )?4 ?(x|por) ?[24]\b|\b4 ?(x|por) ?[24] o 4 ?(x|por) ?[24]\b|\b(tiene|trae|que|cual es la) (doble )?traccion\b|\btraccion (es|delantera|trasera|tiene)\b"),
         (Campo::Aire, r"\b(aire acondicionado|(con|tiene|y el|y|el) aire|a/c)\b"),
         (Campo::Matricula, r"\b(matricul\w*|cuanto (debe|adeuda|se debe)|(tiene|que|cuantas) deudas?|deudas?|multas|valores pendientes|(esta |todo )?al dia|anos debe|debe (algo|mucho))\b"),
         (Campo::Placa, r"\b(placas?|que provincia|de donde es la plata)\b"),
@@ -151,6 +154,12 @@ mod pruebas {
             ("es manual o automático", &[Caja]),
             ("kilometraje", &[Kilometraje]),
             ("cuantas puertas", &[Puertas]),
+            ("qué motor tiene?", &[Motor]),
+            ("el motor es 1.6?", &[Motor]),
+            ("ese es 4x4?", &[Traccion]),
+            ("es 4x4 o 4x2", &[Traccion]),
+            ("tiene doble tracción?", &[Traccion]),
+            ("busco un 4x4", &[]),
             ("tiene aire?", &[Aire]),
             ("tiene bolsas de aire?", &[Dato]),
             ("este auto es ex taxi?", &[Dato]),

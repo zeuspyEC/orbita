@@ -176,6 +176,14 @@ pub(crate) fn imagen(s: &Situacion, textos: &[&str]) -> Option<Contestacion> {
         return if s.tratos.is_empty() { None } else { di(s, textos, "cedula_recibida", &[]).map(|c| Contestacion { aviso: Some("Mandó su cédula para el contrato".into()), ..c }) };
     }
     let es_un_pago = pagos.iter().any(|i| leer(&letras(i)).is_some()) || textos.iter().any(|t| dice::que_paga(t) == Some(Paga::YaPago));
+    // La matrícula del suyo: la manda para que se le diga cuánto debe (un cliente real, 23-dic).
+    if !es_un_pago && pagos.iter().any(|i| orbita_intenciones::comprobante::es_matricula(&letras(i))) && (s.tratos.is_empty() || habla_del_suyo(s)) {
+        const REVISA: &str = "Mandó la matrícula de su vehículo: dile cuánto debe";
+        return Some(match di(s, textos, "matricula_del_suyo", &[]).filter(|c| !ya_escrita(&c.texto, s)) {
+            Some(c) => Contestacion { aviso: Some(REVISA.into()), ..c },
+            None => dudar(REVISA),
+        });
+    }
     // Está mostrando el suyo, para venderlo o darlo en parte de pago.
     if !es_un_pago && habla_del_suyo(s) {
         return None;
