@@ -176,6 +176,18 @@ pub async fn guardar(base: &PgPool, p: &Persona, conversacion: i64, f: Ficha) ->
 
 pub const IGNORADOS: [&str; 9] = ["problema", "ya_compro", "no_es_cliente", "otro", "hizo_negocio", "comision", "hizo_cambio", "no_responder", "solo_credito"];
 
+/// Nos compró a nosotros: su ficha dice «Vendido», tiene su etiqueta o ya se le entregó uno. Es cliente del negocio, y más adelante se le puede
+/// ofrecer otro. Quien compró en otro lado, no: a ese no se le molesta más (dueño, 24-dic).
+pub async fn nos_compro(base: &PgPool, conversacion: i64) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM conversaciones c JOIN contactos k ON k.id = c.contacto_id WHERE c.id = $1 AND (k.etapa = 'vendido' OR k.ignorado IN ('ya_compro', 'hizo_negocio', 'hizo_cambio')))
+             OR EXISTS (SELECT 1 FROM tratos t WHERE t.conversacion_id = $1 AND NOT t.prueba AND t.estado = 'entregado')",
+    )
+    .bind(conversacion)
+    .fetch_one(base)
+    .await
+}
+
 /// Deja de tratar con un cliente, diciendo por qué, o lo recupera si no hay motivo. No borra ni bloquea nada: se sigue guardando lo que escriba.
 /// Lo hace Órbita cuando el cliente dice que ya compró. `false`: ya estaba ignorado.
 pub async fn ignorar_solo(base: &PgPool, empresa: i64, conversacion: i64, motivo: &str) -> sqlx::Result<bool> {
@@ -197,6 +209,18 @@ pub async fn ignorar_solo(base: &PgPool, empresa: i64, conversacion: i64, motivo
     envios::avisar(&mut t, empresa, conversacion).await?;
     t.commit().await?;
     Ok(true)
+}
+
+/// Se le había apartado porque solo buscaba crédito, y vuelve con otra cosa («tengo 2.500 en efectivo»): se le atiende como a cualquiera. `false`: no estaba apartado
+/// por eso.
+pub async fn vuelve_de_credito(base: &PgPool, conversacion: i64) -> sqlx::Result<bool> {
+    let n = sqlx::query(
+        "UPDATE contactos k SET ignorado = NULL, etapa = 'interesado', ficha_version = ficha_version + 1 FROM conversaciones c WHERE c.id = $1 AND k.id = c.contacto_id AND k.ignorado = 'solo_credito'",
+    )
+    .bind(conversacion)
+    .execute(base)
+    .await?;
+    Ok(n.rows_affected() > 0)
 }
 
 pub async fn ignorar(base: &PgPool, p: &Persona, conversacion: i64, motivo: Option<&str>) -> sqlx::Result<bool> {

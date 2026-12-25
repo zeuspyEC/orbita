@@ -135,7 +135,9 @@ pub fn es_cuenta(t: &str) -> bool {
 
 /// Un renglón con datos de un vehículo o de una lista: no es algo que se diga, es información.
 fn es_dato(l: &str) -> bool {
-    es_cuenta(l) || l.contains('·') || l.contains('$') || l.trim_start().starts_with('•') || l.trim_start().starts_with('-')
+    // «El Fiat Mille es 1994», «es a gasolina»: contesta lo que le preguntaron. Que ya constara en su foto no lo vuelve una repetición: por eso se callaba (24-dic).
+    let suelto = cuantas(l) <= 10 && !l.contains('?') && !saluda(l) && (l.chars().any(|c| c.is_ascii_digit()) || normalizar(l).starts_with("es "));
+    suelto || es_cuenta(l) || l.contains('·') || l.contains('$') || l.trim_start().starts_with('•') || l.trim_start().starts_with('-')
 }
 
 /// «¿Qué tal, cómo estás?» acompaña al saludo: no es una pregunta que haya que contestar.

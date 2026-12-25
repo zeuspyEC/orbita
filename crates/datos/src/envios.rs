@@ -379,7 +379,7 @@ pub async fn impide(base: &PgPool, mensaje: i64) -> sqlx::Result<Option<String>>
                         AND NOT (o.ignorado = 'solo_credito' AND o.ignorado_en BETWEEN m.recibido_en AND m.recibido_en + interval '1 minute')) THEN 'No salió: ignoras a este cliente'
            WHEN NOT x.envia OR (k.id IS NULL AND NOT coalesce(modo_chat(c.automatico, c.lista_id, f.modo) = 'respondiendo', false)) THEN 'No salió: se apagaron las respuestas automáticas'
            WHEN EXISTS (SELECT 1 FROM mensajes p WHERE p.conversacion_id = c.id AND p.propio AND NOT p.automatico
-                        AND p.tipo <> 'aviso' AND p.recibido_en > m.recibido_en) THEN 'No salió: contestaste tú antes'
+                        AND p.tipo <> 'aviso' AND NOT (p.tipo = 'texto' AND en_blanco(p.texto)) AND p.recibido_en > m.recibido_en) THEN 'No salió: contestaste tú antes'
          END FROM mensajes m JOIN conversaciones c ON c.id = m.conversacion_id JOIN conexiones x ON x.id = c.conexion_id
          LEFT JOIN flujos f ON f.empresa_id = c.empresa_id
          LEFT JOIN campana_destinos d ON d.conversacion_id = c.id AND m.id = ANY (d.mensajes) LEFT JOIN campanas k ON k.id = d.campana_id

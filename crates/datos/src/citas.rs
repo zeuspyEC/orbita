@@ -33,6 +33,16 @@ pub struct Nueva {
     pub otros: Vec<i64>,
 }
 
+/// Todas las visitas que faltan, de la más próxima a la más lejana.
+pub async fn por_delante(base: &PgPool, empresa: i64) -> sqlx::Result<Vec<Cita>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!("{LEER} WHERE z.empresa_id = $1 AND z.estado IN ('por_confirmar', 'confirmada') AND z.para > now() AND NOT c.de_prueba ORDER BY z.para LIMIT 100"))).bind(empresa).fetch_all(base).await
+}
+
+/// El carro por el que viene, si quedó anotado al poner el día.
+pub async fn vehiculo_de(base: &PgPool, conversacion: i64) -> sqlx::Result<Option<i64>> {
+    sqlx::query_scalar("SELECT vehiculo_id FROM citas WHERE conversacion_id = $1 AND estado IN ('por_confirmar', 'confirmada') AND para > now() ORDER BY para LIMIT 1").bind(conversacion).fetch_optional(base).await.map(Option::flatten)
+}
+
 const LEER: &str = "SELECT z.id, z.empresa_id AS empresa, z.conversacion_id AS conversacion, k.nombre AS cliente, z.vehiculo_id AS vehiculo,
         extract(epoch FROM z.para)::bigint AS para, z.estado, z.sin_hora,
         ARRAY(SELECT extract(epoch FROM o)::bigint FROM unnest(z.otros) o ORDER BY o) AS otros

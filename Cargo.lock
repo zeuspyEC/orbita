@@ -1729,7 +1729,7 @@ dependencies = [
 
 [[package]]
 name = "orbita"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "getrandom 0.4.4",
  "windows-sys 0.61.2",
@@ -1737,7 +1737,7 @@ dependencies = [
 
 [[package]]
 name = "orbita-conector"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "orbita-datos",
  "orbita-whatsapp",
@@ -1746,8 +1746,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "orbita-dataset"
+version = "0.2.0"
+dependencies = [
+ "orbita-datos",
+ "serde_json",
+ "sqlx",
+ "tokio",
+]
+
+[[package]]
 name = "orbita-datos"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "futures-util",
  "sha2",
@@ -1757,11 +1767,11 @@ dependencies = [
 
 [[package]]
 name = "orbita-historial"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "orbita-importador"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "orbita-datos",
  "orbita-historial",
@@ -1771,7 +1781,7 @@ dependencies = [
 
 [[package]]
 name = "orbita-intenciones"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "regex",
  "unicode-normalization",
@@ -1779,7 +1789,7 @@ dependencies = [
 
 [[package]]
 name = "orbita-red"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "orbita-intenciones",
  "serde_json",
@@ -1787,7 +1797,7 @@ dependencies = [
 
 [[package]]
 name = "orbita-servidor"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "argon2",
  "axum",
@@ -1810,7 +1820,7 @@ dependencies = [
 
 [[package]]
 name = "orbita-sonda-whatsapp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "orbita-historial",
  "orbita-whatsapp",
@@ -1822,7 +1832,7 @@ dependencies = [
 
 [[package]]
 name = "orbita-vista"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "orbita-intenciones",
  "windows",
@@ -1830,7 +1840,7 @@ dependencies = [
 
 [[package]]
 name = "orbita-voz"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "opus-decoder",
  "rten",
@@ -1840,7 +1850,7 @@ dependencies = [
 
 [[package]]
 name = "orbita-whatsapp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "orbita-datos",
  "sha2",

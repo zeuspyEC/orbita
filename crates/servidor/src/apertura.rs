@@ -255,6 +255,7 @@ mod pruebas {
             interes: 50,
             cita: None,
             catalogo_dado: false,
+            visto: None,
             saberes: &[],
         leido: None,
         tratos: &[],

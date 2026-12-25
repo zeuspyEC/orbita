@@ -1,4 +1,5 @@
 //! Entrena la red de fábrica y, si se le da un examen, dice cuánto entiende de mensajes que nunca vio.
+//! `--ciego ARCHIVO`: mensajes escritos aparte, por tema, que nunca se estudian. `--sin-lecciones`: solo las semillas, para comparar.
 //! Uso: entrenar [--examen ARCHIVO.json] [--guardar base.red] [--con-reales] [--ver] [ancho vueltas veces]
 
 use orbita_red::ruido::Azar;
@@ -11,6 +12,15 @@ struct Real {
     /// Las reglas no lo entendían.
     dificil: bool,
     mitad: bool,
+}
+
+/// Los que se contestan igual valen lo mismo: «¿lo prueba?» es una visita, y «voy el sábado» también.
+fn vale(debia: &str, dijo: &str) -> bool {
+    const IGUALES: [&[&str]; 13] = [
+        &["visita", "dia", "prueba", "viene"], &["catalogo", "tipo"], &["negociable", "oferta"], &["precio", "disponible", "interes"], &["credito", "contado"], &["dato", "tecnico"], &["viaje", "terminal"], &["mira", "despues"],
+        &["aplaza", "trabaja", "despues"], &["ubicacion", "terminal"], &["estado", "dano"], &["fotos", "interior"], &["consejo", "tipo"],
+    ];
+    debia == dijo || IGUALES.iter().any(|g| g.contains(&debia) && g.contains(&dijo))
 }
 
 fn main() {
@@ -30,8 +40,9 @@ fn main() {
     });
     let t = std::time::Instant::now();
     let mut a = Azar::nuevo(11);
-    let mut v = semillas::ejemplos(semillas::DE_FABRICA, veces, &mut a);
-    println!("{} frases, {} ejemplos", semillas::frases(semillas::DE_FABRICA).len(), v.len());
+    let solo_semillas = args.iter().any(|x| x == "--sin-lecciones");
+    let mut v = if solo_semillas { semillas::ejemplos(semillas::DE_FABRICA, veces, &mut a) } else { semillas::todo(veces, &mut a) };
+    println!("{} frases, {} ejemplos", semillas::frases(semillas::DE_FABRICA).len() + if solo_semillas { 0 } else { semillas::frases(semillas::LECCIONES).len() }, v.len());
     if args.iter().any(|x| x == "--con-reales") {
         // Aprende de la mitad; el examen vale solo en la otra.
         for r in reales.iter().filter(|r| r.mitad) {
@@ -45,7 +56,7 @@ fn main() {
         let mut certezas: Vec<(f32, bool)> = vec![];
         for x in reales.iter().filter(|r| r.mitad == cuales && r.dificil && r.vale[0] != "nada") {
             let l = r.leer(&x.texto);
-            let ok = x.vale.iter().any(|v| v == l[0].0);
+            let ok = x.vale.iter().any(|v| vale(v, l[0].0));
             (bien, n) = (bien + usize::from(ok), n + 1);
             certezas.push((l[0].1, ok));
             if !ok && args.iter().any(|a| a == "--ver") && cuales {
@@ -66,6 +77,49 @@ fn main() {
     println!("charla sin pedido: {inventa} de {charla} las toma por un pedido con 0.8");
     let faciles: Vec<bool> = reales.iter().filter(|r| !r.dificil).map(|x| x.vale.iter().any(|v| v == r.leer(&x.texto)[0].0)).collect();
     println!("los que las reglas ya entienden: coincide en {} de {}", faciles.iter().filter(|x| **x).count(), faciles.len());
+    if let Some(f) = tras("--ciego") {
+        let t = std::fs::read_to_string(f).expect("el examen ciego");
+        let (mut n, mut exacto, mut sirve, mut segura, mut mal_segura) = (0, 0, 0, 0, 0);
+        for (tema, frase) in semillas::frases(&t) {
+            let l = r.leer(&orbita_intenciones::normalizar(frase));
+            n += 1;
+            exacto += usize::from(l[0].0 == tema);
+            sirve += usize::from(vale(tema, l[0].0));
+            segura += usize::from(l[0].1 >= 0.8);
+            mal_segura += usize::from(l[0].1 >= 0.8 && !vale(tema, l[0].0));
+            if args.iter().any(|a| a == "--ver") && !vale(tema, l[0].0) {
+                println!("  {:.2} {:>10} era {:>10} | {frase}", l[0].1, l[0].0, tema);
+            }
+        }
+        println!("examen ciego: {exacto} de {n} exactos ({:.0} %) · {sirve} contestan lo mismo ({:.0} %) · segura en {segura}, y de esas se equivoca en {mal_segura}", 100.0 * exacto as f32 / n as f32, 100.0 * sirve as f32 / n as f32);
+    }
+    // Las dos juntas, como en el programa: la de siempre manda si entiende; esta llena lo demás.
+    if let Some(f) = tras("--con") {
+        let antes = orbita_red::Red::abrir(&std::fs::read(f).expect("la de siempre")).expect("una red");
+        let juntas = |t: &str| {
+            let (a, b) = (antes.leer(t), r.leer(t));
+            let de = if a[0].1 >= 0.5 || b[0].1 < 0.5 { &a } else { &b };
+            (de[0].0.to_owned(), de[0].1)
+        };
+        let mide = |nombre: &str, v: Vec<(String, Vec<String>)>| {
+            let (mut solas, mut dos, mut mal, mut mal_dos) = (0, 0, 0, 0);
+            for (t, debia) in &v {
+                let (a, (tema, certeza)) = (antes.leer(t), juntas(t));
+                let (ok, ok_dos) = (debia.iter().any(|d| vale(d, a[0].0)), debia.iter().any(|d| vale(d, &tema)));
+                // Lo que cuenta es lo que hace: con menos de 0,5 no contesta.
+                solas += usize::from(ok && a[0].1 >= 0.5);
+                mal += usize::from(!ok && a[0].1 >= 0.5);
+                dos += usize::from(ok_dos && certeza >= 0.5);
+                mal_dos += usize::from(!ok_dos && certeza >= 0.5);
+            }
+            println!("{nombre} ({}): la de siempre acierta {solas} y se equivoca en {mal}; las dos juntas aciertan {dos} y se equivocan en {mal_dos}", v.len());
+        };
+        mide("reales difíciles", reales.iter().filter(|x| x.dificil && x.vale[0] != "nada").map(|x| (x.texto.clone(), x.vale.clone())).collect());
+        if let Some(c) = tras("--ciego") {
+            let t = std::fs::read_to_string(c).expect("el examen ciego");
+            mide("examen ciego", semillas::frases(&t).into_iter().map(|(tema, f)| (orbita_intenciones::normalizar(f), vec![tema.to_owned()])).collect());
+        }
+    }
     if let Some(d) = tras("--guardar") {
         std::fs::write(&d, r.guardar()).expect("guardar");
         println!("guardada en {d}: {} KB", std::fs::metadata(&d).map_or(0, |m| m.len() / 1024));

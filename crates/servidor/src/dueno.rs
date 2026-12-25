@@ -9,6 +9,7 @@ use orbita_datos::sqlx::{self, PgPool};
 use orbita_datos::cerebro;
 use orbita_intenciones::{Regex, normalizar, patron};
 
+use crate::catalogo::Alla;
 use crate::flujos::{self as motor, Negocio};
 use crate::{Carpetas, catalogo, dias, promesas, tratos};
 
@@ -63,12 +64,33 @@ pub(crate) fn es_para_orbita(texto: &str, hoy: i64, v: &[Vehiculo]) -> bool {
 /// Se cayó la venta: vuelve a ofrecerse aquí y en AutoPublicador, y el casillero de «se vendió» se desmarca. Devuelve lo que se le dice.
 pub(crate) async fn devuelto(base: &PgPool, c: &Carpetas, empresa: i64, v: &Vehiculo) -> sqlx::Result<String> {
     let nombre = catalogo::hablado(v);
-    Ok(if catalogo::vuelve_a_la_venta(base, c, empresa, v).await? {
-        let tambien = if v.externo.is_some() && v.fuera_de_venta { ", también en AutoPublicador" } else { "" };
-        format!("{} vuelve a estar a la venta{tambien}.", crate::natural::a_mano(&nombre))
-    } else {
-        format!("No pude cambiar {nombre} en AutoPublicador, ahí sigue como {}: cámbialo tú y yo lo ofrezco enseguida.", v.estado)
+    Ok(match catalogo::vuelve_a_la_venta(base, c, empresa, v).await? {
+        Alla::NoSePudo => format!("No pude cambiar {nombre} en AutoPublicador, ahí sigue como {}: cámbialo tú y yo lo ofrezco enseguida.", v.estado),
+        alla => format!("{} vuelve a estar a la venta{}.", crate::natural::a_mano(&nombre), if alla == Alla::Cambio { ", también en AutoPublicador" } else { "" }),
     })
+}
+
+/// Cómo quedó en AutoPublicador, para añadirlo a lo que se le contesta. Vacío: no hacía falta cambiarlo.
+pub(crate) fn como_quedo_alla(alla: Alla, estado: &str) -> String {
+    match alla {
+        Alla::Cambio => format!("\n\nEn AutoPublicador también quedó como {estado}."),
+        Alla::NoSePudo => format!("\n\nNo pude cambiarlo en AutoPublicador: ponlo tú como {estado}."),
+        Alla::Igual => String::new(),
+    }
+}
+
+/// «Me reservaron el Corsa», «ya lo separaron»: todavía no se vendió.
+fn reservado(texto: &str) -> bool {
+    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(reserv\w*|(separ|apart)(aron|o|ad[oa]))\b"));
+    R.is_match(&normalizar(texto))
+}
+
+fn casillero(alla: Alla) -> &'static str {
+    match alla {
+        Alla::Cambio => "\n\nEl casillero de AutoPublicador también quedó así.",
+        Alla::NoSePudo => "\n\nNo pude cambiar el casillero en AutoPublicador: cámbialo tú, porque lo que diga ahí manda.",
+        Alla::Igual => "",
+    }
 }
 
 async fn carro(base: &PgPool, c: &Carpetas, n: &Negocio, d: &Dicho) -> sqlx::Result<Option<String>> {
@@ -86,8 +108,9 @@ async fn carro(base: &PgPool, c: &Carpetas, n: &Negocio, d: &Dicho) -> sqlx::Res
     Ok(Some(match que {
         Carro::Salio => {
             guardados::dicho_vendido(base, d.empresa, v.id, true).await?;
-            let tambien = if v.externo.is_some() && v.estado == "disponible" { "\n\nMárcalo también en AutoPublicador." } else { "" };
-            format!("Listo, {nombre} ya no lo ofrezco. A quien pregunte le digo que está reservado y le muestro parecidos.\n\nSi puedo decir que se vendió, escríbeme «{de} di que se vendió».{tambien}")
+            let estado = if reservado(&d.texto) { "reservado" } else { "vendido" };
+            let alla = como_quedo_alla(catalogo::sale_de_la_venta(base, c, d.empresa, v, estado, None).await?, estado);
+            format!("Listo, {nombre} ya no lo ofrezco. A quien pregunte le digo que está reservado y le muestro parecidos.{alla}\n\nSi puedo decir que se vendió, escríbeme «{de} di que se vendió».")
         }
         Carro::DiVendido => {
             // Si todavía constaba a la venta, también deja de ofrecerse.
@@ -95,11 +118,14 @@ async fn carro(base: &PgPool, c: &Carpetas, n: &Negocio, d: &Dicho) -> sqlx::Res
                 guardados::dicho_vendido(base, d.empresa, v.id, true).await?;
             }
             guardados::se_puede_decir(base, d.empresa, v.id, true).await?;
-            format!("Listo, {de} ya puedo decir que se vendió.")
+            // Lo que diga el casillero de AutoPublicador manda en la próxima lectura: se marca allá también.
+            let alla = catalogo::sale_de_la_venta(base, c, d.empresa, v, "vendido", Some(true)).await?;
+            format!("Listo, {de} ya puedo decir que se vendió.{}", casillero(alla))
         }
         Carro::DiReservado => {
             guardados::se_puede_decir(base, d.empresa, v.id, false).await?;
-            format!("Listo, {de} digo solo que está reservado.")
+            let alla = if v.estado == "vendido" { catalogo::sale_de_la_venta(base, c, d.empresa, v, "vendido", Some(false)).await? } else { Alla::Igual };
+            format!("Listo, {de} digo solo que está reservado.{}", casillero(alla))
         }
         Carro::Volvio => devuelto(base, c, d.empresa, v).await?,
     }))
@@ -146,6 +172,9 @@ mod pruebas {
             ("tiene el sail", None),
         ] {
             assert_eq!(del_carro(t), es, "{t}");
+        }
+        for (t, es) in [("me reservaron el corsa gris", true), ("ya lo separaron", true), ("ese ya está apartado", true), ("se vendió el sail", false), ("aparte de eso, se vendió el sail", false)] {
+            assert_eq!(reservado(t), es, "{t}");
         }
     }
 

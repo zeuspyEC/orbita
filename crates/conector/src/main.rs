@@ -31,6 +31,7 @@ use whatsapp_rust::client::DeregistrationOutcome;
 use whatsapp_rust::pair_code::PairCodeOptions;
 use whatsapp_rust::store::SqliteStore;
 use whatsapp_rust::store::persistence_manager::PersistenceManager;
+use whatsapp_rust::wacore::types::call::ElsewhereOutcome;
 use whatsapp_rust::wacore::types::events::{Event, InboundMessage};
 use whatsapp_rust::{Client, InboundDurabilityHook, PresencePolicy, async_trait};
 
@@ -348,7 +349,7 @@ async fn conectar(
                 let avisar = |f| {
                     let _ = fin.send(f);
                 };
-                if matches!(&*evento, Event::Messages(_) | Event::Receipt(_) | Event::HistorySync(_) | Event::UndecryptableMessage(_))
+                if matches!(&*evento, Event::Messages(_) | Event::Receipt(_) | Event::HistorySync(_) | Event::UndecryptableMessage(_) | Event::MissedCall(_) | Event::CallEndedElsewhere(_))
                     && !permitido(&permiso.subscribe()).await
                 {
                     return;
@@ -388,6 +389,16 @@ async fn conectar(
                             u.unavailable_type,
                             if matches!(r, Ok(true)) { "anotado en su conversación" } else { "no es de una conversación" }
                         );
+                    }
+                    // Llamó y no se alcanzó a contestar, o se rechazó desde el teléfono: es de los que más ganas tienen, y nadie le decía nada (un cliente real, 23-dic).
+                    Event::MissedCall(l) => {
+                        let de = l.from.to_string();
+                        let r = insistir("una llamada perdida", || vivo::guardar_llamada(&b, empresa, conexion, &de, &l.call_id, l.timestamp.as_secs())).await;
+                        println!("llamada perdida · {}", if matches!(r, Ok(true)) { "anotada en su conversación" } else { "no es de una conversación" });
+                    }
+                    Event::CallEndedElsewhere(l) if l.outcome == ElsewhereOutcome::Rejected => {
+                        let de = l.from.to_string();
+                        let _ = insistir("una llamada rechazada", || vivo::guardar_llamada(&b, empresa, conexion, &de, &l.call_id, l.timestamp.as_secs())).await;
                     }
                     // Sin nadie esperando no es un error: el envío ya se dio por perdido y se repetirá.
                     Event::ServerAck(a) if a.class.as_deref() == Some("message") => {

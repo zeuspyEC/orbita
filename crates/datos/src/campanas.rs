@@ -92,6 +92,8 @@ pub struct Candidato {
     pub escribio: bool,
     /// Lo último lo dijimos nosotros.
     pub callado: bool,
+    /// Ya nos compró o hizo negocio con nosotros: se le puede ofrecer otro, no preguntarle si todavía busca.
+    pub nuestro: bool,
     /// Días desde el último mensaje.
     pub dias: i32,
 }
@@ -103,12 +105,13 @@ pub async fn candidatos(base: &PgPool, empresa: i64) -> sqlx::Result<Vec<Candida
                 EXISTS (SELECT 1 FROM mensajes m WHERE m.conversacion_id = c.id AND NOT m.propio AND m.tipo <> 'aviso') AS escribio,
                 coalesce((SELECT m.propio FROM mensajes m WHERE m.conversacion_id = c.id AND m.tipo <> 'aviso'
                           ORDER BY m.enviado_en DESC NULLS LAST, m.id DESC LIMIT 1), false) AS callado,
-                extract(day FROM now() - c.ultimo_mensaje_en)::int AS dias
+                k.ignorado IS NOT NULL OR coalesce(k.etapa = 'vendido', false) AS nuestro, extract(day FROM now() - c.ultimo_mensaje_en)::int AS dias
          FROM conversaciones c JOIN conexiones x ON x.id = c.conexion_id AND x.canal = 'whatsapp'
          LEFT JOIN contactos k ON k.id = c.contacto_id
-         WHERE c.empresa_id = $1 AND c.tipo = 'individual' AND c.ultimo_mensaje_en IS NOT NULL AND c.automatico IS NOT FALSE AND k.ignorado IS NULL
+         WHERE c.empresa_id = $1 AND c.tipo = 'individual' AND c.ultimo_mensaje_en IS NOT NULL AND c.automatico IS NOT FALSE
            AND NOT EXISTS (SELECT 1 FROM listas l WHERE l.id = c.lista_id AND l.modo = 'ignorar')
-           AND (k.etapa IS NULL OR k.etapa NOT IN ('vendido', 'descartado'))
+           -- Los que nos compraron, sí; a quien se dejó de tratar por lo demás, nunca.
+           AND (k.ignorado IN ('ya_compro', 'hizo_negocio', 'hizo_cambio') OR (k.ignorado IS NULL AND (k.etapa IS NULL OR k.etapa <> 'descartado')))
          ORDER BY c.ultimo_mensaje_en DESC LIMIT 1000",
     )
     .bind(empresa)
@@ -271,9 +274,9 @@ pub async fn conocido(base: &PgPool, empresa: i64, conexion: i64, telefono: &str
     sqlx::query_as(
         "SELECT c.id AS conversacion, k.nombre, coalesce(k.nombre_origen IN ('manual', 'agenda'), false) AS escrito,
                 EXISTS (SELECT 1 FROM mensajes m WHERE m.conversacion_id = c.id AND NOT m.propio AND m.tipo <> 'aviso') AS escribio,
-                CASE WHEN k.ignorado IS NOT NULL THEN 'Está en tu lista de ignorados'
+                CASE WHEN k.ignorado NOT IN ('ya_compro', 'hizo_negocio', 'hizo_cambio') THEN 'Está en tu lista de ignorados'
                      WHEN modo_chat(c.automatico, c.lista_id, NULL) = 'apagado' THEN 'Órbita está apagada para este cliente o su grupo'
-                     WHEN k.etapa IN ('vendido', 'descartado') THEN 'Su ficha dice que ya se cerró'
+                     WHEN k.etapa = 'descartado' AND k.ignorado IS NULL THEN 'Su ficha dice que ya se cerró'
                      WHEN c.ultimo_mensaje_en > now() - CASE WHEN $4 THEN interval '30 minutes' ELSE interval '12 hours' END THEN 'Hablaron hace poco'
                      WHEN EXISTS (SELECT 1 FROM campana_destinos d JOIN campanas y ON y.id = d.campana_id
                                   WHERE d.conversacion_id = c.id AND d.estado = 'espera' AND y.estado <> 'terminada') THEN 'Ya está en otro envío' END AS impide
@@ -354,7 +357,8 @@ pub async fn enviar(base: &PgPool, u: &Turno, piezas: &[(String, Option<Archivo>
     let mut t = base.begin().await?;
     type Fila = (i64, bool, Option<bool>, Option<String>, bool, bool);
     let fila: Option<Fila> = sqlx::query_as(
-        "SELECT c.conexion_id, coalesce(d.sigue, k.sigue), modo_chat(c.automatico, c.lista_id, NULL) = 'apagado', o.etapa, coalesce(c.ultimo_mensaje_en > now() - CASE WHEN d.contexto ~* 'escribi[oó]' THEN interval '30 minutes' ELSE interval '12 hours' END, false), o.ignorado IS NOT NULL
+        "SELECT c.conexion_id, coalesce(d.sigue, k.sigue), modo_chat(c.automatico, c.lista_id, NULL) = 'apagado', CASE WHEN o.ignorado IS NULL THEN o.etapa END, coalesce(c.ultimo_mensaje_en > now() - CASE WHEN d.contexto ~* 'escribi[oó]' THEN interval '30 minutes' ELSE interval '12 hours' END, false),
+                coalesce(o.ignorado NOT IN ('ya_compro', 'hizo_negocio', 'hizo_cambio'), false)
          FROM campana_destinos d JOIN campanas k ON k.id = d.campana_id JOIN conversaciones c ON c.id = d.conversacion_id
          JOIN conexiones x ON x.id = c.conexion_id LEFT JOIN contactos o ON o.id = c.contacto_id
          WHERE d.id = $1 AND d.estado = 'espera' AND k.estado = 'enviando' AND x.envia FOR UPDATE OF d, k, c",
@@ -367,7 +371,7 @@ pub async fn enviar(base: &PgPool, u: &Turno, piezas: &[(String, Option<Archivo>
         Some("Está en tu lista de ignorados")
     } else if apagada == Some(true) {
         Some("Órbita está apagada para este cliente o su grupo")
-    } else if matches!(etapa.as_deref(), Some("vendido" | "descartado")) {
+    } else if etapa.as_deref() == Some("descartado") {
         Some("Su ficha dice que ya se cerró")
     } else if hablando {
         Some("Hablaron hace poco")
@@ -387,6 +391,14 @@ pub async fn enviar(base: &PgPool, u: &Turno, piezas: &[(String, Option<Archivo>
         )
         .bind(u.conversacion)
         .bind(sigue)
+        .execute(&mut *t)
+        .await?;
+        // Nos había comprado y se le ofrece otro: si contesta, se le atiende como a cualquiera. Sigue constando que compró, y no se le insiste.
+        sqlx::query(
+            "UPDATE contactos k SET ignorado = NULL, ignorado_en = NULL, etapa = 'vendido', ficha_version = ficha_version + 1 FROM conversaciones c
+             WHERE c.id = $1 AND k.id = c.contacto_id AND k.ignorado IN ('ya_compro', 'hizo_negocio', 'hizo_cambio')",
+        )
+        .bind(u.conversacion)
         .execute(&mut *t)
         .await?;
         // Gasta el turno del número: lo comparten las aperturas y los seguimientos.

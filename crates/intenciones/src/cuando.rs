@@ -31,7 +31,7 @@ pub(crate) const MESES: [&str; 12] =
 static PARTE: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(?:en|por|a|de) la (manana|tarde|tardecita|noche)\b|\b(temprano|tempranito|a primeras? horas?)\b"));
 static RELATIVO: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(pasado manana|manana|hoy|ahorita|ahora mismo|esta tarde|esta noche)\b"));
 static SEMANAL: LazyLock<Regex> =
-    LazyLock::new(|| patron(r"\b(lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b"));
+    LazyLock::new(|| patron(r"\b(lunes|martes|miercoles|jueves|viernes|sabados?|domingos?)\b"));
 static FINDE: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(fin de semana|finde)\b"));
 static FECHA: LazyLock<Regex> = LazyLock::new(|| {
     patron(r"\b(?:el |dia |el dia )?(\d{1,2}) de (enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)\b|\bel dia (\d{1,2})\b")
@@ -124,7 +124,8 @@ pub fn dias_que_nombra(t: &str, hoy: i64) -> Vec<i64> {
         (r.start(), d)
     });
     let semanales = SEMANAL.find_iter(&resto).filter_map(|r| {
-        let d = SEMANA.iter().position(|x| *x == r.as_str())? as i64;
+        // «Los domingos»: el que viene.
+        let d = SEMANA.iter().position(|x| *x == r.as_str() || r.as_str().strip_suffix('s') == Some(x))? as i64;
         Some((r.start(), hoy + (d - dia_de_semana(hoy) as i64).rem_euclid(7)))
     });
     // «El fin de semana»: sábado o domingo.

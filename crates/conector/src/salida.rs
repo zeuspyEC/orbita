@@ -21,8 +21,9 @@ use whatsapp_rust::{Client, MessageId, SendError, SendOptions, SendRequest};
 
 /// Entre un mensaje y el siguiente.
 const PAUSA: Duration = Duration::from_millis(1500);
-/// Lo automático, entre un cliente y otro: no tiene prisa.
-const PAUSA_SOLO: Duration = Duration::from_secs(8);
+/// Lo automático, entre un cliente y otro: siempre uno por uno. Eran 8 segundos; con veinte personas escribiendo a la vez en un en vivo, la última esperaba
+/// varios minutos solo por estas pausas (24-dic).
+const PAUSA_SOLO: Duration = Duration::from_secs(4);
 /// Las fotos y los archivos de una misma respuesta: seguidos y en orden, como cuando se eligen varias y se mandan juntas.
 const PAUSA_FOTOS: Duration = Duration::from_millis(250);
 /// Antes de empezar a escribir el siguiente texto de la misma respuesta.

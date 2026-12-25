@@ -6,7 +6,9 @@ Antes de cambiar cómo responde Órbita, leer [docs/VISION.md](docs/VISION.md): 
 
 ## Reglas
 
-- Nada se envía solo a clientes. No enviar mensajes reales ni iniciar campañas sin autorización expresa.
+- Quien ayuda en el código no envía mensajes reales ni inicia campañas sin autorización expresa del dueño. Órbita nace apagada y contesta sola
+  únicamente donde él la encendió; en el negocio que la usa, desde el 22-dic-2026.
+- No cansar a nadie: ni insistir a quien no contestó cuando se le volvió a escribir, ni escribir a quien está en «No molestar».
 - Ningún dato real entra al repositorio: ni mensajes, ni teléfonos, ni sesiones, ni claves. Las pruebas usan datos inventados.
 - Nunca dos programas con la misma sesión de WhatsApp. Cerrar el conector de forma limpia, no matarlo.
 - No mostrar como conectado o terminado algo que no lo está.
@@ -20,7 +22,9 @@ Antes de cambiar cómo responde Órbita, leer [docs/VISION.md](docs/VISION.md): 
 - El diseño acompaña: legible, fluido, sin gastar recursos de más y usable en pantallas pequeñas.
 - Los datos no se pierden en silencio: lo que no se pudo leer o guardar queda anotado y se dice.
 - Antes de tocar datos reales: copia comprobada, y comparación fila por fila después.
-- Actualizar `docs/` en el mismo cambio: estado en PLAN, porqués en DECISIONES, causas en HISTORIAL.
+- Actualizar `docs/` en el mismo cambio: estado en PLAN, porqués en DECISIONES, causas en HISTORIAL, medidas en RESULTADOS, y lo que nota quien la usa
+  en VERSIONES. Se añade y se corrige con fecha; lo anterior no se borra.
+- Un caso real nuevo entra con su prueba y con variaciones de la frase. Si un cambio daña uno solo de los que ya estaban bien, no se instala.
 
 ## Recursos al compilar y probar
 

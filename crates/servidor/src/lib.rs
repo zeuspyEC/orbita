@@ -18,8 +18,10 @@ pub mod frases;
 mod hilo;
 pub mod interes;
 mod interfaz;
+pub mod jugadas;
 pub mod natural;
 mod nombres;
+mod otros_temas;
 mod directo;
 pub mod cerebro;
 mod avisos;
@@ -29,6 +31,7 @@ mod lectura;
 mod negociar;
 mod pedidos;
 pub mod faltas;
+mod fichas_vistas;
 mod pdf;
 mod perfiles;
 pub mod propuestas;
@@ -38,14 +41,17 @@ pub mod seguimiento;
 mod subidos;
 mod red;
 mod mapa;
+mod medicion;
 pub mod marcas;
 pub mod promesas;
 mod vivo;
 mod trato;
 mod tratos;
 mod vendedor;
+mod viaje;
 mod dias;
 mod dueno;
+mod sabido;
 mod salio;
 pub mod vigilar;
 pub mod voz;
@@ -872,7 +878,7 @@ async fn cancelar_vinculacion(State(e): State<Estado>, yo: Yo, Path(id): Path<i6
 
 async fn salud(State(e): State<Estado>) -> Result<Json<Value>, Fallo> {
     sqlx::query("SELECT 1").execute(&e.0.base).await?;
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") })))
 }
 
 /// Son conversaciones privadas: ni el navegador ni un intermediario guardan copia, salvo lo que diga la ruta.

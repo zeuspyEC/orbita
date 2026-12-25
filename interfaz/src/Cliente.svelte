@@ -66,6 +66,7 @@
         <dt>Dinero</dt>
         <dd>{[cuanto && `Tiene ${cuanto}`, q.ofrecio && `ofreció ${dinero(q.ofrecio)}`].filter(Boolean).join(", ")}</dd>
       {/if}
+      {#if q.vive}<dt>Vive en</dt><dd>{q.vive.donde}{q.vive.lejos && q.vive.tarda ? ` · en bus ${q.vive.tarda}` : ''}</dd>{/if}
       {#if q.daCambio}<dt>Parte de pago</dt><dd>Ofrece el suyo</dd>{/if}
       {#if c.cita}<dt>Visita</dt><dd>{visitaDe(c.cita)}</dd>{/if}
       <dt>Cómo responde</dt>

@@ -7,10 +7,10 @@ use orbita_datos::catalogo::Vehiculo;
 use orbita_datos::flujos::Linea;
 use orbita_datos::sqlx::{self, PgPool};
 use orbita_datos::{avisos, bandeja, pedidos};
-use orbita_intenciones::{Intencion, detectar, normalizar};
+use orbita_intenciones::{Intencion, detectar, lugares, normalizar};
 use serde_json::{Value, json};
 
-use crate::{Estado, Fallo, Yo, catalogo, flujos as motor, hilo, interes, negociar, perfiles, recomendar, seguimiento};
+use crate::{Estado, Fallo, Yo, catalogo, flujos as motor, hilo, interes, negociar, perfiles, recomendar, seguimiento, viaje};
 
 /// Más vehículos que estos ya no dicen cuál quiere.
 const VARIOS: usize = 3;
@@ -99,6 +99,8 @@ pub(crate) async fn ver(State(e): State<Estado>, yo: Yo, Path(id): Path<i64>) ->
         .map(|v| json!({ "nombre": catalogo::corto(v), "precio": v.precio, "estado": v.estado, "id": v.id }))
         .collect();
     let dinero = gusto.dinero.map(|d| json!({ "min": d.min, "max": d.max }));
+    // De dónde es y cuánto tarda en venir: con quien viaja se cierra por chat.
+    let vive = viaje::de_donde_es(h, viaje::negocio(&n.frases)).map(|d| json!({ "donde": d.dicho(), "region": lugares::region(d.lugar.provincia), "lejos": d.lejos(), "tarda": d.cuanto_tarda() }));
     let suyos = h.iter().filter(|l| !l.propio).count();
     let ultimo = h.iter().find(|l| !l.propio).map(|l| l.fecha * 1000);
     let sigue = seguimiento::agenda(b, empresa, &n).await?;
@@ -110,7 +112,7 @@ pub(crate) async fn ver(State(e): State<Estado>, yo: Yo, Path(id): Path<i64>) ->
         "ganas": g.puntos, "temple": temple(g.puntos), "porque": g.motivos,
         "vehiculos": vistos,
         "pedidos": pedidos::de_la_conversacion(b, empresa, id).await?.iter().map(|p| json!({ "id": p.id, "busca": p.busca })).collect::<Vec<_>>(),
-        "dinero": dinero, "ofrecio": ofrecio(h),
+        "dinero": dinero, "ofrecio": ofrecio(h), "vive": vive,
         "daCambio": h.iter().filter(|l| !l.propio).filter_map(|l| l.texto.as_deref()).any(|t| detectar(t).contains(&Intencion::Cambio)),
         "tarda": tarda(h), "mensajes": suyos, "ultimo": ultimo,
         "sigue": plan, "detenido": detenido, "ojo": ojo,

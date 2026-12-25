@@ -33,10 +33,11 @@ de su canal.
 - **Escribir a varios,** de uno en uno, con minutos de por medio, un máximo al día y botón de parar.
 - **[Reservas y pagos](docs/TRATOS.md):** pasa tu cuenta, lee el comprobante, lleva la cuenta de cuánto falta y no confirma nada hasta que
   tú digas que llegó.
-- **Catálogo de vehículos,** propio o traído de otro sistema, con un PDF siempre al día.
+- **Catálogo de vehículos,** propio o traído de otro sistema, con un PDF siempre al día. Lo que se reserva o se vende queda igual en los dos lados.
 - **Escucha las notas de voz** en tu propia PC y escribe lo que dicen. Si se entiende bien, contesta a eso; si no, te llama.
 - **Recomienda según lo que busca:** presupuesto, caja, combustible, tipo o año. Solo afirma lo que dice el catálogo.
-- **Ignorados:** quien ya compró o dio problemas sale de las listas sin perder su historial.
+- **No molesta:** a quien no contesta no se le insiste, y quien pide que no le escriban no recibe nada más. A quien ya compró en el negocio se le
+  puede ofrecer otro más adelante.
 - **Bandeja** con búsqueda, estados, atajos de teclado, tres ambientes y versión para teléfono.
 - **Dice la verdad sobre sí misma:** si el conector se cae, aunque sea de golpe, la pantalla lo avisa.
 
@@ -66,6 +67,7 @@ Intel HD 620, se detiene cuando no se ve y respeta «reducir movimiento».
 | `crates/whatsapp` | Traduce WhatsApp al modelo común |
 | `crates/intenciones` | Qué pide un cliente, por reglas. Solo lee texto |
 | `crates/red` | La red neuronal que entiende lo mal escrito |
+| `crates/dataset` | Arma, con las charlas del negocio, lo que se estudia y lo que se examina. El resultado es privado |
 | `crates/vista` | Lee capturas de pantalla con el lector de Windows |
 | `crates/voz` | Notas de voz a texto. Un programa aparte, que solo ocupa memoria mientras escucha |
 | `crates/historial`, `crates/importador` | Chats exportados desde el teléfono |
@@ -74,7 +76,8 @@ Intel HD 620, se detiene cuando no se ve y respeta «reducir movimiento».
 | `interfaz` | Svelte 5 y TypeScript, sin dependencias en la página final |
 
 El conector es un proceso aparte: reiniciar la interfaz no corta WhatsApp. Más en
-[arquitectura](docs/ARQUITECTURA.md), [decisiones](docs/DECISIONES.md) e [historial](docs/HISTORIAL.md).
+[arquitectura](docs/ARQUITECTURA.md), [decisiones](docs/DECISIONES.md) e [historial](docs/HISTORIAL.md). Qué trae cada
+[versión](docs/VERSIONES.md) y qué se ha [medido](docs/RESULTADOS.md).
 
 ## Ponerlo en marcha
 

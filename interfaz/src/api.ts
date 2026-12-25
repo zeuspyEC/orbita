@@ -89,6 +89,8 @@ export interface QuienEs {
   pedidos: { id: number; busca: string }[];
   dinero: { min: number | null; max: number | null } | null;
   ofrecio: number | null;
+  /** De dónde dijo que es, y cuánto tarda en venir si es de otra ciudad. */
+  vive: { donde: string; region: string; lejos: boolean; tarda: string | null } | null;
   daCambio: boolean;
   /** Segundos que tarda en contestar por lo general. */
   tarda: number | null;
@@ -285,11 +287,11 @@ export const ETAPAS: [Etapa, string][] = [
 
 export type Ignorado = "problema" | "ya_compro" | "no_es_cliente" | "otro" | "hizo_negocio" | "comision" | "hizo_cambio" | "no_responder" | "solo_credito";
 export const IGNORADOS: [Ignorado, string][] = [
-  ["ya_compro", "Ya compró"],
-  ["hizo_negocio", "Ya hizo negocio"],
-  ["hizo_cambio", "Ya hizo un cambio"],
+  ["no_responder", "No molestar nunca más (compró en otro lado, o lo pidió)"],
+  ["ya_compro", "Nos compró a nosotros"],
+  ["hizo_negocio", "Hizo negocio con nosotros"],
+  ["hizo_cambio", "Hizo un cambio con nosotros"],
   ["comision", "Dejó su carro a comisión"],
-  ["no_responder", "No quiero responderle"],
   ["solo_credito", "Solo buscaba crédito"],
   ["no_es_cliente", "No es cliente"],
   ["problema", "Cliente problema"],
@@ -500,6 +502,8 @@ export interface Candidato {
   etapa: Etapa | null;
   escribio: boolean;
   callado: boolean;
+  /** Ya nos compró: se le ofrece otro, no se le pregunta si todavía busca. */
+  nuestro: boolean;
   dias: number;
 }
 

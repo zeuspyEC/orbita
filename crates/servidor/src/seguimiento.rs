@@ -26,6 +26,11 @@ const PRONTO: [i64; 3] = [20, 48, 96];
 /// Pasado este tiempo de la hora prevista, el toque ya no viene al caso.
 const CADUCA: i64 = 48 * HORA;
 const AGOTADO: &str = "Ya se le escribió lo suficiente";
+/// A quien volvimos a escribir nosotros y no contestó no se le insiste. El 23-dic, un cliente callado desde hacía un mes recibió tres mensajes en
+/// un día; ya había comprado, y pidió que no le escribieran más (dueño, 24-dic: «va a ser molestoso»).
+const NO_INSISTIR: &str = "Le volvimos a escribir y no contestó: no se le insiste";
+/// Aunque llegue justo lo que buscaba, a quien no contestó lo último que le escribimos se le deja descansar.
+const DESCANSO: i64 = 15 * 24 * HORA;
 /// Preguntarle cuándo viene a quien solo quiere un carro que no hay es molestarlo (dueño, 22-dic).
 const PUNTUAL: &str = "Busca algo que no hay: se le escribe cuando llegue uno así";
 
@@ -136,6 +141,13 @@ pub fn planear(p: &Posible, a: &Ajustes, reglas: &[Regla], ahora: i64) -> Result
     if dijo.contains(&Intencion::Descarte) || dijo[..] == [Intencion::No] {
         return Err("Dijo que no le interesa");
     }
+    if p.reabierto {
+        return Err(NO_INSISTIR);
+    }
+    // Nadie recibe más de dos seguidos sin haber contestado; tres, si se le notaban ganas de comprar.
+    if p.seguidas >= if p.interes >= interes::LISTO { 3 } else { 2 } {
+        return Err(AGOTADO);
+    }
     let desde_que = p.ultimo_en.max(p.toque_en.unwrap_or(0));
     let mut q = if p.suyo_en.is_none() {
         // Le abrimos conversación y no contestó: una vez más, y nada más.
@@ -232,12 +244,12 @@ pub(crate) async fn agenda(base: &PgPool, empresa: i64, n: &Negocio) -> sqlx::Re
         for b in seguimiento::buscaban(base, empresa, id).await? {
             let Some(p) = v.iter().find(|p| p.conversacion == b.conversacion) else { continue };
             let impide = x.detenidos.iter().find(|d| d.0 == p.conversacion).map(|d| d.1);
-            let puede = matches!(impide, None | Some(AGOTADO | "Ya pasó el momento" | PUNTUAL));
+            let puede = matches!(impide, None | Some(AGOTADO | NO_INSISTIR | "Ya pasó el momento" | PUNTUAL));
             // Si pidió algo preciso, solo eso: a quien quiere un Corsa de 3 puertas no se le ofrece el de 5.
             let mut suyos = buscan.iter().filter(|y| y.conversacion == b.conversacion).peekable();
             let es = if suyos.peek().is_some() { suyos.any(|y| crate::pedidos::cumple(&y.busca, nuevo)) } else { lo_buscaba(&b.dijo, nuevo) };
             // Ya se le escribió hoy y no ha contestado: otro mensaje a los tres minutos cansa (un cliente real, 23-dic).
-            if ahora - p.ultimo_en < UNA_AL_DIA {
+            if ahora - p.ultimo_en < if p.reabierto || p.seguidas > 0 { DESCANSO } else { UNA_AL_DIA } {
                 continue;
             }
             if !puede || !p.propio || x.sigue.iter().any(|q| q.conversacion == p.conversacion && q.orden < 3) || !es {
@@ -270,10 +282,13 @@ pub(crate) async fn agenda(base: &PgPool, empresa: i64, n: &Negocio) -> sqlx::Re
         for id in seguimiento::esperan_uno(base, empresa).await? {
             let Some(p) = v.iter().find(|p| p.conversacion == id && p.propio && p.llega) else { continue };
             let historia = flujos::historia(base, id).await?;
-            let Some((suyo, true)) = crate::salio::el_que_salio(&historia, &n.vehiculos, ahora).filter(|(v, _)| !crate::salio::quiza_es_suyo(&historia, v.salio_en.unwrap_or(ahora))) else { continue };
-            // Si venía hoy, puede estar en el patio llevándoselo: se espera un poco, por si el dueño lo marca.
-            let viene_hoy = p.cita_para.is_some_and(|c| c > ahora && n.ajustes.local(c).0 == n.ajustes.local(ahora).0);
-            let para = if viene_hoy { suyo.salio_en.unwrap_or(ahora) + PUEDE_SER_EL } else { ahora };
+            let de_la_visita = orbita_datos::citas::vehiculo_de(base, id).await?;
+            let salio = crate::salio::el_que_salio(&historia, &n.vehiculos, ahora).or_else(|| crate::salio::el_de_su_visita(&historia, &n.vehiculos, ahora, de_la_visita));
+            let Some((suyo, true)) = salio.filter(|(v, _)| !crate::salio::quiza_es_suyo(&historia, v.salio_en.unwrap_or(ahora))) else { continue };
+            // Ya tiene visita: no se le avisa. Que venga, y se lleva otro (dueño, 24-dic). El dueño sí se entera (`cerebro.rs`, `visitas_sin_su_carro`).
+            if p.cita_para.is_some_and(|c| c > ahora) {
+                continue;
+            }
             x.sigue.retain(|q| q.conversacion != id);
             x.detenidos.retain(|d| d.0 != id);
             x.sigue.push(Plan {
@@ -283,12 +298,12 @@ pub(crate) async fn agenda(base: &PgPool, empresa: i64, n: &Negocio) -> sqlx::Re
                 mensaje: p.mensaje,
                 clase: "negociado",
                 orden: 0,
-                para,
+                para: ahora,
                 por: format!("{} ya no está: se le avisa y se le muestran parecidos", catalogo::hablado(suyo)),
                 regla: None,
                 vehiculo: Some(suyo.id),
                 nuevos: vec![],
-                cita: p.cita.filter(|_| p.cita_para.is_some_and(|c| c > ahora)),
+                cita: None,
                 cita_para: p.cita_para,
                 interes: p.interes,
                 responde: p.responde,
@@ -335,8 +350,6 @@ pub(crate) async fn agenda(base: &PgPool, empresa: i64, n: &Negocio) -> sqlx::Re
 
 /// Entre dos mensajes que Órbita manda por su cuenta a la misma persona, si no contesta.
 const UNA_AL_DIA: i64 = 20 * HORA;
-/// A quien venía hoy por un carro que acaba de salir se le escribe después de este rato.
-const PUEDE_SER_EL: i64 = 20 * 60;
 
 /// Nombró ese modelo, o esa marca sin decir nada que no le cuadre, o dijo con precisión cómo lo quería y este cumple.
 fn lo_buscaba(dijo: &str, v: &Vehiculo) -> bool {
@@ -380,11 +393,6 @@ pub async fn ronda(base: &PgPool, c: &Carpetas) -> sqlx::Result<()> {
         let hoy = n.ajustes.local(ahora).0;
         if motor::es_fiesta(hoy) && !n.ajustes.especial(hoy).is_some_and(|e| e.atiende) {
             x.sigue.retain(|q| matches!(q.clase, "recordar" | "vispera" | "paso" | "cerrado" | "negociado"));
-        }
-        for q in x.sigue.iter().filter(|q| q.clase == "negociado" && q.para > ahora && q.responde) {
-            let suyo = q.vehiculo.and_then(|id| n.vehiculos.iter().find(|v| v.id == id)).map(catalogo::hablado).unwrap_or_default();
-            let texto = format!("Quería venir hoy por {suyo}, que ya no está disponible: en unos minutos le aviso. Si es quien lo compró, ponle «Vendido» en su ficha");
-            orbita_datos::avisos::avisar(base, empresa, q.conversacion, q.mensaje, 2, &texto).await?;
         }
         seguimiento::ordenar(base, &x.agotados).await?;
         for conexion in libres {
@@ -667,7 +675,12 @@ mod pruebas {
         for t in ["ya le aviso gracias", "muchas gracias", "luego le aviso"] {
             assert_eq!(horas(&Posible { suyo: Some(t.into()), ..p.clone() }), Ok(48), "{t}");
         }
-        // Le abrimos y no contestó: una vez más.
+        // Volvimos a escribirle nosotros y no contestó: nada más, aunque se le notaran ganas. Y a nadie más de dos seguidos.
+        assert_eq!(horas(&Posible { reabierto: true, interes: 80, ..p.clone() }), Err(NO_INSISTIR));
+        assert_eq!(horas(&Posible { reabierto: true, suyo: None, suyo_en: None, ..p.clone() }), Err(NO_INSISTIR));
+        assert_eq!((horas(&Posible { toques: 1, seguidas: 1, ..p.clone() }), horas(&Posible { toques: 1, seguidas: 2, ..p.clone() })), (Ok(48), Err(AGOTADO)));
+        assert!(horas(&Posible { toques: 2, seguidas: 2, interes: 80, ..p.clone() }).is_ok());
+        // Preguntó en otro lado, le abrimos y no contestó: una vez más.
         let nuevo = Posible { suyo: None, suyo_en: None, ..p };
         assert_eq!((horas(&nuevo), horas(&Posible { toques: 1, ..nuevo.clone() })), (Ok(48), Err(AGOTADO)));
     }

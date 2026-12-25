@@ -1,5 +1,5 @@
 //! El catálogo de vehículos: el que se escribe aquí y el que se lee de otro sistema del negocio.
-//! De fuera solo se lee. El formato está en `docs/INTEGRACIONES.md`.
+//! De fuera se lee; solo se escribe el estado de uno que se reservó, se vendió o volvió a la venta, con la edición que se leyó.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path as Ruta, PathBuf};
@@ -208,6 +208,8 @@ struct Leido {
     marca: Option<Marca>,
     /// Cómo se llama el negocio y quién atiende, si el catálogo lo dice.
     negocio: (Option<String>, Option<String>),
+    /// Cuándo se agregó cada uno, como lo escribe el catálogo.
+    agregado: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -235,7 +237,8 @@ fn interpretar(cuerpo: &[u8]) -> Result<Leido, String> {
     let mal = lista.len() - buenos.len();
     let texto = |p: &str| j.pointer(p).and_then(Value::as_str).map(str::trim).filter(|t| (2..=80).contains(&t.chars().count())).map(str::to_owned);
     let negocio = (texto("/negocio/nombre"), texto("/negocio/asesor"));
-    Ok(Leido { lista: buenos, mal, marca: marca(&j), negocio })
+    let agregado = lista.iter().filter_map(|u| Some((dato(u, &["/placa", "/id"])?, u.get("agregado")?.as_str()?.to_owned()))).collect();
+    Ok(Leido { lista: buenos, mal, marca: marca(&j), negocio, agregado })
 }
 
 /// ¿Hay algo nuevo desde la última lectura? Ante cualquier duda, sí: se lee entero y se dice lo que falle.
@@ -258,24 +261,34 @@ fn traer(direccion: &str, clave: &str) -> Result<Leido, String> {
     }
 }
 
-/// Lo que dice ese catálogo en este instante, sin guardarlo.
-pub(crate) fn ahora_mismo(direccion: &str, clave: &str) -> Result<Vec<Vehiculo>, String> {
+/// Lo que dice ese catálogo en este instante, sin guardarlo, y desde cuándo está cada uno en él.
+pub(crate) fn ahora_mismo(direccion: &str, clave: &str) -> Result<(Vec<Vehiculo>, HashMap<String, String>), String> {
     let l = traer(direccion, clave)?;
     // Con uno que no se entiende no se puede saber si cambió.
-    if l.mal > 0 { Err("Algunos vehículos vienen con datos que no se entienden".into()) } else { Ok(l.lista) }
+    if l.mal > 0 { Err("Algunos vehículos vienen con datos que no se entienden".into()) } else { Ok((l.lista, l.agregado)) }
 }
 
-/// Se cayó la venta de uno: en el catálogo conectado vuelve a estar disponible y su casillero de «se vendió» se desmarca. Lo demás de su ficha
-/// no cambia, y si alguien la estaba editando manda esa edición.
-fn devolver(direccion: &str, clave: &str, placa: &str) -> Result<(), String> {
+/// Cambia uno en el catálogo conectado, como lo haría el dueño en la aplicación: su estado y su casillero de «se vendió». Lo demás de su ficha
+/// no cambia, y si alguien la estaba editando manda esa edición. `false`: allá ya estaba así.
+fn poner_alla(direccion: &str, clave: &str, placa: &str, estado: &str, dice: Option<bool>) -> Result<bool, String> {
     let r = red::leer(&format!("{direccion}/catalogo"), Some(("X-Clave", clave)), TAMANO)?;
     let j: Value = serde_json::from_slice(&r.cuerpo).map_err(|_| "Contestó algo que no es un catálogo")?;
     let es = |u: &&Value| dato(u, &["/placa", "/id"]).as_deref() == Some(placa);
     let mut u = j.get("unidades").and_then(Value::as_array).and_then(|v| v.iter().find(es)).cloned().ok_or("Ya no está en su catálogo")?;
     let edicion = u.get("edicion").and_then(Value::as_i64).unwrap_or(0).to_string();
-    u["estado"] = json!("disponible");
-    if u.get("decirVendido").is_some() {
-        u["decirVendido"] = json!(false);
+    let (era, decia) = (u.get("estado").and_then(Value::as_str).unwrap_or("disponible").to_owned(), u.get("decirVendido").and_then(Value::as_bool));
+    // El que ya consta vendido no vuelve a «reservado».
+    if era == "vendido" && estado == "reservado" {
+        return Ok(false);
+    }
+    // Fuera de «vendido» el casillero no vale. Una versión que no lo trae se deja como está.
+    let dice = decia.map(|d| estado == "vendido" && dice.unwrap_or(d));
+    if era == estado && decia == dice {
+        return Ok(false);
+    }
+    u["estado"] = json!(estado);
+    if let Some(d) = dice {
+        u["decirVendido"] = json!(d);
     }
     let ahora = crate::flujos::ahora();
     let (dia, s) = (ahora.div_euclid(86_400), ahora.rem_euclid(86_400));
@@ -284,24 +297,57 @@ fn devolver(direccion: &str, clave: &str, placa: &str) -> Result<(), String> {
     let r = red::poner(&format!("{direccion}/catalogo/{placa}"), &[("X-Clave", clave), ("X-Edicion-Base", &edicion), ("X-Dispositivo", "orbita")], &u, TAMANO)?;
     // Que conteste bien no basta: tiene que haber quedado.
     match serde_json::from_slice::<Value>(&r.cuerpo) {
-        Ok(v) if r.codigo == 200 && v.get("estado").and_then(Value::as_str) == Some("disponible") => Ok(()),
+        Ok(v) if r.codigo == 200 && v.get("estado").and_then(Value::as_str) == Some(estado) => Ok(true),
         _ if matches!(r.codigo, 401 | 403) => Err("La clave no permite cambiarlo".into()),
         _ => Err(format!("No lo aceptó ({})", r.codigo)),
     }
 }
 
-/// Vuelve a estar a la venta, aquí y en AutoPublicador. `false`: allá no se pudo cambiar, y tiene que hacerlo el dueño.
-pub(crate) async fn vuelve_a_la_venta(base: &PgPool, c: &Carpetas, empresa: i64, v: &Vehiculo) -> orbita_datos::sqlx::Result<bool> {
-    if let Some(placa) = v.externo.clone().filter(|_| v.fuera_de_venta) {
-        let (Some(f), Ok(clave)) = (catalogo::fuente(base, empresa).await?, clave_de(c, empresa)) else { return Ok(false) };
-        let hecho = tokio::task::spawn_blocking(move || devolver(&f.direccion, &clave, &placa)).await.unwrap_or_else(|e| Err(e.to_string()));
-        if let Err(m) = hecho {
-            eprintln!("catálogo: no se pudo devolver a la venta: {m}");
-            return Ok(false);
+/// Lo que pasó al cambiar uno en AutoPublicador.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Alla {
+    Cambio,
+    /// No viene de allá, o ya estaba así.
+    Igual,
+    /// Tiene que cambiarlo el dueño.
+    NoSePudo,
+}
+
+async fn en_autopublicador(base: &PgPool, c: &Carpetas, empresa: i64, v: &Vehiculo, estado: &'static str, dice: Option<bool>) -> orbita_datos::sqlx::Result<Alla> {
+    let (Some(placa), Some(f)) = (v.externo.clone(), catalogo::fuente(base, empresa).await?) else { return Ok(Alla::Igual) };
+    let Ok(clave) = clave_de(c, empresa) else { return Ok(Alla::NoSePudo) };
+    let hecho = tokio::task::spawn_blocking(move || poner_alla(&f.direccion, &clave, &placa, estado, dice)).await.unwrap_or_else(|e| Err(e.to_string()));
+    Ok(match hecho {
+        Ok(true) => Alla::Cambio,
+        Ok(false) => Alla::Igual,
+        Err(m) => {
+            eprintln!("catálogo: no se pudo dejar como {estado}: {m}");
+            Alla::NoSePudo
         }
+    })
+}
+
+/// Vuelve a estar a la venta, aquí y en AutoPublicador.
+pub(crate) async fn vuelve_a_la_venta(base: &PgPool, c: &Carpetas, empresa: i64, v: &Vehiculo) -> orbita_datos::sqlx::Result<Alla> {
+    let alla = if catalogo::fuera_de_venta(base, empresa, v.id).await? { en_autopublicador(base, c, empresa, v, "disponible", None).await? } else { Alla::Igual };
+    if alla != Alla::NoSePudo {
+        catalogo::volver(base, empresa, v.id).await?;
     }
-    catalogo::volver(base, empresa, v.id).await?;
-    Ok(true)
+    Ok(alla)
+}
+
+/// Lo reservaron o se lo llevaron: deja de ofrecerse también en AutoPublicador, en su PDF y en lo que se comparte (dueño, 24-dic: «cuando nos
+/// hacen una reserva ya no se puede vender»). `dice`: a los clientes se les puede decir que se vendió.
+pub(crate) async fn sale_de_la_venta(base: &PgPool, c: &Carpetas, empresa: i64, v: &Vehiculo, estado: &'static str, dice: Option<bool>) -> orbita_datos::sqlx::Result<Alla> {
+    // Ya consta así: ni se pregunta, que puede estar sin conexión.
+    if v.fuera_de_venta && dice.is_none() && (v.estado == estado || v.estado == "vendido") {
+        return Ok(Alla::Igual);
+    }
+    let alla = en_autopublicador(base, c, empresa, v, estado, dice).await?;
+    if alla == Alla::Cambio {
+        catalogo::salio(base, empresa, v.id, estado, dice).await?;
+    }
+    Ok(alla)
 }
 
 // ───────────── Su clave ─────────────
@@ -340,7 +386,7 @@ async fn actualizar(base: &PgPool, c: &Carpetas, empresa: i64) -> Result<(catalo
     let Some(f) = catalogo::fuente(base, empresa).await.map_err(interno)? else { return Err("No hay un catálogo conectado".into()) };
     let hecho: Result<_, String> = async {
         let clave = std::fs::read_to_string(archivo_clave(c, empresa)?).map_err(|_| "Falta su clave: vuelve a conectarlo")?;
-        let Leido { lista, mal, marca, negocio } =
+        let Leido { lista, mal, marca, negocio, .. } =
             tokio::task::spawn_blocking(move || traer(&f.direccion, &clave)).await.map_err(|e| e.to_string())??;
         if lista.is_empty() && f.leido.is_some() {
             let habia = catalogo::listar(base, empresa).await.map_err(interno)?.iter().any(|v| v.externo.is_some());
@@ -699,7 +745,7 @@ impl<'a> Dice<'a> {
             || (p.len() >= 3
                 && !p.contains(|c: char| c.is_ascii_digit())
                 // «Haz» suena como «ASX» y «test» como nada que se venda: lo que es castellano corriente no se toma por un modelo.
-                && self.suenan.iter().any(|(largo, t)| largo.abs_diff(p.len()) <= 2 && (t == nombre || (p.len() >= 8 && a_una_letra(t, nombre)))))
+                && self.suenan.iter().any(|(largo, t)| largo.abs_diff(p.len()) <= 2 && (t == nombre || (p.len() >= 8 && a_una_letra(t, nombre)) || (p.len() >= 7 && t.len() >= 6 && t.len() + 1 == nombre.len() && nombre.starts_with(t.as_str())))))
     }
 }
 
@@ -765,7 +811,8 @@ fn como_se_llaman(normal: &str, v: &[Vehiculo]) -> String {
     if !palabras(&normal).any(dudosa) {
         return normal.into_owned();
     }
-    let es_nombre = |p: &str| v.iter().any(|x| del_nombre(&x.nombre).iter().any(|(n, _)| n == p));
+    // «Un ladita»: la marca también se dice en chiquito.
+    let es_nombre = |p: &str| v.iter().any(|x| del_nombre(&x.nombre).iter().any(|(n, _)| n == p) || normalizar(&x.nombre).split_whitespace().next() == Some(p));
     let mut s = String::with_capacity(normal.len());
     for (i, p) in normal.split_inclusive(|c: char| !c.is_ascii_alphanumeric()).enumerate() {
         let _ = i;
@@ -789,6 +836,22 @@ const CORRIENTES: [&str; 64] = [
     "mira", "vale", "okey", "gracias", "favor", "amigo", "pana", "yo", "usted", "ud", "mi", "tu", "algo",
 ];
 
+/// De lo que dijo, solo la marca encaja con ese: «Suzuki Vitara», con un Suzuki Forsa en el patio.
+pub fn solo_por_la_marca(textos: &[&str], v: &Vehiculo, todos: &[Vehiculo]) -> bool {
+    let marca = normalizar(&v.nombre).split_whitespace().next().map(str::to_owned).unwrap_or_default();
+    let encajan: Vec<String> = textos
+        .iter()
+        .flat_map(|t| {
+            let normal = como_se_llaman(&normalizar(t), todos);
+            let sueltas: Vec<&str> = palabras(&normal).collect();
+            let juntas: Vec<String> = sueltas.windows(2).map(<[&str]>::concat).collect();
+            let dice = Dice::nuevo(sueltas.iter().copied().chain(juntas.iter().map(String::as_str)).collect());
+            del_nombre(&v.nombre).iter().filter(|(p, son)| dice.dice(p, son)).map(|x| x.0.clone()).collect::<Vec<_>>()
+        })
+        .collect();
+    !encajan.is_empty() && encajan.iter().all(|p| *p == marca)
+}
+
 /// Hasta tres: los que se nombraron en el mensaje más reciente que nombre alguno o, si no, los que entran en su presupuesto.
 /// `textos` va del más nuevo al más viejo.
 pub fn que_le_interesa<'a>(textos: &[&str], dinero: Option<Presupuesto>, v: &'a [Vehiculo]) -> Vec<(&'a Vehiculo, &'static str)> {
@@ -809,7 +872,8 @@ pub fn que_le_interesa<'a>(textos: &[&str], dinero: Option<Presupuesto>, v: &'a 
                     let j: Vec<String> = s.windows(2).map(<[&str]>::concat).collect();
                     let d = Dice::nuevo(s.iter().copied().chain(j.iter().map(String::as_str)).collect());
                     let m = v.iter().map(|v| parecido(&d, v)).max().unwrap_or(0);
-                    let cuales: Vec<&Vehiculo> = v.iter().filter(|v| m > 0 && parecido(&d, v) == m).collect();
+                    // «El megane y el corsa azul»: el color, dicho ahí mismo, también dice cuál.
+                    let cuales = por_senas(&[*p], v.iter().filter(|v| m > 0 && parecido(&d, v) == m).collect());
                     if let [x] = cuales[..]
                         && !uno_por_parte.iter().any(|y| y.id == x.id)
                     {
@@ -821,10 +885,18 @@ pub fn que_le_interesa<'a>(textos: &[&str], dinero: Option<Presupuesto>, v: &'a 
                 }
             }
             let mut iguales: Vec<&Vehiculo> = v.iter().filter(|v| parecido(&dice, v) == mejor).collect();
+            // «El corsa azul», que ya se vendió, con el gris a la venta: habla de ese, no del que queda. A quien quería separar el azul se le apartaba el gris
+            // (simulacro del 24-dic).
+            if let [ese] = por_senas(&[*t], iguales.clone())[..] {
+                return vec![(ese, "nombrado")];
+            }
             // «El Sail», con uno vendido y otro a la venta: habla del que se puede comprar.
             if iguales.iter().any(|v| v.estado == "disponible") {
                 iguales.retain(|v| v.estado == "disponible");
             }
+            // «El corsa azul», «el corsa de 3.690»: entre dos que se llaman igual, el color o el precio dice cuál. Cada camino lo miraba por su lado y el de la
+            // reserva preguntaba «¿para cuál es?» a quien ya lo había dicho (simulacro del 24-dic).
+            let mut iguales = por_senas(&[*t], iguales);
             iguales.truncate(CUANTOS);
             // Un solo nombre que encaja igual de bien en varios («el kia»): no se sabe cuál, se le pregunta.
             let por = if iguales.len() > 1 { "dudoso" } else { "nombrado" };
@@ -897,18 +969,94 @@ pub fn distinto(v: &Vehiculo, otros: &[&Vehiculo]) -> String {
     }
 }
 
+/// Las cifras de un texto normalizado, desde 500: «el de 3.690», «está en 3900».
+pub fn cifras(t: &str) -> Vec<i64> {
+    t.split_whitespace().filter_map(|p| p.trim_matches(|c: char| !c.is_ascii_digit()).replace(['.', ','], "").parse().ok()).filter(|n| *n >= 500).collect()
+}
+
+/// «El corsa plomo», «el corsa de 3.690»: entre varios que se llaman igual, el color o el precio dice cuál, si solo uno es así.
+pub fn por_senas<'a>(textos: &[&str], v: Vec<&'a Vehiculo>) -> Vec<&'a Vehiculo> {
+    let dice: Vec<String> = textos.iter().map(|t| normalizar(t)).collect();
+    let solo = |es: &dyn Fn(&Vehiculo) -> bool| {
+        let suyo: Vec<&Vehiculo> = v.iter().copied().filter(|x| es(x)).collect();
+        (suyo.len() == 1).then_some(suyo)
+    };
+    // «El verde y el blanco», entre tres del mismo nombre: esos dos.
+    let algunos = |es: &dyn Fn(&Vehiculo) -> bool| {
+        let suyos: Vec<&Vehiculo> = v.iter().copied().filter(|x| es(x)).collect();
+        (!suyos.is_empty() && suyos.len() < v.len()).then_some(suyos)
+    };
+    let color = algunos(&|x| x.color.as_deref().is_some_and(|c| dice.iter().any(|t| de_color(t, c))));
+    color.or_else(|| solo(&|x| x.precio.is_some_and(|p| dice.iter().any(|t| cifras(t).contains(&p))))).unwrap_or(v)
+}
+
+/// Lo mismo, cuando se nombran varios modelos: «el megane o el corsa azul» son dos carros, aunque haya otro Corsa.
+pub fn cada_uno<'a>(textos: &[&str], v: Vec<&'a Vehiculo>) -> Vec<&'a Vehiculo> {
+    let mut van: Vec<&Vehiculo> = vec![];
+    for x in &v {
+        let iguales: Vec<&Vehiculo> = v.iter().copied().filter(|y| corto(y) == corto(x)).collect();
+        for y in if iguales.len() > 1 { por_senas(textos, iguales) } else { iguales } {
+            if !van.iter().any(|z| z.id == y.id) {
+                van.push(y);
+            }
+        }
+    }
+    van
+}
+
+/// Lo que lo distingue de `otros` que se llaman igual: su color o, si es el mismo, lo que cuesta.
+pub fn sena(v: &Vehiculo, otros: &[&Vehiculo]) -> Option<String> {
+    let demas = || otros.iter().filter(|x| x.id != v.id);
+    let color = v.color.as_deref().map(str::to_lowercase).filter(|c| demas().all(|x| x.color.as_deref().is_none_or(|y| !de_color(&normalizar(c), y))));
+    color.or_else(|| v.precio.filter(|p| demas().all(|x| x.precio != Some(*p))).map(|p| format!("de {}", miles(p))))
+}
+
+/// Cómo nombrarlo sin que se confunda con otro que todavía está: «el Corsa azul» si queda uno gris; si no, «el Chevrolet Corsa 2002».
+pub fn sin_confundir(v: &Vehiculo, todos: &[Vehiculo]) -> String {
+    let suyo = hablado(v);
+    let iguales: Vec<&Vehiculo> = todos.iter().filter(|x| x.id != v.id && x.estado == "disponible" && hablado(x) == suyo).collect();
+    if iguales.is_empty() { suyo } else { conversado(v, &iguales) }
+}
+
+/// Un nombre corto que, leído otra vez, solo sirve para ese: «Corsa azul». Con el nombre completo, «A/C» se leía como que preguntaba por el aire (24-dic).
+pub fn para_leer(v: &Vehiculo, todos: &[Vehiculo]) -> String {
+    let otros: Vec<&Vehiculo> = todos.iter().filter(|x| x.estado == "disponible" || x.id == v.id).collect();
+    let conversado = conversado(v, &otros);
+    let conversado = conversado.trim_start_matches("el ").trim_start_matches("la ").to_owned();
+    let hablado = hablado(v).trim_start_matches("el ").trim_start_matches("la ").to_owned();
+    let con_sena = sena(v, &otros).map(|s| format!("{hablado} {s}"));
+    [Some(conversado), Some(hablado), con_sena].into_iter().flatten().find(|n| matches!(que_le_interesa(&[n.as_str()], None, todos)[..], [(x, _)] if x.id == v.id)).unwrap_or_else(|| linea(v))
+}
+
+/// Como se le dice conversando: «el Corsa azul», «el Megane», «el Peugeot 206». El color, solo si hay otro igual.
+pub fn conversado(v: &Vehiculo, otros: &[&Vehiculo]) -> String {
+    let p: Vec<&str> = v.nombre.split_whitespace().collect();
+    let modelo = |v: &Vehiculo| {
+        let p: Vec<&str> = v.nombre.split_whitespace().collect();
+        // «Peugeot Berlina 206», «Lada 21043»: el número solo no dice nada.
+        p.iter().skip(1).find(|x| x.chars().count() > 2 && x.chars().all(char::is_alphabetic)).map_or_else(|| p.iter().take(2).copied().collect::<Vec<_>>().join(" "), |x| (*x).to_owned())
+    };
+    if p.len() < 2 || v.moto {
+        return hablado(v);
+    }
+    let m = modelo(v);
+    let color = v.color.as_deref().filter(|_| otros.iter().any(|x| x.id != v.id && modelo(x) == m)).map(|c| format!(" {}", c.to_lowercase())).unwrap_or_default();
+    format!("el {m}{color}")
+}
+
 /// El texto (normalizado) nombra el color `color` del catálogo. «Plomo», «gris» y «plata» son el mismo.
 pub fn de_color(texto: &str, color: &str) -> bool {
     let grupo = |p: &str| match p {
-        "plomo" | "gris" | "plata" | "plateado" | "plomito" => "gris".to_owned(),
-        "negro" | "negrito" => "negro".to_owned(),
-        "blanco" | "blanquito" => "blanco".to_owned(),
-        "rojo" | "rojito" => "rojo".to_owned(),
-        "azul" | "azulito" => "azul".to_owned(),
+        "plomo" | "ploma" | "gris" | "plata" | "plateado" | "plateada" | "plomito" | "plomita" => "gris".to_owned(),
+        "negro" | "negra" | "negrito" | "negrita" => "negro".to_owned(),
+        "blanco" | "blanca" | "blanquito" | "blanquita" => "blanco".to_owned(),
+        "rojo" | "roja" | "rojito" | "rojita" => "rojo".to_owned(),
+        "azul" | "azulito" | "azulita" => "azul".to_owned(),
         p => p.to_owned(),
     };
     let suyo: Vec<String> = normalizar(color).split_whitespace().map(grupo).collect();
-    let dice: Vec<String> = texto.split_whitespace().map(grupo).collect();
+    // «El corsa gris?», «el gris, tiene aire»: el signo va pegado a la palabra.
+    let dice: Vec<String> = texto.split(|c: char| !c.is_alphanumeric()).filter(|p| !p.is_empty()).map(grupo).collect();
     !suyo.is_empty() && suyo.iter().all(|c| dice.contains(c))
 }
 
@@ -1020,7 +1168,11 @@ pub fn similares<'a>(v: &Vehiculo, todos: &'a [Vehiculo]) -> Vec<&'a Vehiculo> {
     let de_su_clase = |x: &Vehiculo| clase.is_some() && crate::recomendar::clase(x) == clase && v.precio.zip(x.precio).is_none_or(|(a, b)| b * 10 <= a * 13);
     // Quien miraba una camioneta trabaja con ella: si hay otra, aunque sea más barata, solo esas (un cliente real, 23-dic).
     let solo_esas = matches!(clase, Some("camioneta" | "furgoneta")) && libres.iter().any(|x| de_su_clase(x));
-    let mut s: Vec<&Vehiculo> = libres.into_iter().filter(|x| de_su_clase(x) || (!solo_esas && entra(x))).collect();
+    let mut s: Vec<&Vehiculo> = libres.iter().copied().filter(|x| de_su_clase(x) || (!solo_esas && entra(x))).collect();
+    // Motos hay pocas: si ninguna cuesta parecido, igual se le enseñan las que quedan (dueño, 24-dic).
+    if s.is_empty() && v.moto {
+        s = libres;
+    }
     s.sort_by_key(|x| (clase.is_some() && crate::recomendar::clase(x) != clase, lejos(x)));
     s.truncate(CUANTOS);
     s
@@ -1032,13 +1184,21 @@ pub fn reservado(v: &Vehiculo, todos: &[Vehiculo], frase: &str) -> String {
     let vendido = crate::salio::se_dice_vendido(v);
     // Sin opciones parecidas no se anuncian: queda la frase hasta donde las promete.
     if otros.is_empty() {
-        return format!("Ese ya {}. ¿Qué otro carrito te gustaría ver?", if vendido { "se vendió" } else { "está reservado" });
+        return match (v.moto, vendido) {
+            (true, true) => "Esa ya se vendió y por ahora no me quedan otras motos. ¿Te gustaría ver los carritos?".into(),
+            (true, false) => "Esa ya está reservada y por ahora no me quedan otras motos. ¿Te gustaría ver los carritos?".into(),
+            (false, true) => "Ese ya se vendió. ¿Qué otro carrito te gustaría ver?".into(),
+            (false, false) => "Ese ya está reservado. ¿Qué otro carrito te gustaría ver?".into(),
+        };
     }
     let frase = match frase.trim() {
         f if !vendido => f.to_owned(),
         f if f.contains("está reservado") => f.replace("está reservado", "se vendió"),
         _ => "Ese ya se vendió, pero tengo estos parecidos:".into(),
     };
+    // Con una sola no se prometen varias, y a una moto no se le dice «ese».
+    let frase = if otros.len() == 1 { frase.replace("otras opciones similares", if v.moto { "esta otra moto" } else { "otra opción similar" }).replace("estos parecidos", if v.moto { "esta otra" } else { "este parecido" }) } else { frase };
+    let frase = if v.moto { frase.replace("Ese ya", "Esa ya").replace("está reservado", "está reservada").replace("estos parecidos", "estas otras") } else { frase };
     otros.iter().fold(frase, |s, x| s + "\n• " + &linea(x))
 }
 
@@ -1138,7 +1298,7 @@ mod pruebas {
             "fotos": { "TST0001": [{ "url": "/fotos/TST0001/a.jpg" }] },
             "tarjetas": { "TST0001": { "url": "/fotos/TST0001/tarjeta-0123456789ab.jpg", "precio": 7500 }, "2": { "url": "/fotos/2/t.jpg", "precio": 5 } },
         });
-        let Leido { lista: l, mal, marca, negocio } = interpretar(j.to_string().as_bytes()).unwrap();
+        let Leido { lista: l, mal, marca, negocio, .. } = interpretar(j.to_string().as_bytes()).unwrap();
         assert_eq!(negocio, (None, None));
         assert_eq!(marca, None);
         assert_eq!((l.len(), mal), (2, 3));

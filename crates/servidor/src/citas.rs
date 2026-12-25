@@ -30,7 +30,8 @@ async fn redactar(base: &PgPool, z: &Cita, clave: &str) -> sqlx::Result<Option<S
     let a_las = if z.sin_hora { String::new() } else { format!(" a las {}", decir_hora(minuto)) };
     let suyas = orbita_datos::frases::listar(base, z.empresa).await?;
     let v: Vec<Vehiculo> = vehiculos::listar(base, z.empresa).await?;
-    let uno = z.vehiculo.and_then(|id| v.iter().find(|x| x.id == id));
+    // Si el suyo ya se vendió, no se lo nombra: «te espero para que veas el Corsa azul» sería mentirle, y decirle que se vendió es perder la visita (dueño, 24-dic).
+    let uno = z.vehiculo.and_then(|id| v.iter().find(|x| x.id == id && x.estado == "disponible"));
     let texto = frases::de(clave, &suyas)
         .split("\n---")
         .map(|t| {

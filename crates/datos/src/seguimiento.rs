@@ -30,6 +30,10 @@ pub struct Posible {
     /// Toques desde que escribió por última vez, y cuándo fue el último.
     pub toques: i64,
     pub toque_en: Option<i64>,
+    /// Cuántas veces seguidas se le ha escrito sin que él escribiera, por lo que fuera menos una visita.
+    pub seguidas: i64,
+    /// Llevaba tiempo callado y le volvimos a escribir nosotros («Escribir a varios»): desde entonces no ha dicho nada.
+    pub reabierto: bool,
     pub interes: i32,
     pub calma: bool,
     /// Espera a una persona.
@@ -61,6 +65,9 @@ pub async fn posibles(base: &PgPool, empresa: i64) -> sqlx::Result<Vec<Posible>>
                   OR EXISTS (SELECT 1 FROM mensajes m WHERE m.conversacion_id = c.id AND m.propio AND m.estado_entrega IN ('entregado', 'leido')
                              AND m.enviado_en > now() - interval '7 days') AS llega,
                 t.n AS toques, extract(epoch FROM t.en)::bigint AS toque_en, coalesce(c.interes, 50) AS interes, c.calma,
+                (SELECT count(*) FROM toques q WHERE q.conversacion_id = c.id AND q.enviado AND q.clase IN ('silencio', 'retomar', 'apertura', 'llego', 'novedades')
+                  AND q.creado_en > coalesce(s.enviado_en, 'epoch')) AS seguidas,
+                EXISTS (SELECT 1 FROM campana_destinos d WHERE d.conversacion_id = c.id AND d.estado = 'enviado' AND d.hecho_en > coalesce(s.enviado_en, 'epoch')) AS reabierto,
                 (c.ayuda IS NOT NULL AND NOT c.entregada AND coalesce(c.retomada_en, 'epoch') < c.ayuda_en
                   AND NOT EXISTS (SELECT 1 FROM mensajes h WHERE h.conversacion_id = c.id AND h.propio AND NOT h.automatico AND h.tipo <> 'aviso'
                                   AND h.recibido_en > c.ayuda_en)) AS espera,

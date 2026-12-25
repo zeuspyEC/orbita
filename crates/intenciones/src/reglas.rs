@@ -20,8 +20,8 @@ pub(crate) const REGLAS: &[(Intencion, &str)] = &[
     (Cambio, r"\b((acept\w+|recib\w+|reciba?me) (est[ae]|mi|mis) (moto\w*|carr\w*|aut[oi]\w*|camionet\w*|vehicul\w*|furgonet\w*|camion\w*|cuadr\w*|yamaha|honda|suzuki|kawasaki|bajaj|tvs|ktm)|(acepta|aceptan|recibe|reciben|hace|hacen|hacer|toma|toman|haria|harian) (el |un |mi )?cambio|cambio (por|con) (mi|un|una|cambio)|(pronto|seria|tal vez|mejor) un cambio|(acept\w+|recib\w+|reciba?me|coge\w*|toma\w*|valor\w+|comer\w+) (una? |el |la |mi |mis |de |esta |las )*(moto|motito|motos)|parte de pago|permuta\w*|avalu\w*|tasa(r|rlo|rla|cion)|cuanto (me )?(dan|darian|reconocen|reconocerian|pagan|pagarian) (por|x) (mi|el|la)|recibe (carro|auto|vehiculo|camioneta|moto)|(mi|un) (carro|auto|camioneta|moto) (como|en) parte|le cambio|cambio por cambio|pelo a pelo|(en )?cuanto (se |me |le |la |lo |nos )*(valor(a|an|aria|arian|arias|ariamos)|pondrian?|tasan?)|(se )?l[ea]s? encim\w+|(doy|daria|dejo) (mi|un|una) (carro|auto|camioneta|moto)|(carro|auto|camioneta|moto) para (dar|cambio)|reciben? (mi |un |una )?(carro|auto|vehiculo|camioneta|moto)|(tengo|doy|dar) (una?|mi|\d) (moto|motito)s?)\b|^ ?cambios?[ ?]*$"),
     (Negociable, r"\b((de|deme|dame|echeme|eche|dele) (la |una )?(mano|manito)|(ayud|colabor)[ea]me (con el precio|con algo|un poco|en el precio|a tener|para tener|a comprar)|(hacer|hagamos|hacemos) (el )?(negocio|trato)|dejemos?l[oa]s? (asi|en|por)|cerremos|negociable|rebaj\w*|descuento|ultimo precio|precio (tope|final)|negociar\w*|se bajen?|(no )?(me |se )?(lo|la) dej(a|as|an|arian?)|(lo|el|al) ultimo|lo menos|nada menos|(lo|el) minimo|conversable|(en|hasta|a) cuanto (me )?(lo |la )?(deja|dejas|dejan|da|daria|baja|bajas|dejaria)|(puede|pueden|puedes|podria|podrian) (bajar|rebajar|mejorar)(le|me|lo)?( algo| un poc\w+| el precio| mas)|(bajar|baj[ea])(le|me) (algo|un poc\w+|mas|el precio))\b"),
     (Fotos, r"\b(fot(o|ito)s?|imagen\w*|videos?|mas fotos)\b"),
-    (Tecnico, r"\b(kilometraje|km|cilindraje|transmision|automatic\w*|4 ?(x|por) ?[24]|(doble |que |la )?traccion|cuantas puertas|diesel|gasolina|kilometros|kms|recorrido|caracteristicas|ficha tecnica|(de |del )?q(ue)? (anos?|color|modelo|version)|es (un |una |el |la )?(carrito |carro |auto |camioneta )?(gris|plom[oa]|blanc[oa]|negr[oa]|roj[oa]|azul|platead[oa]|verde|amarill[oa]|dorad[oa]|beige)|ano del?|aire acondicionado|(con|tiene|y el) aire|servofreno|usad[oa] o nuev[oa])\b|^ ?(y )?(el )?(ano|color|modelo)[ ?]*$"),
-    (Estado, r"\b(por ?que (es |esta |lo venden |lo vende |lo dan |lo da )?(tan|asi de) (barat|economic|bajo)\w*|motor|caja|corona|(en que|buen|mal) estado|fallas?|(que|algun) detalles?|detalles (tiene|del)|llantas|repuestos|choques?|chocad[oa]|reparad[oa]|pintura|mecanic\w*|esta bueno|a toda prueba)\b"),
+    (Tecnico, r"\b(kilometraje|km|cilindraje|transmision|automatic\w*|4 ?(x|por) ?[24]|(doble |que |la )?traccion|cuantas puertas|(es|son|sera|seria|viene) (de |con |en )?\d puertas?|doble transmision|diesel|gasolina|kilometros|kms|recorrido|caracteristicas|ficha tecnica|(de |del )?q(ue)? (anos?|color|modelo|version)|es (un |una |el |la )?(carrito |carro |auto |camioneta )?(gris|plom[oa]|blanc[oa]|negr[oa]|roj[oa]|azul|platead[oa]|verde|amarill[oa]|dorad[oa]|beige)|ano del?|aire acondicionado|(con|tienen?|traen?|y el) aire|servofreno|usad[oa] o nuev[oa])\b|^ ?(y )?(el )?(ano|color|modelo)[ ?]*$"),
+    (Estado, r"\b(por ?que (es |esta |lo venden |lo vende |lo dan |lo da )?(tan|asi de) (barat|economic|bajo)\w*|motor|caja|corona|(en que|buen|mal) estado|fallas?|(que|algun) detalles?|detalles (tiene|del)|llantas|choques?|chocad[oa]|reparad[oa]|pintura|mecanic\w*|esta bueno|a toda prueba)\b"),
     // «De dónde es la plata P» (sic): de qué provincia es la placa.
     (Papeles, r"\b(papeles|a nombre (de(l| la| los)?|suyo|tuyo|propio)|(esta|sale|es|sigue) a (su|tu) nombre|a mi nombre|de quien es (el|la|este|ese|esa) (carr\w*|aut\w*|vehicul\w*|camionet\w*|moto\w*)|propietari\w*|traspas\w+|revision|documentos|placas?|duenos?|notari\w*|que provincia|de donde es (la|el) (plata|placa|carro|auto|moto|vehiculo))\b"),
     (Garantia, r"\b(garantia|garantiza|estafa\w*|confiables?|(es|son|entregas?) segur[oa]s?|pierden? (el |su )?dinero|(precios|anuncios) (son )?reales)\b"),
@@ -49,6 +49,28 @@ pub(crate) const REGLAS: &[(Intencion, &str)] = &[
     (Tipo, r"\b(cual|que) (me )?(recomiendas?|aconsejas?|conviene|sugieres?|sugiere|recomendaria)\b"),
     (Despues, r"\b(hoy|manana|esta semana|estos dias|por ahora|ahorita) no (puedo|voy a poder|alcanzo)|no (puedo|alcanzo|voy a poder) (hoy|manana|esta semana|estos dias|todavia|ahorita)\b"),
     // «Cuál tiene», «qué hay»: pregunta qué hay.
+    // «Cambio mi Aveo por la Wingle, ¿cuánto encima?».
+    (Cambio, r"\bcambio (mi|el|la) [a-z0-9 ]{2,24}? (por|x) (el|la|su|ese|esa|este|esta|un|una)\b|\bcuanto (de |seria |me piden |pide |piden )?(de )?encima\b|\bencima cuanto\b|\b(con|doy|entrego|dejo|pongo) (la|mi|el) (moto|carro|auto|camioneta|vehiculo) y (una parte|algo|parte|efectivo|dinero|la diferencia|el resto|plata)\b"),
+    // «Tengo un Corsa 2006, ¿lo cambiaría por el Captiva?».
+    (Cambio, r"\b(lo|la|se lo|se la|me lo|me la) (cambi(o|a|as|an|aria|arian|amos|ariamos)|dari?a|doy) (por|x) (el|la|su|un|una|ese|esa|otro)\b"),
+    // «¿Tienes automáticos?», «¿hay manuales?»: busca uno así.
+    (Tipo, r"\b(tiene[ns]?|hay|busco|quiero|necesito|algun|venden?|maneja[ns]?) (carr\w+ |autos? |vehiculos? |alguno |uno )?(automatic[oa]s|manuales|automatic[oa])[ ?!.]*$"),
+    // «Uno que no gaste mucho», «el más económico en gasolina».
+    (Tipo, r"\b(economic[oa]s?|ahorrador\w*|rendidor\w*|barat[oa]s?) (en|de|con la) (gasolina|combustible)\b|\bque (no )?(gast[ae]n?|consum[ea]n?) (mucho|poco|menos|demasiado|tanto)\b|\bmenos (gastan?|consumen?)\b"),
+    // «¿La Cheyenne funciona?», «¿prende?», «¿está operativo?»: cómo está.
+    (Estado, r"\b(el|la|ese|esa|este|esta|carr\w+|auto|camioneta|moto|si|ya|todavia|aun) (\w+ )?(funciona|prende|enciende|arranca|camina|rueda|anda)( bien| normal| solo)?[ ?!.]*$|\besta(n)? (operativ[oa]s?|andando|funcionando|rodando)\b"),
+    // «¿Tienen local?», «¿por dónde es?».
+    (Ubicacion, r"\bpor donde (es|queda|quedan|estan?)\b|\b(tienen?|hay|cuentan con|es|son) (un |una )?(local|patio|oficina|tienda|lugar)( fisic[oa])[ ?!.]*$|\b(tienen|cuentan con) (un |una )?(local|patio|oficina)\b|\bdonde (los|les|le|lo) (encuentro|busco|ubico)\b"),
+    // «¿Se puede ir el domingo?».
+    (Visita, r"\bse puede (ir|pasar|visitar|acercar|llegar)(l[oa]s?)?\b"),
+    // «Algo parecido»: busca otro así.
+    (Tipo, r"\b(algo|uno|una|otro|otra|alguno|alguna) (mas o menos )?(parecid|similar|semejant)[a-z]*\b|\b(algo|uno|otro) (de ese|del mismo) (estilo|tipo|porte|tamano)\b"),
+    // «Estoy viendo el live»: viene de ahí.
+    (Interes, r"\b(estoy|estaba|estamos|le estoy|los estoy|ando|aqui) (viendo|mirando|en) (el |su |tu |un |la )?(live|en vivo|vivo|tik ?tok|transmision)\b"),
+    // «Mándame todo otra vez», «vuelve a pasarme los carros».
+    (Catalogo, r"\b(mand|pas|envi|muestr|ensen|compart|reenvi)[a-z]*( me| nos)? (todo|todos|todas|todito)( (lo|los|las|el) .{0,24})? (otra vez|de nuevo|nuevamente)\b|\b(otra vez|de nuevo|nuevamente) (todo|todos los (carr|aut|vehicul)\w*|el catalogo)\b|\bvuelv(e|a|es) a (mandar|pasar|enviar|mostrar)(me|nos)? (todo|todos|los (carr|aut|vehicul)\w*|el catalogo)\b"),
+    // «Mándame todo», «páseme todos los que tenga», «qué más tienes».
+    (Catalogo, r"\b(mand|pas|envi|muestr|ensen|compart)[a-z]*( me| nos)? (todo|todos|todas|todito)( (lo|los|las|el) .{0,30})?[ .!?]*$|\bque (mas|otros|otras) (carr[a-z]* |autos |modelos )?(tienes?|tienen|hay|tendra|tendras)\b|\btodo lo que (tenga|tengas|tiene|tienes|hay|haya)\b"),
     (Catalogo, r"^ ?(y |claro |a ver )*(cual|cuales) (mas )?(tienes?|tienen|hay)[ .?!]*$"),
     // «Algo automático»: dice cómo lo quiere, no pregunta por uno.
     (Tipo, r"\b(algo|alguno|alguna|uno|una|carros?|autos?|cuales|otro) (que sea |que sean |son |es )?(automatic[oa]s?|manual(es)?|a? ?diesel)\b"),
@@ -63,6 +85,8 @@ pub(crate) const REGLAS: &[(Intencion, &str)] = &[
     // «Un jeep es lo que necesito», «una moto es lo que busco»: primero dice qué.
     (Tipo, r"\b(camionetas?|jeeps?|suvs?|furgonetas?|motos?|sedan|autos?|carr(o|ito)s?|4 ?x ?4)( \w+){0,4} (necesito|busco|ando buscando|estoy buscando|estaba buscando|quisiera|me interesa)\b"),
     // «Vengo del live», «vi su publicación», «escribo por el anuncio»: llegó por un anuncio y falta saber cuál le gustó.
+    // «Me gusta el azul», «me encanta», «está bonito»: le gustó uno. El «no me gusta» se quita aparte.
+    (Interes, r"\b(me|nos) (gusta|gustan|gusto|gustaron|encanta|encantan|encanto|agrada|agrado|llama la atencion|llamo la atencion)\b|\b(esta|estan|se ve|se ven|que) (muy |bien |super |re |full |bastante )?(bonit|lind|chever|bacan|hermos|precios[oa])\w*"),
     (Interes, r"\b((vengo|vine|llego|escribo) (de|del|por) (el |un |una |la |los |su )?(live|en vivo|tik ?tok|facebook|marketplace|anuncio|publicacion|carr\w+|auto|vehiculo)|vi (su|tu|la|el|un|una) (publicacion|anuncio|video|live|carr\w+)|(quisiera|queria|quiero|deseo) (averiguar|preguntar|consultar) (por|sobre|de) (un|el|los|sus|unos) (carr\w+|autos?|vehiculos?)|sobre los carr\w+)\b"),
     // Alguien molesto: no se le discute ni se le explica, se le pasa a una persona.
     (Queja, r"\b(reclamo\w*|queja\w*|(estoy|que|muy|bien) (molest[oa]|enojad[oa]|indignad[oa]|decepcionad[oa])|pesim[oa]s?|mala atencion|me (mintieron|enganaron|estafaron|vieron la cara)|(es|son) (un |una )?(engano|mentira)|nadie (me )?(contesta|responde)|no me (contestan|responden|atienden|hacen caso)|falta de respeto|irrespetuos\w*|denunci\w*|abogado|devuelvan (mi|el) (dinero|plata))\b"),
@@ -71,9 +95,22 @@ pub(crate) const REGLAS: &[(Intencion, &str)] = &[
     // El cliente ofrece el suyo, no busca uno.
     (Vende, r"\b((compran|compra usted|compras) (carros?|autos?|vehiculos?|motos?)|vender(lo|la)|(quiero|deseo|quisiera|busco|estoy) (vender|vendiendo)|(me |nos )?(ayudan?|ayudas|ayudeme|ayudenme|ayudame) a vender|(tengo|tenemos) (un|una|el|la|mi) .{0,30}(en venta|para vender|para la venta)|(a |en |por )(comision|consignacion)|(cuanto|que) cobran? por vender|vendo (un|una|el|la)|pongo (mi|el|la) .{0,20}en venta|(le |te )?interesa comprar(me)?|vendo mi|me (compran|compra|comprarian?) (el|la|mi|un|una))\b"),
     (Oferta, r"\b((le (doy|ofrezco|daria)|ofrezco|aceptan?|aceptaria|(lo |la )?deja(ria)? en) (unos )?(\$ ?)?(\d{3,}|\d[\d.,]*( ?mil\b|\.\d{3}))|en (\$ ?)?\d[\d.,]*( ?mil)? (se |te )?l[eo] compro)"),
+    // «¿Cuánto me daría?», «¿cuánto me cogen el mío?», «¿cambian moto por carro?»: ofrece el suyo (quinta tanda del simulacro, 24-dic).
+    (Cambio, r"^ ?(y |pero |entonces |mas o menos |como |amigo )*cuanto (me |nos )(da|daria|coge|cogeria|cogerian|reconoce|reconoceria|ofrece|ofreceria|paga|pagaria|valora|valoraria)[ ?!.]*$|\bcuanto (me |nos )?(la |lo )?(da|dan|daria|darian|co[gj]en?|coger[ií]an?|reconocen?|reconocerian?|ofrecen?|ofrecerian?|reciben?|recibirian?|pagan?|pagarian?|valoran?|valorarian?) (por |de |en |a )?(el mio|la mia|mi (carr\w*|aut\w*|moto\w*|camionet\w*|vehicul\w*))\b"),
+    (Cambio, r"\bcuanto\b.{0,28}\b(encima|de diferencia|la diferencia|tendria que (dar|poner|aumentar)|me toca(ria)? (dar|poner|aumentar))\b"),
+    (Cambio, r"\bcambi(o|a|as|an|aria|arian|amos|en|e) (una? |mi |la |el |su )?(motos?|motito|carr\w+|autos?|camionetas?|vehiculos?) (por|con) \w+"),
+    // «¿Hay promoción de Navidad?»: pide rebaja.
+    (Negociable, r"\b(promo|promocion|promociones|rebajas|remate|liquidacion)\b|\b(hay|tienen?|hacen) (alguna? |algun )?(oferta|ofertas|promo\w*|descuentos?)\b"),
+    // «2.500 por el Accent».
+    (Oferta, r"^ ?(le doy |te doy |doy |ofrezco |y |bueno |mire |amigo )*(\$ ?)?(\d{3,}|\d{1,3}[.,]\d{3}|\d[\d.,]* ?mil)( dolares| dolaritos)? (en efectivo |al contado )?(por|x) (el|la|ese|esa|este|esta) \w+"),
+    // «2.000 y nada más», «1.800, última palabra»: pone precio.
+    (Oferta, r"^ ?(le doy |te doy |doy |ofrezco |son |serian |que sean |dejemos en |en |bueno |ya |mire )*(\$ ?)?(\d{3,}|\d{1,3}[.,]\d{3}|\d[\d.,]* ?mil)( dolares| dolaritos)? ?,? ?(y )?(nada mas|no mas|nomas|ni uno mas|ni un (dolar|centavo) mas|ultima palabra|ultima oferta|y punto)[ .!]*$"),
+    (Credito, r"\b(garantes?|fiador(es)?|buro( de credito)?|historial crediticio)\b"),
     // Como se habla aquí. «¿Hacen cruce?», «le cruzo con mi moto»: dar el suyo. El Cruze es otra cosa.
     (Cambio, r"\b(hac\w+|acept\w+|recib\w+|quier\w+|cabe|seria) (el |un )?cruces?\b|\bcruces? (con|de) (mi|un|una|carr\w*|aut\w*|vehicul\w*|moto\w*)\b|\b(l[eoa]|te|se l[oa]) cruz(o|amos|aria|ariamos)\b|\bcruz(o|amos|aria) (con|mi)\b"),
     // «Hágame una atención», «¿y la yapa?», «bájele algo»: pide rebaja.
+    // «¿Me haces un precio?», «hágame un buen precio»: pide rebaja, no cuánto cuesta.
+    (Negociable, r"\b(me |nos )?(hac|hag|haz)[a-z]*( me| nos)? (un |el |algun )?(buen |mejor )?(precio|preciecito|precito|descuent\w*)\b"),
     (Negociable, r"\b(hag[ae](me|le|nos)?|haz(me)?|de(me)?|con) (una |alguna |la )?atencion(cita)?\b|\byap(a|ita)\b|\b(baj|rebaj)[ae](le|me|se) (algo|un poc\w+|mas|nomas|pues)\b"),
     (Credito, r"\b(me |nos )?(fia|fian|fiaria|fiado|fiar|al fio)\b"),
     // «¿Es bueno para carretera?», «¿qué tal sube?»: cómo anda. Se prueba en persona.
@@ -104,8 +141,8 @@ pub(crate) const FORMULAS: &[(Option<Intencion>, &str)] = &[
     (Some(Si), r"^(de ley|obvio|clarin|dele nomas|hagale( nomas)?|(diga|digame|hable|cuente|avise) nomas)\b"),
     (Some(No), r"^(nel|nones|negativo)\b"),
     (Some(Cortesia), r"^((ya )?(le |te |lo )?cache|cachado|copiado|anotado|enterado|(ya )?(le |te )?entendi)\b"),
-    (Some(Saludo), r"^(habl[ae]|que fue|q fue|quiubo|que hubo|que onda|que mas)( pues)?\b"),
-    (None, r"^(?:mi )?(?:llave(cita)?|loco|varon|nanos?|panas?|panita|brother|brou?|compadre|compa|causa|primo|joven|papi|maestro|patron|mijin)\b"),
+    (Some(Saludo), r"^(habl[ae]|que fue|q fue|quiubo|que hubo|que onda|que mas|que dices?|que cuentas?)( pues)?\b"),
+    (None, r"^(?:mi )?(?:llave(cita)?|loco|loquito|varon|nan(?:o|a|ito|ita|on)s?|panas?|panita|brother|broder|brou?|compadre|compa|causa|causita|primo|joven|papi|papito|maestro|patron|mij(?:o|a|ito|ita|in|ines)|viejito|crack|campeon|socio|parce(?:ro)?)\b"),
     (None, r"^(?:mi |mis |el |sr |sra )*(?:amig[oa]s?|amiguit[oa]|estimad[oa]s?|senor(?:a|ita)?|jefe|jefecito|hermano|herman[oa]|don|caballero|veci|vecin[oa]|bro|doctor|doc|ingeniero|inge|rey|sr|sra)\b"),
     (None, r"^(y|pues|entonces|muy bien|todo bien|usted|ud)\b"),
 ];
@@ -132,5 +169,9 @@ pub(crate) const ASUNTOS: &[(&str, &str)] = &[
     ("consumo", r"\b((cuanto|que tanto|mucho|mucha) (gasta|consume|rinde|gasolina)|gasta much[oa]|consumo|rendimiento|(por|x) galon)\b"),
     ("origen", r"\b(ensamblad[oa]|importad[oa]|donde lo ensamblaron)\b"),
     ("arreglos", r"\b(remarcad[oa]|repintad[oa]|repotenciad[oa]|volcad[oa]|inundad[oa]|motor (es |esta )?(original|reparado|cambiado|abierto)|original (el|la|de) (motor|caja)|caja (original|reparada|cambiada))\b"),
+    ("repuestos", r"\brepuestos?\b"),
+    ("demora", r"\b(cuanto|que tiempo|cuantos dias) (tiempo )?(se )?(demora|demoran|tarda|tardan|dura|duran|toma)n? (el |en el |la |los |en )?(traspaso|tramite|papeles|notaria|entrega\w*)\b"),
+    ("cupo", r"\b(para|de) (7|8|9|10|11|12|siete|ocho|nueve|diez) (personas|pasajeros|asientos|puestos|plazas)\b"),
+    ("equipo", r"\bfull( ?(equipo|extras?))?\b|\b(que|cual) equipamiento\b|\btodo electrico\b"),
     ("legal", r"\b(embargos?|gravamen\w*|prohibicion\w*|reserva de dominio|numero de (chasis|motor|serie))\b"),
 ];

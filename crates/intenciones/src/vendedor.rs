@@ -30,7 +30,7 @@ fn oir(p: &str) -> Oido {
 }
 
 static CARO: LazyLock<Oido> = LazyLock::new(|| {
-    oir(r"\b(muy|bien|demasiado|medio|un poco|un poquito|algo|tan|super|bastante|mas|esta|estan|es|parece|hace|veo|sale) car[oa]s?\b|\bcarisim[oa]s?\b|\b(precio|valor) (esta |es |me parece )?(muy |bien |demasiado )?(elevado|alto)\b|\b(muy|demasiado) (elevado|alto) (el|de) precio\b|\b(mucha|demasiada) (plata|platita)\b|\bmucho dinero\b|\bno me alcanza\w*\b|\bno (tengo|cuento con) (el |la )?(dinero|plata|platita|efectivo) complet[oa]\b|\bno (me )?completo\b|\bme falta(n|ria|rian)? (plata|platita|dinero|un poco|un poquito|\d+)\b|\bno (tengo|cuento con|llego a|dispongo de) (tanto|tanta|esa (cantidad|plata)|ese (dinero|presupuesto|valor|monto|precio))\b|\b(pero|aunque) (\w+ )?car[oa]s?\b|\bcort[oa] de (plata|platita|dinero|presupuesto|efectivo)\b|\bfuera de(l| mi| nuestro)? (presupuesto|alcance)\b|\bse (me |nos )?(sale|va|pasa) de(l| mi| las| mis) (presupuesto|manos)\b")
+    oir(r"\bno (tendria|tuviera|tendriamos) (todo |completo )?(el |la )?(dinero|plata|platita|efectivo|valor)\b|\b(muy|bien|demasiado|medio|un poco|un poquito|algo|tan|super|bastante|mas|esta|estan|es|parece|hace|veo|sale) car[oa]s?\b|\bcarisim[oa]s?\b|\b(precio|valor) (esta |es |me parece )?(muy |bien |demasiado )?(elevado|alto)\b|\b(muy|demasiado) (elevado|alto) (el|de) precio\b|\bque car[oa]s? (venden?|esta|estan|es|son|sale|salen|me parece|sus|los|las|todo)\b|^ ?(uy |huy |no |uf |ay )*que car[oa]s?[ !.]*$|\bno (vale|valen|cuesta) (ni|eso|tanto|esa plata)\b|\b(se pasan?|exagerad\w*|una exageracion|estan? loc\w+)\b.{0,24}\bprecio|\bprecio\w* (exagerad\w*|inflad\w*)\b|\b(mucha|demasiada) (plata|platita)\b|\bmucho dinero\b|\bno me alcanza\w*\b|\bno (tengo|cuento con) (el |la )?(dinero|plata|platita|efectivo) complet[oa]\b|\bno (me )?completo\b|\bme falta(n|ria|rian)? (plata|platita|dinero|un poco|un poquito|\d+)\b|\bno (tengo|cuento con|llego a|dispongo de) (tanto|tanta|esa (cantidad|plata)|ese (dinero|presupuesto|valor|monto|precio))\b|\b(pero|aunque) (\w+ )?car[oa]s?\b|\bcort[oa] de (plata|platita|dinero|presupuesto|efectivo)\b|\bfuera de(l| mi| nuestro)? (presupuesto|alcance)\b|\bse (me |nos )?(sale|va|pasa) de(l| mi| las| mis) (presupuesto|manos)\b")
 });
 static NO_CARO: LazyLock<Oido> = LazyLock::new(|| oir(r"\bno (\w+ ){0,2}(muy |tan |mas )?car[oa]s?\b|\bcuanto (es|esta|sale)|\b(mas|menos) caro que\b|\bpor ?que (esta |es )?(tan |muy )?car[oa]\b"));
 
@@ -66,12 +66,12 @@ static ENVIO: LazyLock<Oido> = LazyLock::new(|| {
 });
 /// «Soy de Ambato, ¿me lo puede enviar?»: solo si ya se sabe que es de otra ciudad, o si lo que se envía es «lo».
 static ENVIEN: LazyLock<Oido> = LazyLock::new(|| {
-    oir(r"\bme l[oa] (puede|pueden|puedes|podria|podrian|podrias) (enviar|mandar|entregar|traer|hacer llegar)\b|\b(enviar|mandar|entregar|traer)(melo|mela)\b|\bme (puede|pueden|puedes|podria|podrian|podrias) (enviar|mandar|entregar)( el carr\w+| el auto| el vehiculo)? ?[?]*$")
+    oir(r"\bme l[oa]s? (puede|pueden|puedes|podria|podrian|podrias) (enviar|mandar|entregar|traer|llevar|hacer llegar)\b|\b(enviar|mandar|entregar|traer|llevar)(melo|mela)\b|\bme (puede|pueden|puedes|podria|podrian|podrias) (enviar|mandar|entregar)( el carr\w+| el auto| el vehiculo)? ?[?]*$|\bme l[oa] (envian|mandan|traen|llevan|entregan|traes|llevas|entregas|trae|lleva|entrega)\b|\bque me l[oa] (envien|manden|traigan|lleven|entreguen|envie|mande|traiga|lleve|entregue)\b")
 });
 /// «Lo puedo llevar hasta Loja»: lo lleva él.
 static LO_LLEVA_EL: LazyLock<Oido> = LazyLock::new(|| oir(r"\b(puedo|podre|voy a|quiero|quisiera|yo) (\w+ )?(llevar|traer|mandar|enviar)\w*\b|\b(lo|la) (llevo|llevaria|traigo)\b"));
 static CUANTO_ENVIO: LazyLock<Oido> = LazyLock::new(|| {
-    oir(r"\b(cuanto|que) (cuesta|sale|vale|cobran?|costo|precio|valor|seria|es)( \w+){0,4} (envio|entrega|flete|traslado|enviar\w*|entregar\w*|traer\w*|mandar\w*|llevar\w*)\b|\b(costo|precio|valor) del? (el |la )?(envio|entrega|flete|traslado)\b|\b(envio|flete|entrega|traslado) (cuanto|que (precio|costo|valor))\b")
+    oir(r"\b(cuanto|que) (cuesta|sale|vale|cobran?|costo|precio|valor|seria|es)( \w+){0,4} (envio|entrega|flete|traslado|grua|enviar\w*|entregar\w*|traer\w*|mandar\w*|llevar\w*|envien?|entreguen?|traigan?|manden?|lleven?)\b|\b(costo|precio|valor) del? (el |la )?(envio|entrega|flete|traslado)\b|\b(envio|flete|entrega|traslado) (cuanto|que (precio|costo|valor))\b|\bcuanto\b.{0,24}\bpuest[oa] (aca|aqui|alla|en \w+)\b|\bpuest[oa] (aca|aqui|en \w+)\b.{0,16}\bcuanto\b|\bcuanto (me )?(cobra\w*|cuesta|sale|saldria|vale) (por )?(la |el )?(llev|tra[ei]|mand|envi|movilizaci)\w*")
 });
 
 /// «¿Me lo puede enviar?», de quien ya dijo que es de otra ciudad.
@@ -92,7 +92,7 @@ pub fn cuanto_envio(texto: &str) -> bool {
 
 /// «¿Con tarjeta puedo diferir?», «¿a cuotas con la tarjeta?». El crédito con la casa es otra cosa.
 pub fn difiere(texto: &str) -> bool {
-    static R: LazyLock<Oido> = LazyLock::new(|| oir(r"\b(diferi\w*|diferid\w*)\b|\b(cuotas|meses|plazos) (con|en) (la |una )?tarjeta\b|\btarjeta .{0,24}(cuotas|meses|plazos)\b|\btarjetas? de credito\b"));
+    static R: LazyLock<Oido> = LazyLock::new(|| oir(r"\b(diferi\w*|diferid\w*)\b|\b(cuotas|meses|plazos) (con|en) (la |una )?tarjeta\b|\btarjeta .{0,24}(cuotas|meses|plazos)\b|\btarjetas? de credito\b|\b\d+ (meses|cuotas) (sin|con) interes\w*\b|\bsin intereses\b"));
     R.is_match(&normalizar(texto))
 }
 
@@ -127,6 +127,20 @@ pub fn no_le_gusto(texto: &str) -> bool {
 pub fn pregunta_si_es_usado(texto: &str) -> bool {
     static R: LazyLock<Oido> = LazyLock::new(|| oir(r"\b(son|es|sera|seran) (todos |todas )?((carros?|autos?|vehiculos?) )?(usad[oa]s?|nuev[oa]s?|seminuev[oa]s?|de segunda( mano)?|de paquete|de agencia)[ ?!.]*$"));
     texto.contains('?') && R.is_match(&normalizar(texto))
+}
+
+/// «Se me eliminaron todos los mensajes», «se me reinició el WhatsApp», «no me salen las fotos»: ya no tiene lo que se le mandó (un cliente real, 24-dic).
+pub fn perdio_los_mensajes(texto: &str) -> bool {
+    static R: LazyLock<Oido> = LazyLock::new(|| {
+        oir(r"\bse (me |nos )?(elimin|borr|perd|fue|fueron)\w* .{0,20}(mensajes?|chats?|conversacion(es)?|fotos?|todo|informacion|catalogo|whats?a?pp?|watsa?pp?)\b|\b(whats?a?pp?|watsa?pp?|wasap|telefono|celular|cel) .{0,12}(reinici|resete|formate|dan|borr|elimin)\w*\b|\b(reinici|resete|formate|desinstal|cambi)\w* (el |mi |de )?(whats?a?pp?|watsa?pp?|wasap|telefono|celular|cel|equipo)\b|\b(borre|elimine|perdi) (sin querer |por error )?(los|las|el|la|todos?|todas?|mis)\b.{0,14}(mensajes?|chats?|conversacion|fotos?|catalogo|informacion)\b|\bya no (tengo|me salen?|me aparecen?|puedo ver) (los|las|el|sus|esos|esas) (mensajes?|fotos?|catalogo|carr\w+)\b")
+    });
+    R.is_match(&normalizar(texto))
+}
+
+/// «Por escrito, por favor», «no puedo oír audios»: quiere leerlo.
+pub fn lo_quiere_escrito(texto: &str) -> bool {
+    static R: LazyLock<Oido> = LazyLock::new(|| oir(r"\b(por|es|en) escrito\b|\bescrito (por favor|mejor)\b|\bno (puedo|alcanzo a|logro) (oir|escuchar)\w*\b.{0,20}\b(audio|nota)s?\b|\b(escribame|escribeme|escribamelo|escribemelo) (mejor|por favor)\b|\bmejor (escribame|escribeme|por texto|escrito)\b"));
+    R.is_match(&normalizar(texto))
 }
 
 /// «Mi esposo le escribe», «mi papá le va a llamar».
@@ -175,10 +189,10 @@ pub fn ya_lo_vio(texto: &str) -> bool {
     R.is_match(&t) && !["anuncio", "publicac", "video", "live", "marketplace", "facebook", "tiktok", "foto"].iter().any(|x| t.contains(x)) && !encontro_cerrado(texto)
 }
 
-/// «Mi mecánico dice que tiene una fuga», «bota aceite»: lo revisó y le halló algo.
+/// «Mi mecánico dice que tiene una fuga», «bota aceite»: lo revisó y le halló algo. «Tiene un golpe» se ve en la foto: eso es `ve_un_dano`.
 pub fn le_hallo_algo(texto: &str) -> bool {
     static R: LazyLock<Oido> = LazyLock::new(|| {
-        oir(r"\bmecanico (me )?(dijo|dice|vio|encontro|hallo|comento)\b|\b(tiene|le vi|le vimos|le encontre|le note) (una |un |bastante |mucha )?(fuga|goteo|gotera|ruido|golpe|falla|oxido|humo)\w*\b|\b(bota|quema|consume|gotea) (aceite|agua|humo)\b|\b(se calienta|recalienta)\b")
+        oir(r"\bmecanico (me )?(dijo|dice|vio|encontro|hallo|comento)\b|\btiene (una |un |bastante |mucha )?(fuga|goteo|gotera|ruido|falla|humo)\w*\b|\b(le vi|le vimos|le encontre|le note) (una |un |bastante |mucha )?(fuga|goteo|gotera|ruido|golpe|falla|oxido|humo)\w*\b|\b(bota|quema|consume|gotea) (aceite|agua|humo)\b|\b(se calienta|recalienta)\b")
     });
     R.is_match(&normalizar(texto)) && !texto.contains('?')
 }
@@ -204,12 +218,54 @@ pub fn nadie_le_contesta(texto: &str) -> bool {
     static R: LazyLock<Oido> = LazyLock::new(|| oir(r"\b(nadie (me )?(contesta|responde|atiende)|no me (contestan?|responden?|contestas|respondes)|(sigo|estoy) esperando( su| la)? respuesta|por ?que no (me )?(contesta|contestan|responde|responden))\b"));
     let t = normalizar(texto);
     // Con un reclamo de verdad lo atiende una persona.
-    R.is_match(&t) && !["pesim", "mala atencion", "reclam", "queja", "denunc", "estafa", "abogad"].iter().any(|x| t.contains(x))
+    // «Si se me daña la caja, ¿no me responden?»: pregunta por la garantía.
+    R.is_match(&t) && !["si se ", "si sale ", "garantia", "pesim", "mala atencion", "reclam", "queja", "denunc", "estafa", "abogad"].iter().any(|x| t.contains(x))
+}
+
+/// «¿Le mando fotos?», «ya le paso unas fotos de mi carro»: las manda él. No las pide.
+pub fn las_manda_el(texto: &str) -> bool {
+    static R: LazyLock<Oido> = LazyLock::new(|| oir(r"\b(le|te|les) (mando|envio|paso|comparto|puedo mandar|puedo enviar|puedo pasar|voy a mandar|voy a enviar) (l[oa]s |unas |mis |algunas )?(fotos?|fotitos|videos?)\b|\bquiere que (le|les|te) (mande|envie|pase) (l[oa]s |unas )?(fotos?|fotitos|videos?)\b"));
+    R.is_match(&normalizar(texto))
+}
+
+/// «Qué pésima atención», «me dejan en visto», «cuánto más tengo que esperar»: se queja de cómo se le atiende. Se le piden disculpas y se le atiende ya. Un reclamo
+/// de verdad (una estafa, un abogado, que le devuelvan la plata) es de una persona.
+pub fn molesto_por_la_atencion(texto: &str) -> bool {
+    static R: LazyLock<Oido> = LazyLock::new(|| {
+        oir(r"\b(pesim[oa]|mal[oa]|fatal|que mal[oa]?) (la )?(atencion|servicio|trato)\b|\b(atencion|servicio) (es |esta |tan |muy )?(pesim[oa]|mal[oa]|fatal)\b|\bnadie (me |nos )?(contesta|responde|atiende|hace caso)\b|\bno (me |nos )?(contestan|responden|atienden|hacen caso)\b|\b(me |nos )?(dejan?|dejaron|dejo) en visto\b|\b(cuanto|hasta cuando) (mas |tiempo )*(tengo que |hay que |voy a )?esper\w+\b")
+    });
+    let t = normalizar(texto);
+    R.is_match(&t) && !["reclam", "denunc", "estafa", "abogad", "devuelv", "enganar", "mintier", "mentir"].iter().any(|x| t.contains(x))
+}
+
+/// «Ya me mandaron eso tres veces», «otra vez lo mismo»: se cansó de recibir lo mismo.
+pub fn ya_se_lo_mandamos(texto: &str) -> bool {
+    static R: LazyLock<Oido> = LazyLock::new(|| {
+        oir(r"\b(ya )?(me |nos )(l[oa]s? )?(mand|envi|pas)\w+ (eso |esos |esas |esto |lo mismo |las mismas |los mismos |lo |ya )*\d+ veces\b|\b(lo mismo|las mismas( fotos)?|los mismos( carr\w+)?) (otra vez|de nuevo)\b|\b(otra vez|de nuevo) (lo mismo|las mismas|los mismos)\b|\bya (me|nos) (mand|envi|pas)\w+ (eso|esos|esas|todo eso|lo mismo|las mismas|los mismos)\b|\bya (l[oa]s? )?(vi|tengo) (eso|todo eso|esas fotos|esos carr\w+)\b")
+    });
+    R.is_match(&normalizar(texto)) && !texto.contains('?')
+}
+
+/// «¿Cuál me recomienda para uber?»: para qué lo quiere. Ya lo dijo: «depende para qué lo necesitas» sería no haberlo leído (24-dic).
+pub fn para_que_lo_quiere(texto: &str) -> Option<&'static str> {
+    let t = format!(" {} ", crate::limpiar(texto));
+    let hay = |v: &[&str]| v.iter().any(|x| t.contains(x));
+    if hay(&[" uber ", " taxi ", " indrive ", " indriver ", " cabify ", " didi ", " trabaj", " camello ", " camellar ", " negocio ", " entregas ", " repartir ", " delivery ", " vender ", " mercaderia "]) {
+        Some("trabajar")
+    } else if hay(&[" familia", " ninos ", " hijos ", " bebe ", " wawas ", " guaguas ", " esposa "]) {
+        Some("la familia")
+    } else if hay(&[" campo ", " finca ", " hacienda ", " montana ", " lodo ", " tercer orden ", " lastre ", " caminos ", " sierra ", " oriente "]) {
+        Some("el campo")
+    } else if hay(&[" universidad ", " estudi", " primer carr", " aprender ", " aprendiendo ", " ciudad ", " diario "]) {
+        Some("la ciudad")
+    } else {
+        None
+    }
 }
 
 /// «¿Aceptan cheque?», «¿y por transferencia?»: otra forma de pagar.
 pub fn otra_forma_de_pago(texto: &str) -> bool {
-    static R: LazyLock<Oido> = LazyLock::new(|| oir(r"\b(cheques?|paypal|zelle|cripto\w*|bitcoin|western union)\b|\b(aceptan?|reciben?|puedo|se puede|con|por|y)( pagar)?( con| por)? (la |una )?transferencias?\b"));
+    static R: LazyLock<Oido> = LazyLock::new(|| oir(r"\b(cheques?|paypal|zelle|cripto\w*|bitcoin|western union)\b"));
     R.is_match(&normalizar(texto)) && !habla_de_pago(texto)
 }
 
@@ -250,7 +306,25 @@ pub fn desconfia(texto: &str) -> bool {
 /// «¿Cuál me recomienda?», «¿cuál es mejor?».
 pub fn pide_consejo(texto: &str) -> bool {
     static R: LazyLock<Oido> = LazyLock::new(|| {
-        oir(r"\b(cual|que|cuales) (\w+ )?(me |nos |le |les )?(recomiend\w*|recomendari\w*|aconsej\w*|convien\w*|convendria\w*|sugier\w*)\b|\bcual (de .{1,16} )?(es|seria|esta|sale|saldria) (el |la )?mejor\b|\b(recomiend[ae]me|aconsej[ae]me)\b|\bcual (me llevo|me compro|compraria usted|escogeria usted)\b")
+        oir(r"\b(cual|que|cuales) (\w+ )?(me |nos |le |les )?(recomiend\w*|recomendari\w*|aconsej\w*|convien\w*|convendria\w*|sugier\w*)\b|\bcual (de .{1,16} )?(es|seria|esta|sale|saldria) (el |la )?mejor\b|\b(recomiend[ae]me|aconsej[ae]me)\b|\bcual (me llevo|me compro|compraria usted|escogeria usted)\b|\bcomo asesor\b|\b(digame|dime|diga) la verdad\b|\b(sale|sera|saldra|es) (muy |bien )?buen[oa] ?(carr\w+|auto|compra|opcion|modelo)?[ ?!.]*$|\b(me conviene|vale la pena)\b|\b(que me dice|que opina|que piensa|que tal le parece|que dice usted|su opinion) (de |del |sobre |de la )?(ese|esa|este|esta|el|la|los|las|usted)?\b|\bes (un )?(buen|buena|bueno) (auto|carro|carrito|vehiculo|maquina|opcion|compra)\b|\b(es|sera|seria) mejor (el|la|ese|esa|este|esta|un)\b|\bvale la pena\b|\bme conviene\b|\bentre (esos|estos|los) dos\b.{0,20}\b(cual|mejor)\b")
+    });
+    // «Es mejor el lunes» habla del día.
+    let t = normalizar(texto);
+    R.is_match(&t) && !["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo", "manana"].iter().any(|d| t.contains(&format!("mejor el {d}")))
+}
+
+/// «Ese tiene un golpe de aquel lado», «está chocado ahí»: ve un detalle en la foto y lo dice, sin preguntar qué es (un cliente real, 24-dic).
+pub fn ve_un_dano(texto: &str) -> bool {
+    static R: LazyLock<Oido> = LazyLock::new(|| {
+        oir(r"\b(tiene|veo|se ve|se le ve|noto|esta|viene) (un |una |ese |esa |este |esta |unos |algo |medio |bien |como )*(dano|danad[oa]|golpe|golpead[oa]|golpecito|choque|chocad[oa]|ray[oa]n\w*|rayad[oa]|abollad\w*|deterioro|deteriorad[oa]|oxido|oxidad[oa]|hundid[oa]|topad[oa]|despintad[oa]|parchad[oa]|roto|rota|trizad[oa])\b")
+    });
+    R.is_match(&normalizar(texto)) && !texto.contains('?')
+}
+
+/// «Una foto de lo interno», «cómo está por dentro», «el motor»: lo que las fotos del catálogo casi nunca enseñan.
+pub fn pide_verlo_por_dentro(texto: &str) -> bool {
+    static R: LazyLock<Oido> = LazyLock::new(|| {
+        oir(r"\b(foto|fotos|fotito|fotitos|imagen|imagenes|ver|verle|vista|vistas|muestr\w+|ensen\w+)\b.{0,30}\b(interno|interna|interior|adentro|por dentro|tablero|asientos?|tapiceria|motor|maletero|cajuela|cabina por)\b|\bpor dentro\b")
     });
     R.is_match(&normalizar(texto))
 }
@@ -326,16 +400,20 @@ mod pruebas {
     use super::*;
 
     /// Lo que lo reconoce y las frases que prueban.
-    type Casos = [(fn(&str) -> bool, &'static [&'static str]); 31];
+    type Casos = [(fn(&str) -> bool, &'static [&'static str]); 35];
 
     #[test]
     fn reconoce_lo_que_un_vendedor_contesta() {
         let si: Casos = [
+            (perdio_los_mensajes, &["no alcance a verlos se me borro todos los chats", "se me borraron las fotos", "se me reinició el whatsapp", "cambié de celular", "borré el chat sin querer", "ya no me salen las fotos", "se me perdió el catálogo"]),
+            (ve_un_dano, &["Ese tiene un golpe de aquel lado", "está chocado de ese lado", "veo que está rayado", "el corsa tiene ese deterioro"]),
+            (pide_verlo_por_dentro, &["me regala una foto de lo interno del renolt", "mándeme fotos del motor", "quiero ver los asientos", "una fotito del tablero"]),
+            (lo_quiere_escrito, &["mejor por escrito porfa", "me puede explicar por escrito", "no puedo oír audios", "escríbame mejor"]),
             (llega_tarde, &["voy a llegar un poquito tarde", "me demoro unos 20 minutos", "hay mucho tráfico amigo", "llego un poco atrasado"]),
             (sigue_ahi, &["seguro lo tiene todavía?", "para no ir en vano", "todavía lo tiene?", "no lo han vendido?"]),
             (precio_real, &["los precios del anuncio son de verdad?", "ese precio es de verdad?"]),
             (desconfia, &["no es estafa?", "es seguro el pago? dicen que a veces no cumplen", "es de comfianza?", "son de confianza?", "no me vaya a estafar"]),
-            (pide_consejo, &["kual me recomienda", "cuál me recomienda?", "qué carro me conviene", "cuál de los dos es mejor?", "recomiéndeme uno"]),
+            (pide_consejo, &["usted cómo asesor qué me dice sobre ese renault, es buen auto o es mejor el corsa", "vale la pena ese carro?", "qué opina del twingo", "kual me recomienda", "cuál me recomienda?", "qué carro me conviene", "cuál de los dos es mejor?", "recomiéndeme uno"]),
             (pide_parecidos, &["qué otro tiene parecido", "tiene algo similar?"]),
             (para_quien, &["es para mi hija que está aprendiendo a manejar", "busco algo para trabajar", "sería mi primer carro"]),
             (pide_video, &["tiene bideo del carro", "tiene un videito?", "quisiera ver un videito de ese carro", "me puede mandar un video", "grábeme el motor"]),
@@ -358,10 +436,10 @@ mod pruebas {
             (habla_de_pago, &["a qué cuenta le deposito?", "ya le hice la transferencia", "le envío el comprobante", "me da el número de cuenta"]),
             (quiere_probarlo, &["se puede probar?", "puedo dar una vuelta en el carro?"]),
             (ya_lo_vio, &["ayer fui a ver el forsa", "el sábado estuve en su patio"]),
-            (le_hallo_algo, &["mi mecánico dice que tiene una fuga", "le vi que bota aceite"]),
+            (le_hallo_algo, &["mi mecánico dice que tiene una fuga", "le vi que bota aceite", "le vi un golpe", "tiene un ruido"]),
             (nos_recuerda, &["pero usted me dijo que tenía fuga de aceite", "no que estaba dañada la caja?", "me comentaron que toca arreglarle el motor"]),
             (nadie_le_contesta, &["nadie me contesta", "por qué no me responden"]),
-            (otra_forma_de_pago, &["aceptan cheque?", "y por transferencia?"]),
+            (otra_forma_de_pago, &["aceptan cheque?", "y con paypal?"]),
         ];
         for (n, (es, frases)) in si.iter().enumerate() {
             for t in *frases {
@@ -369,11 +447,15 @@ mod pruebas {
             }
         }
         let no: Casos = [
+            (perdio_los_mensajes, &["se me hizo tarde", "me gustaron las fotos", "quiero cambiar de carro", "cambié de opinión", "se me fue la plata", "perdí el bus"]),
+            (ve_un_dano, &["tiene algún golpe?", "está dañado el compresor?", "tiene aire", "me gusta ese"]),
+            (pide_verlo_por_dentro, &["mándeme fotos", "qué motor tiene", "quiero ver el carro"]),
+            (lo_quiere_escrito, &["le escribo mañana", "escríbame", "ya le escuché el audio"]),
             (llega_tarde, &["voy en la tarde", "llego más tarde", "voy el sábado en la tarde", "hoy en la tarde paso"]),
             (sigue_ahi, &["lo tiene en rojo?", "tiene fotos?", "no lo vendo"]),
             (precio_real, &["qué precio tiene?", "me da el precio de verdad me interesa"]),
             (desconfia, &["me estafaron en otro patio", "quiero verlo en serio"]),
-            (pide_consejo, &["cuál es el precio?", "cuál tiene?", "me interesa el mejor"]),
+            (pide_consejo, &["es mejor el sábado", "es buen precio?", "cuál es el precio?", "cuál tiene?", "me interesa el mejor"]),
             (pide_parecidos, &["qué otro tiene?"]),
             (para_quien, &["es para parte de pago", "Tu Primer Carro", "para mañana", "es para el cambio"]),
             (pide_video, &["vi su video en tiktok", "vengo del video", "sale en el video que subió"]),
@@ -396,7 +478,7 @@ mod pruebas {
             (habla_de_pago, &["de cuánto es el pago?", "cuenta de facebook", "me doy cuenta"]),
             (quiere_probarlo, &["puedo probar suerte otro día", "ya lo probé"]),
             (ya_lo_vio, &["ayer vi su anuncio", "el sábado voy a verlo"]),
-            (le_hallo_algo, &["voy con mi mecánico", "bota aceite?"]),
+            (le_hallo_algo, &["voy con mi mecánico", "bota aceite?", "Ese tiene un golpe de aquel lado", "tiene óxido abajo"]),
             (nos_recuerda, &["me dijo que vaya mañana", "mi mecánico me dijo que tiene una fuga", "tiene fallas?", "me dijo que es automático"]),
             (nadie_le_contesta, &["pésima atención, nadie me contesta", "ya me contestaron", "me puede contestar algo"]),
             (otra_forma_de_pago, &["ya le hice la transferencia", "con tarjeta?"]),

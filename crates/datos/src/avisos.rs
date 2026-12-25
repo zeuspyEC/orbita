@@ -76,7 +76,7 @@ pub async fn de_la_conversacion(base: &PgPool, empresa: i64, conversacion: i64) 
     .await
 }
 
-/// Un video o una llamada: se le dijo que sí al cliente y le toca al dueño.
+/// Un video, unas fotos o una llamada: se le dijo que sí al cliente y le toca al dueño.
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
 pub struct Prometido {
     pub aviso: i64,
@@ -86,14 +86,15 @@ pub struct Prometido {
     pub creado: i64,
 }
 
-/// Los del último día que nadie ha cumplido. Para un video no basta con escribirle: tiene que mandarlo, o decirle algo de él.
+/// Los del último día que nadie ha cumplido. Para un video o unas fotos no basta con escribirle: tiene que mandarlos, o decirle algo de eso.
 pub async fn sin_cumplir(base: &PgPool, empresa: i64) -> sqlx::Result<Vec<Prometido>> {
     sqlx::query_as(
         "SELECT a.id AS aviso, coalesce(k.nombre, c.nombre) AS cliente, a.texto, extract(epoch FROM a.creado_en)::bigint AS creado
          FROM avisos a JOIN conversaciones c ON c.id = a.conversacion_id LEFT JOIN contactos k ON k.id = c.contacto_id
-         WHERE a.empresa_id = $1 AND NOT c.de_prueba AND k.ignorado IS NULL AND a.creado_en > now() - interval '1 day' AND (a.texto LIKE 'Quiere un video de %' OR a.texto LIKE 'Pide que lo llames%')
+         WHERE a.empresa_id = $1 AND NOT c.de_prueba AND k.ignorado IS NULL AND a.creado_en > now() - interval '1 day' AND (a.texto LIKE 'Quiere un video de %' OR a.texto LIKE 'Pide que lo llames%' OR a.texto LIKE 'Quiere fotos de cómo%' OR a.texto LIKE 'Quiere más fotos de %' OR a.texto LIKE 'Te llamó y no%')
            AND NOT EXISTS (SELECT 1 FROM mensajes h WHERE h.conversacion_id = a.conversacion_id AND h.propio AND NOT h.automatico AND h.tipo <> 'aviso' AND h.recibido_en > a.creado_en
-                 AND (a.texto LIKE 'Pide%' OR h.tipo = 'video' OR h.texto ILIKE '%video%'))
+                 AND (a.texto LIKE 'Pide%' OR a.texto LIKE 'Te llamó%' AND NOT (h.tipo = 'texto' AND en_blanco(h.texto))
+                      OR a.texto LIKE 'Quiere un video%' AND (h.tipo = 'video' OR h.texto ILIKE '%video%') OR a.texto LIKE '%fotos de%' AND (h.tipo IN ('imagen', 'video') OR h.texto ILIKE '%foto%')))
          ORDER BY a.id LIMIT 20",
     )
     .bind(empresa)

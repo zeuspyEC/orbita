@@ -438,13 +438,16 @@ pub struct Caso {
     pub de_prueba: bool,
     /// Contesta, citándola, algo que Órbita le preguntó.
     pub contesta_pregunta: bool,
+    /// Segundos desde lo último que le escribió una persona del negocio. `None`: no le ha escrito ninguna en estas horas.
+    pub persona_hace: Option<i64>,
 }
 
 /// Por qué se calló con un cliente que ya atendía alguien. Si esa persona no vuelve, se retoma.
 pub const ATENDIDO: &str = "Lo está atendiendo una persona";
 
 pub(crate) const DATOS: &str = "NOT EXISTS (SELECT 1 FROM mensajes m WHERE m.conversacion_id = c.id AND m.propio AND m.tipo <> 'aviso') AS primero,
-     EXISTS (SELECT 1 FROM mensajes m WHERE m.conversacion_id = c.id AND m.propio AND NOT m.automatico AND m.tipo <> 'aviso'
+     -- Un mensaje en blanco del teléfono no es nadie atendiendo.
+     EXISTS (SELECT 1 FROM mensajes m WHERE m.conversacion_id = c.id AND m.propio AND NOT m.automatico AND m.tipo <> 'aviso' AND NOT (m.propio AND m.tipo = 'texto' AND en_blanco(m.texto))
              AND m.enviado_en > now() - make_interval(mins => f.pausa)
              -- Con la hora de esta PC: la de WhatsApp viene en segundos enteros.
              AND m.recibido_en > coalesce(c.retomada_en, 'epoch')) AS atendido,
@@ -454,26 +457,31 @@ pub(crate) const DATOS: &str = "NOT EXISTS (SELECT 1 FROM mensajes m WHERE m.con
      k.etapa, coalesce(modo_chat(c.automatico, c.lista_id, f.modo) = 'respondiendo', false) AS responde,
      extract(epoch FROM now() - u.recibido_en)::bigint AS edad, c.de_prueba,
      c.de_prueba AND u.cita_a IS NOT NULL AND (EXISTS (SELECT 1 FROM preguntas p WHERE p.empresa_id = c.empresa_id AND p.aviso = u.cita_a)
-       OR EXISTS (SELECT 1 FROM trato_pagos p WHERE p.empresa_id = c.empresa_id AND p.aviso = u.cita_a)) AS contesta_pregunta";
+       OR EXISTS (SELECT 1 FROM trato_pagos p WHERE p.empresa_id = c.empresa_id AND p.aviso = u.cita_a)) AS contesta_pregunta,
+     (SELECT extract(epoch FROM now() - max(m.recibido_en))::bigint FROM mensajes m WHERE m.conversacion_id = c.id AND m.propio AND NOT m.automatico AND m.tipo <> 'aviso' AND NOT (m.propio AND m.tipo = 'texto' AND en_blanco(m.texto))
+             AND m.enviado_en > now() - interval '12 hours') AS persona_hace";
 /// Espera a una persona, salvo que Órbita ya haya retomado la conversación después de pedirla.
 const ESPERA_PERSONA: &str = "(c.ayuda IS NOT NULL AND coalesce(c.retomada_en, 'epoch') < c.ayuda_en
      AND NOT EXISTS (SELECT 1 FROM mensajes h WHERE h.conversacion_id = c.id AND h.propio
-       AND NOT h.automatico AND h.tipo <> 'aviso' AND h.recibido_en > c.ayuda_en))";
+       AND NOT h.automatico AND h.tipo <> 'aviso' AND NOT (h.tipo = 'texto' AND en_blanco(h.texto)) AND h.recibido_en > c.ayuda_en))";
 /// Con menos de esto ni la pregunta más clara se contesta: puede venir otra línea.
 const MINIMO: &str = "least(f.espera, 5)";
 pub(crate) const DE_QUIEN: &str = "FROM flujos f JOIN conversaciones c ON c.empresa_id = f.empresa_id
      JOIN conexiones x ON x.empresa_id = c.empresa_id AND x.id = c.conexion_id
      LEFT JOIN contactos k ON k.empresa_id = c.empresa_id AND k.id = c.contacto_id
      CROSS JOIN LATERAL (SELECT id, propio, automatico, origen, enviado_en, recibido_en, estado_entrega, reaccion, cita_a FROM mensajes m
-        WHERE m.conversacion_id = c.id AND m.tipo <> 'aviso' ORDER BY enviado_en DESC NULLS LAST, id DESC LIMIT 1) u";
-const VALE: &str = "coalesce(modo_chat(c.automatico, c.lista_id, f.modo) <> 'apagado', false) AND c.tipo = 'individual' AND x.canal = 'whatsapp' AND k.ignorado IS NULL
+        WHERE m.conversacion_id = c.id AND m.tipo <> 'aviso' AND NOT (m.propio AND m.tipo = 'texto' AND en_blanco(m.texto)) ORDER BY enviado_en DESC NULLS LAST, id DESC LIMIT 1) u";
+const VALE: &str = "coalesce(modo_chat(c.automatico, c.lista_id, f.modo) <> 'apagado', false) AND c.tipo = 'individual' AND x.canal = 'whatsapp'
+     -- A quien solo buscaba crédito se le dijo «cuando cuentes con el efectivo me escribes»: si vuelve a escribir, se le lee.
+     AND (k.ignorado IS NULL OR (k.ignorado = 'solo_credito' AND u.recibido_en > k.ignorado_en))
      AND NOT EXISTS (SELECT 1 FROM decisiones d WHERE d.mensaje_id = u.id)";
 
 /// Mensajes de clientes sin contestar. Solo los recientes: lo que llegó con Órbita apagada lo ve una persona.
 pub async fn pendientes(base: &PgPool) -> sqlx::Result<Vec<Caso>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT c.empresa_id, c.id AS conversacion_id, u.id AS mensaje_id, false AS rescate, {DATOS} {DE_QUIEN}
-         WHERE {VALE} AND NOT c.entregada AND NOT {ESPERA_PERSONA} AND c.ultimo_mensaje_en > now() - interval '1 day' AND NOT u.propio AND u.origen = 'en_vivo' AND u.reaccion IS NULL
+         -- Se pidió ayuda por un mensaje anterior: este es otro y se mira igual. Una sola pregunta sin respuesta dejaba muda toda la charla (simulacro del 24-dic).
+         WHERE {VALE} AND NOT c.entregada AND NOT ({ESPERA_PERSONA} AND u.recibido_en <= c.ayuda_en) AND c.ultimo_mensaje_en > now() - interval '1 day' AND NOT u.propio AND u.origen = 'en_vivo' AND u.reaccion IS NULL
            -- Encender para todos no contesta lo que ya estaba ahí.
            AND (modo_chat(c.automatico, c.lista_id, NULL) = 'respondiendo' OR f.modo <> 'respondiendo' OR u.recibido_en > f.encendido_en OR c.retomada_en > f.encendido_en)
            -- O de hoy, si una persona acaba de pedir que Órbita siga.
@@ -566,7 +574,7 @@ pub async fn olvidados(base: &PgPool) -> sqlx::Result<Vec<Caso>> {
          WHERE f.rescate > 0 AND coalesce(modo_chat(c.automatico, c.lista_id, f.modo) = 'respondiendo', false)
            AND c.tipo = 'individual' AND x.canal = 'whatsapp' AND k.ignorado IS NULL
            AND NOT u.propio AND u.origen = 'en_vivo' AND u.reaccion IS NULL AND u.enviado_en > now() - interval '12 hours'
-           AND u.recibido_en <= now() - make_interval(secs => least(f.rescate * 60, 60))
+           AND u.recibido_en <= now() - make_interval(secs => least(f.rescate * 60, 25))
            AND (c.entregada OR {ESPERA_PERSONA} OR EXISTS (SELECT 1 FROM decisiones d WHERE d.mensaje_id = u.id AND d.motivo = $1))
            -- Cada mensaje se retoma una vez, y por cada pedido de ayuda se sostiene una sola.
            AND NOT EXISTS (SELECT 1 FROM decisiones d WHERE d.mensaje_id = u.id
@@ -609,7 +617,7 @@ pub async fn historia(base: &PgPool, conversacion: i64) -> sqlx::Result<Vec<Line
                       (SELECT regexp_replace(z.nombre, '[.][a-z0-9]+$', '') FROM archivos z JOIN mensajes q ON q.id = z.mensaje_id
                        WHERE z.empresa_id = m.empresa_id AND z.sha256 = a.sha256 AND q.propio AND z.nombre !~* '^(foto|cat|ubicaci)' ORDER BY z.id DESC LIMIT 1) END
              FROM mensajes m LEFT JOIN archivos a ON a.mensaje_id = m.id
-             WHERE m.conversacion_id = $1 AND m.tipo <> 'aviso' AND m.eliminado_en IS NULL
+             WHERE m.conversacion_id = $1 AND m.tipo <> 'aviso' AND m.eliminado_en IS NULL AND NOT (m.propio AND m.tipo = 'texto' AND en_blanco(m.texto))
              ORDER BY m.enviado_en DESC NULLS LAST, m.id DESC LIMIT 90"
         )),
     )
@@ -644,6 +652,27 @@ pub async fn catalogo_dado(base: &PgPool, conversacion: i64) -> sqlx::Result<boo
     )
     .bind(conversacion)
     .fetch_one(base)
+    .await
+}
+
+/// Los carros que llegaron después de la última vez que vio todo lo que hay: el PDF o las fotos de todos. `None`: nunca lo ha visto entero.
+pub async fn visto_todo(base: &PgPool, conversacion: i64) -> sqlx::Result<Option<Vec<i64>>> {
+    sqlx::query_scalar(
+        "WITH visto AS (SELECT greatest(
+              (SELECT max(m.enviado_en) FROM mensajes m LEFT JOIN archivos a ON a.mensaje_id = m.id WHERE m.conversacion_id = $1 AND m.propio AND m.tipo = 'documento'
+                 AND m.eliminado_en IS NULL AND m.estado_entrega IS DISTINCT FROM 'fallido' AND coalesce(m.texto, a.nombre, '') !~* '^ficha'),
+              (SELECT max(hecho_en) FROM campana_destinos WHERE conversacion_id = $1 AND estado = 'enviado' AND cardinality(vehiculos) > 12),
+              (SELECT max(creada_en) FROM decisiones WHERE conversacion_id = $1 AND resultado = 'enviada' AND adjunto IN ('Todas las fotos con precio', 'Catálogo en PDF')),
+              (SELECT max(creado_en) FROM toques WHERE conversacion_id = $1 AND enviado AND adjunto IN ('Todas las fotos con precio', 'Catálogo en PDF'))) AS en)
+         SELECT ARRAY(SELECT v.id FROM vehiculos v JOIN conversaciones c ON c.id = $1 AND c.empresa_id = v.empresa_id
+             WHERE v.estado = 'disponible' AND v.dicho_vendido_en IS NULL AND v.llego_en > visto.en AND (v.tarjeta IS NOT NULL OR cardinality(v.fotos) > 0)
+               -- Muchos a la vez no son novedad: es el catálogo que se cargó entero.
+               AND (SELECT count(*) FROM vehiculos w WHERE w.empresa_id = v.empresa_id AND w.llego_en BETWEEN v.llego_en - interval '1 minute' AND v.llego_en + interval '1 minute') <= 5
+             ORDER BY v.llego_en DESC LIMIT 8)
+         FROM visto WHERE visto.en IS NOT NULL",
+    )
+    .bind(conversacion)
+    .fetch_optional(base)
     .await
 }
 
@@ -717,7 +746,8 @@ pub async fn decidir(base: &PgPool, c: &Caso, d: &Decision, ids: &[String], piez
     let mut t = base.begin().await?;
     let fila: Option<(i64, bool, String, Option<i64>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT c.conexion_id, x.envia, {MODO},
-                (SELECT m.id FROM mensajes m WHERE m.conversacion_id = c.id AND m.tipo <> 'aviso'
+                -- Lo mismo que mira `DE_QUIEN`: con un mensaje en blanco detrás, la respuesta se descartaba.
+                (SELECT m.id FROM mensajes m WHERE m.conversacion_id = c.id AND m.tipo <> 'aviso' AND NOT (m.propio AND m.tipo = 'texto' AND en_blanco(m.texto))
                  ORDER BY enviado_en DESC NULLS LAST, id DESC LIMIT 1)
          FROM conversaciones c JOIN conexiones x ON x.id = c.conexion_id JOIN flujos f ON f.empresa_id = c.empresa_id
          WHERE c.empresa_id = $1 AND c.id = $2 FOR UPDATE OF c",

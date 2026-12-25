@@ -124,18 +124,22 @@ public class Vigia extends Service {
     private void vigilar() {
         SharedPreferences p = getSharedPreferences("vigia", MODE_PRIVATE);
         long falla = 0;
+        boolean yaHablo = false;
         while (hilo == Thread.currentThread()) {
             try {
                 long ultimo = p.getLong("ultimo", -1);
                 boolean primera = ultimo < 0;
                 // Con algo a la vista se pregunta más seguido, para quitarlo apenas lo atienda.
-                int espera = primera ? 0 : aLaVista().isEmpty() ? ESPERA : 60;
+                // Después de un corte, primero sin esperar: si no, seguía diciendo «sin conexión» hasta cuatro minutos después de volver.
+                int espera = primera || !yaHablo || falla > 0 ? 0 : aLaVista().isEmpty() ? ESPERA : 60;
                 JSONArray v = new JSONArray(Red.pedir(this, "/api/avisos?desde=" + Math.max(0, ultimo) + "&espera=" + espera, null, espera + 30, h -> abierta = h));
                 abierta = null;
                 despierto.acquire(4_000);
                 contesto = SystemClock.elapsedRealtime();
                 falla = 0;
-                if (dichoElCorte) avisador.cancel(CORTE, 0);
+                yaHablo = true;
+                // Siempre: si Android reinició el vigía, ya no recuerda que lo había dicho y el aviso se quedaba puesto.
+                avisador.cancel(CORTE, 0);
                 dichoElCorte = false;
                 for (int i = 0; i < v.length(); i++) {
                     JSONObject a = v.getJSONObject(i);

@@ -206,6 +206,25 @@ pub async fn guardar_ilegible(
     Ok(true)
 }
 
+/// Llamó y nadie alcanzó a contestar: queda en su conversación, como algo que él dijo. Si nunca ha escrito, no: WhatsApp no deja escribirle a quien no lo ha hecho.
+/// `false`: no es de una conversación que ya exista.
+pub async fn guardar_llamada(base: &PgPool, empresa: i64, conexion: i64, de: &str, llamada: &str, segundos: i64) -> sqlx::Result<bool> {
+    let chat = sin_dispositivo(de);
+    let Some(a) = alias(&chat) else { return Ok(false) };
+    let Some(c) = contactos::conversacion_de(base, empresa, conexion, &chat, &[a]).await? else { return Ok(false) };
+    let n = Nuevo {
+        // El identificador de la llamada: si el aviso se repite, no se anota dos veces.
+        identidad: Identidad::Externa(format!("llamada:{llamada}")),
+        autor: String::new(),
+        propio: false,
+        tipo: "texto".into(),
+        texto: Some(mensajes::LLAMADA_PERDIDA.into()),
+        enviado_en: Some(segundos).filter(|f| *f > 0),
+    };
+    mensajes::guardar(base, empresa, c, Origen::EnVivo, &[n]).await?;
+    Ok(true)
+}
+
 /// «Entregado» y «leído» de lo que escribimos en un chat individual.
 pub async fn anotar_recibo(base: &PgPool, empresa: i64, conexion: i64, r: &Receipt) -> sqlx::Result<u64> {
     let entrega = match r.r#type {

@@ -61,7 +61,7 @@ pub fn que_paga(texto: &str) -> Option<Paga> {
         patron(r"\b(numero|datos) de (la |su )?cuenta\b|\b(a|en) (que|cual) (numero de )?cuenta\b|\bcual es (la|su) (numero de )?cuenta\b|\b(su|la) cuenta (para (depositar|transferir|el pago|el deposito|abonar)|del banco|de ahorros|bancaria)\b|\bcuenta (bancaria|del banco|de ahorros|corriente)\b|\b(pasa|pase|paseme|pasame|mande|mandeme|mandame|deme|dame) (su |la |el |una )?(numero de )?cuenta\b|\b(donde|a donde|a que numero) (le |te |se |lo |la )?(deposito|transfiero|abono)\b")
     });
     static ABONO: LazyLock<Regex> = LazyLock::new(|| {
-        patron(r"\b(le|te) (deposito|transfiero|abono|completo)\b|\b(puedo|podria|quiero|quisiera|voy a|vamos a|listo para) (\w+ )?(abonar|depositar|transferir)\w*\b|\b(dar|dejar|doy|dejo)(le|te|lo|la)? (un |una |de |el )?(abono|adelanto|sena|anticipo)\b|\b(le|te) (cancelo|pago|completo|doy|dejo) (el (resto|saldo)|lo que (falta|me falta|resta|debo)|los (otros )?\$? ?\d)|\b(cancelar|pagar|completar)(le|te)? (el (resto|saldo|pago|valor)|lo que (falta|me falta|resta|debo)|los papeles|el traspaso)\b|\b((le|te) dejo|(puedo|quiero|quisiera|voy a) dejar(le|te)?) (los |unos )?\$? ?\d{3,}")
+        patron(r"\b(le|te) (deposito|transfiero|abono|completo)\b|\b(puedo|podria|quiero|quisiera|voy a|vamos a|listo para) (\w+ )?(abonar|depositar|transferir)\w*\b|\b(dar|dejar|doy|dejo|mandar|mando|enviar|envio|hacer|hago|pasar|paso)(le|te|lo|la)? (un |una |de |el |algo de )?(abono|adelanto|sena|anticipo)\b|\b(le|te) (cancelo|pago|completo|doy|dejo) (el (resto|saldo)|lo que (falta|me falta|resta|debo)|los (otros )?\$? ?\d)|\b(cancelar|pagar|completar)(le|te)? (el (resto|saldo|pago|valor)|lo que (falta|me falta|resta|debo)|los papeles|el traspaso)\b|\b((le|te) dejo|(puedo|quiero|quisiera|voy a) dejar(le|te)?) (los |unos )?\$? ?\d{3,}")
     });
     let t = normalizar(texto);
     // «La cuenta de Facebook» no es de un banco; «se da cuenta» tampoco. Quien habla de cuotas pregunta por crédito, no paga.
@@ -72,11 +72,13 @@ pub fn que_paga(texto: &str) -> Option<Paga> {
     if YA.is_match(&t) {
         Some(Paga::YaPago)
     } else if CUENTA.is_match(&t) {
-        Some(Paga::Cuenta)
+        // «Quiero separar el azul, ¿a dónde deposito?»: reserva, y se le dice con cuánto.
+        Some(if crate::quiere_apartarlo(texto) || ["separ", "apart", "reserv"].iter().any(|x| t.contains(x)) { Paga::Reservar } else { Paga::Cuenta })
     } else if ABONO.is_match(&t) && !["reserv", "apart", "separ"].iter().any(|x| t.contains(x)) {
-        Some(Paga::Abonar)
+        // «¿Le puedo mandar un adelanto para que no lo venda?»: quiere reservarlo.
+        Some(if ["que no lo vend", "que no la vend", "que no se vend"].iter().any(|x| t.contains(x)) { Paga::Reservar } else { Paga::Abonar })
     } else {
-        crate::quiere_apartarlo(texto).then_some(Paga::Reservar)
+        (crate::quiere_apartarlo(texto) || pregunta_como_se_reserva(texto)).then_some(Paga::Reservar)
     }
 }
 
@@ -120,7 +122,7 @@ pub fn se_lo_quiere_llevar(texto: &str) -> bool {
 
 /// «¿Y si me arrepiento me devuelve?»: qué pasa con lo que dio.
 pub fn pregunta_por_devolucion(texto: &str) -> bool {
-    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(devuelv\w+|devolver\w*|devolucion|reembols\w+|regres(a|an|e|en)) .{0,24}(dinero|plata|abono|reserva|deposito|adelanto|lo que (di|deposite|pague))\b|\bpierdo (el|la|lo|mi) (abono|reserva|dinero|plata|que di|adelanto)\b|\bsi (me arrepiento|desisto|ya no lo quiero|al final no lo compro)\b"));
+    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(devuelv\w+|devolver\w*|devolucion|reembols\w+|regres(a|an|e|en)) .{0,24}(dinero|plata|abono|reserva|deposito|adelanto|lo que (di|deposite|pague))\b|\bpierdo (el|la|lo|mi) (abono|reserva|dinero|plata|que di|adelanto)\b|\bsi (me arrepiento|desisto|ya no lo quiero|al final no lo compro)\b|\bsi (despues |luego |al final |ya )?no me (gusta|convence|sirve)\b.{0,20}\b(devuelv|reembols|regresa)\w*"));
     // «¿Si sale con fallas me devuelven el dinero?» pregunta por la garantía.
     static FALLA: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(falla\w*|dan[ae]\w*|se dana|problemas?|sale mal|garantia|no sirve)\b"));
     let t = normalizar(texto);

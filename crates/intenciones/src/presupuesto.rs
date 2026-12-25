@@ -49,6 +49,10 @@ static BUSCA: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// «Algo de 2000»: el dinero. «Algo del 2000» es el año.
 static ALGO_DE_DOS_MIL: LazyLock<Regex> = LazyLock::new(|| patron(r"\balgo( \w+)? (de|por|en)( unos| los)? 2[.,]?000\b"));
+/// «De dos mil, ¿algo que tenga?», «por 3000 qué me ofrece» (quinta tanda del simulacro, 24-dic).
+static POR_ESO: LazyLock<Regex> = LazyLock::new(|| {
+    patron(&format!(r"\b(?:de|por|con|en)(?: unos| los)? {MONTO} ?,? ?(?:algo|alguno|alguna|cual|que (?:tiene\w*|tenga|hay|haya|me (?:alcanza|ofrece|ofreces|da|vende|recomienda)|carr\w+|auto))\b"))
+});
 static DISPONE: LazyLock<Regex> = LazyLock::new(|| patron(&format!(r"\b{TENGO}{APROX} {MONTO}")));
 static SOLO: LazyLock<Regex> = LazyLock::new(|| {
     patron(&format!(r"^(?:como|unos|mas o menos|aproximadamente|alrededor de)(?: unos)? {MONTO}(?: mas o menos| maximo| de contado| en efectivo)?[ .!]*$"))
@@ -127,6 +131,9 @@ pub fn presupuesto(normalizado: &str) -> Option<Presupuesto> {
         return hasta(v);
     }
     if let Some(v) = buscar(t, &BUSCA, false) {
+        return hasta(v);
+    }
+    if let Some(v) = buscar(t, &POR_ESO, true).filter(|_| !ES_ANIO.is_match(t)) {
         return hasta(v);
     }
     if ALGO_DE_DOS_MIL.is_match(t) && !ES_ANIO.is_match(t) {

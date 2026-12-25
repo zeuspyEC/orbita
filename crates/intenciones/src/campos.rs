@@ -69,10 +69,10 @@ static CAMPOS: LazyLock<Vec<(Campo, Regex)>> = LazyLock::new(|| {
         (Campo::Color, r"\b((de )?que color(es)?|(y |el |su )color)\b|\bcolor( es| tiene)?[ ?!.]*$|^ ?color\b"),
         (Campo::Caja, r"\b(transmision|manual o automatic[oa]|automatic[oa] o manual|(es|caja|sera) (manual|mecanic[oa]|automatic[oa]))\b"),
         (Campo::Combustible, r"\b((es )?(a )?(diesel|gasolina)|combustible)\b"),
-        (Campo::Puertas, r"\b((de )?cuantas puertas|puertas tiene)\b"),
+        (Campo::Puertas, r"\b((de )?cuantas puertas|puertas tiene|(es|son|sera|seria|viene) (de |con |en )?\d puertas?)\b"),
         // «¿Es 4x4?» pregunta por ese; «busco un 4x4» pide que le muestren.
-        (Campo::Traccion, r"\b(es|sera|seria|son|ese|este|esta) (un |una |el |la )?(carro |auto |camioneta |jeep )?4 ?(x|por) ?[24]\b|\b4 ?(x|por) ?[24] o 4 ?(x|por) ?[24]\b|\b(tiene|trae|que|cual es la) (doble )?traccion\b|\btraccion (es|delantera|trasera|tiene)\b"),
-        (Campo::Aire, r"\b(aire acondicionado|(con|tiene|y el|y|el) aire|a/c)\b"),
+        (Campo::Traccion, r"\b(es|sera|seria|son|ese|este|esta) (un |una |el |la )?(carro |auto |camioneta |jeep )?4 ?(x|por) ?[24]\b|\b4 ?(x|por) ?[24] o 4 ?(x|por) ?[24]\b|\b(tiene|trae|que|cual es la) (doble )?traccion\b|\btraccion (es|delantera|trasera|tiene)\b|\bdoble (transmision|traccion)\b"),
+        (Campo::Aire, r"\b(aire acondicionado|(con|tienen?|traen?|y el|y|el) aire|a/c|compresor)\b"),
         (Campo::Matricula, r"\b(matricul\w*|cuanto (debe|adeuda|se debe)|(tiene|que|cuantas) deudas?|deudas?|multas|valores pendientes|(esta |todo )?al dia|anos debe|debe (algo|mucho))\b"),
         (Campo::Placa, r"\b(placas?|que provincia|de donde es la plata)\b"),
         (Campo::Fotos, r"\b(fotos?|fotografias?|imagen\w*|videos?)\b"),
@@ -105,6 +105,10 @@ pub fn campos(texto: &str) -> Vec<Campo> {
         v.push((t.len(), Campo::Dato));
         // «¿Cuánta gasolina gasta?», «¿tiene bolsas de aire?»: el dato, no el combustible ni el aire.
         v.retain(|x| !matches!(x.1, Campo::Combustible | Campo::Aire | Campo::Donde | Campo::Motor | Campo::Caja));
+    }
+    // «¿Tiene doble transmisión?»: si es 4x4, no si es automático.
+    if t.contains("doble transmision") {
+        v.retain(|x| x.1 != Campo::Caja);
     }
     // «¿Se puede matricular a mi nombre?»: el traspaso, no lo que debe.
     if t.contains("a mi nombre") {
@@ -160,7 +164,11 @@ mod pruebas {
             ("es 4x4 o 4x2", &[Traccion]),
             ("tiene doble tracción?", &[Traccion]),
             ("busco un 4x4", &[]),
+            ("y ese tiene doble transmisión?", &[Traccion]),
+            ("el twingo es de 3 puertas?", &[Puertas]),
             ("tiene aire?", &[Aire]),
+            ("el compresor del aire está bueno o dañado?", &[Aire]),
+            ("tiene aire acondicionado? funciona el aire? el compresor del aire está bueno o dañado?", &[Aire]),
             ("tiene bolsas de aire?", &[Dato]),
             ("este auto es ex taxi?", &[Dato]),
             ("cuánta gasolina gasta por galón", &[Dato]),

@@ -32,6 +32,37 @@ pub fn de_ahora(historia: &[Linea]) -> Vec<&Linea> {
     v
 }
 
+/// Dejó la frase a medias: «Ya voy a», «quiero el».
+pub fn queda_colgando(t: &str) -> bool {
+    const SIGUEN: [&str; 37] = [
+        "a", "al", "de", "del", "el", "la", "los", "las", "un", "una", "unos", "unas", "que", "para", "por", "con", "en", "y", "o", "su", "sus", "mi", "mis", "tu", "tus", "me", "te", "se", "muy", "sin", "entre", "hasta", "desde",
+        "sobre", "pero", "porque", "como",
+    ];
+    let t = normalizar(t);
+    !t.contains('?') && t.split_whitespace().count() > 1 && t.split_whitespace().next_back().is_some_and(|p| SIGUEN.contains(&p.trim_matches(|c: char| !c.is_alphanumeric())))
+}
+
+/// Una frase que llegó partida: «Ya voy a» + «ver» es «ya voy a ver», no «ya voy» (un cliente real, 24-dic). Se lee de corrido si la primera parte queda
+/// colgando y la otra llega enseguida. Devuelve cómo quedó cada una y su último trozo, que es el que se cita. `historia` va del más nuevo al más viejo.
+pub fn de_corrido(historia: &mut Vec<Linea>) -> Vec<(String, String)> {
+    const ENSEGUIDA: i64 = 60;
+    let escrito = |l: &Linea| !l.propio && l.tipo == "texto";
+    let mut v = vec![];
+    for i in (1..historia.len()).rev() {
+        let (nueva, vieja) = (&historia[i - 1], &historia[i]);
+        let seguidas = nueva.fecha == 0 || vieja.fecha == 0 || nueva.fecha - vieja.fecha <= ENSEGUIDA;
+        let (Some(a), Some(b)) = (vieja.texto.as_deref(), nueva.texto.as_deref()) else { continue };
+        if !(seguidas && escrito(nueva) && escrito(vieja) && queda_colgando(a)) {
+            continue;
+        }
+        let junto = format!("{} {}", a.trim_end(), b.trim_start());
+        v.push((junto.clone(), b.to_owned()));
+        historia[i - 1].texto = Some(junto);
+        historia.remove(i);
+    }
+    v
+}
+
 /// Reenvía lo mismo que se le escribió: no dice nada nuevo. A quien vendía el suyo se le leyó como dicho por él un «las fotos de su Peugeot» nuestro y
 /// se le ofreció el del patio (un cliente real, 23-dic). `historia` va del más nuevo al más viejo.
 pub fn sin_lo_reenviado(historia: &mut Vec<Linea>) {
@@ -157,19 +188,125 @@ pub fn con_palabras(historia: &mut [Linea], palabras: &[(String, String)]) {
     }
 }
 
+/// El que tiene el cliente, dicho sin su nombre: «tengo un Aveo 2009» se lee «tengo un carro 2009». Así ningún camino lo toma por uno de los nuestros
+/// ([`orbita_intenciones::el_suyo_sin_nombre`]). Devuelve cómo quedó cada una y cómo la escribió.
+pub fn sin_el_suyo(historia: &mut [Linea]) -> Vec<(String, String)> {
+    let mut v = vec![];
+    for i in 0..historia.len() {
+        if historia[i].propio || historia[i].tipo != "texto" {
+            continue;
+        }
+        let Some(t) = historia[i].texto.clone() else { continue };
+        let se_los_pedimos = historia[i + 1..].iter().skip_while(|l| !l.propio).take_while(|l| l.propio).filter_map(|l| l.texto.as_deref()).any(|x| normalizar(x).contains("fotos, el ano"));
+        let Some(nuevo) = orbita_intenciones::el_suyo_sin_nombre(&t, se_los_pedimos) else { continue };
+        historia[i].texto = Some(nuevo.clone());
+        v.push((nuevo, t));
+    }
+    v
+}
+
+/// «El corsa azul» … «¿y el corsa tiene aire?»: ya escogió cuál de los que se llaman igual, y lo que pregunta después es de ese. Se deja escrito con su color, o con
+/// su precio si son del mismo, para que todo lo demás lo entienda: se le contestaba de los dos (simulacro del 24-dic). «El otro corsa» es el que no había
+/// escogido. `historia` va del más nuevo al más viejo. Devuelve cómo quedó cada una y cómo estaba.
+pub fn con_el_elegido(historia: &mut [Linea], vehiculos: &[Vehiculo]) -> Vec<(String, String)> {
+    let mut v = vec![];
+    for i in (0..historia.len()).rev() {
+        if historia[i].propio {
+            continue;
+        }
+        let Some(t) = historia[i].texto.clone() else { continue };
+        let Some(nuevo) = con_su_sena(&t, &historia[i + 1..], vehiculos) else { continue };
+        historia[i].texto = Some(nuevo.clone());
+        v.push((nuevo, t));
+    }
+    v
+}
+
+fn con_su_sena(t: &str, antes: &[Linea], vehiculos: &[Vehiculo]) -> Option<String> {
+    let n = format!(" {} ", orbita_intenciones::limpiar(t));
+    let cuantas = n.split_whitespace().count();
+    let nombra = |t: &str| -> Vec<&Vehiculo> { catalogo::que_le_interesa(&[t], None, vehiculos).into_iter().map(|x| x.0).collect() };
+    let van = nombra(t);
+    if van.len() == 1 || cuantas > 40 {
+        return None;
+    }
+    if van.is_empty() {
+        // «Me interesa la moto», y hay una sola: esa. Se le mandaban los veintiocho carros (séptima tanda del simulacro, 24-dic). «Mi moto» es la suya.
+        let motos: Vec<&Vehiculo> = vehiculos.iter().filter(|v| v.moto && v.estado == "disponible").collect();
+        let la_suya = [" mi moto ", " una moto ", " por moto ", " mis motos ", " con moto "].iter().any(|x| n.contains(x)) || antes.iter().filter(|l| !l.propio).take(12).filter_map(|l| l.texto.as_deref()).any(|t| {
+            let t = format!(" {} ", orbita_intenciones::limpiar(t));
+            [" mi moto ", " una moto ", " tengo moto "].iter().any(|x| t.contains(x))
+        });
+        if let [una] = motos[..] && !la_suya && [" la moto ", " esa moto ", " la motito ", " la motocicleta "].iter().any(|x| n.contains(x)) {
+            return Some(format!("{t} ({})", catalogo::para_leer(una, vehiculos)));
+        }
+        // «El azul», «el de 3.690»: señala uno de los que se le acaban de mostrar.
+        const SENALA: [&str; 9] = [" el ", " la ", " ese ", " esa ", " este ", " esta ", " del ", " al ", " mejor "];
+        let vistos = mostrados(antes, vehiculos);
+        if vistos.len() < 2 || cuantas > 14 || !(cuantas <= 2 || SENALA.iter().any(|x| n.contains(x))) {
+            return None;
+        }
+        let v = catalogo::por_senas(&[t], vistos);
+        let [uno] = v[..] else { return None };
+        return Some(format!("{t} ({})", catalogo::para_leer(uno, vehiculos)));
+    }
+    // «El fiat qué año es», con dos Fiat, y solo uno entre los que se le acaban de pasar: ese.
+    let recien: Vec<&Vehiculo> = mostrados(antes, vehiculos);
+    let de_esos: Vec<&Vehiculo> = van.iter().copied().filter(|v| recien.iter().any(|x| x.id == v.id)).collect();
+    if let [uno] = de_esos[..] && recien.len() > 1 && [" el ", " la ", " ese ", " esa ", " del "].iter().any(|x| n.contains(x)) && ![" los ", " las ", " otro ", " otra ", " otros "].iter().any(|x| n.contains(x)) {
+        return Some(format!("{t} ({})", catalogo::para_leer(uno, vehiculos)));
+    }
+    let palabras: Vec<&str> = t.split_whitespace().collect();
+    let son = |p: &str| { let x = nombra(p); !x.is_empty() && x.iter().all(|y| van.iter().any(|z| z.id == y.id)) };
+    let i = palabras.iter().rposition(|p| son(p))?;
+    // «Un corsa», «los corsa», «¿qué corsa tiene?»: no habla de uno que ya escogió.
+    let suelta = |p: &str| orbita_intenciones::limpiar(p);
+    let plural = suelta(palabras[i]).strip_suffix('s').is_some_and(|x| x.len() > 3 && son(x));
+    if plural || i.checked_sub(1).is_some_and(|j| matches!(suelta(palabras[j]).as_str(), "un" | "una" | "algun" | "alguna" | "unos" | "otros" | "los" | "las" | "2" | "3" | "dos" | "tres" | "mas" | "que" | "cuales" | "cuantos" | "ambos")) {
+        return None;
+    }
+    // Solo entre los que se llaman así: en «¿es bueno el megane o mejor el corsa?», «corsa» no puede ser el Megane del que se venía hablando.
+    let van = nombra(palabras[i]);
+    let el_que_nombro = || antes.iter().filter(|l| !l.propio).take(20).filter_map(|l| l.texto.as_deref()).find_map(|t| { let x: Vec<&Vehiculo> = nombra(t).into_iter().filter(|x| van.iter().any(|y| y.id == x.id)).collect(); if let [u] = x[..] { Some(u) } else { None } });
+    let actual = el_de_ahora(antes, vehiculos).filter(|x| van.iter().any(|y| y.id == x.id)).or_else(el_que_nombro)?;
+    let uno = if n.contains(" otro ") || n.contains(" otra ") {
+        let otros: Vec<&Vehiculo> = van.iter().copied().filter(|x| x.id != actual.id).collect();
+        if let [x] = otros[..] { x } else { return None }
+    } else {
+        actual
+    };
+    let sena = catalogo::sena(uno, &van)?;
+    let solo = palabras[i].trim_end_matches(|c: char| !c.is_alphanumeric());
+    let con = format!("{solo} {sena}{}", &palabras[i][solo.len()..]);
+    let quedo = palabras[..i].iter().copied().chain([con.as_str()]).chain(palabras[i + 1..].iter().copied()).collect::<Vec<_>>().join(" ");
+    // Solo si así se entiende cuál es, con lo demás que nombra.
+    nombra(&quedo).iter().any(|x| x.id == uno.id).then_some(quedo)
+}
+
 /// «¿Hasta cuánto quieres invertir?» … «4000», «4 mil», «unos 4»: un número solo, contestando a eso, es su presupuesto. Se deja
 /// escrito como tal para que todo lo demás lo entienda. `historia` va del más nuevo al más viejo.
 pub fn con_presupuesto(historia: &mut [Linea]) {
-    let mut pregunto = false;
+    let (mut pregunto, mut sube) = (false, false);
     for l in historia.iter_mut().rev() {
         let Some(t) = l.texto.as_deref() else { continue };
         let n = normalizar(t);
         if l.propio {
             // Lo que se dice en una tanda va en varios mensajes: vale si alguno lo preguntó y después no se preguntó otra cosa.
+            // «Súbale un poquito» … «1800?»: pone otro precio.
+            sube |= ["subale un poc", "subele un poc", "subase un poc", "subete un poc"].iter().any(|x| n.contains(x));
             if n.contains('?') || n.contains("cuanto") {
                 pregunto = n.contains("hasta cuanto") || n.contains("presupuest") || n.contains("pensado") || n.contains("cuanto quieres") || n.contains("cuanto piensas");
             }
             continue;
+        }
+        // Solo vale para lo primero que conteste.
+        let sube = std::mem::take(&mut sube);
+        if sube && n.split_whitespace().count() <= 4 && !["ano", "km", "puerta"].iter().any(|x| n.contains(x)) {
+            let cifras: Vec<u32> = n.split(|c: char| !(c.is_ascii_digit() || c == '.')).filter_map(|p| p.replace('.', "").parse().ok()).filter(|m| (300..=99_000).contains(m)).collect();
+            if let [m] = cifras[..] {
+                l.texto = Some(format!("le doy {m}"));
+                continue;
+            }
         }
         if !pregunto {
             continue;

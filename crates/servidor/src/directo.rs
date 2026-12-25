@@ -122,7 +122,8 @@ pub(crate) fn de_cuales<'a>(s: &Situacion<'a>, textos: &[&str]) -> Vec<&'a Vehic
     let libres = |v: Vec<&'a Vehiculo>| -> Vec<&'a Vehiculo> { v.into_iter().filter(|v| v.estado == "disponible").collect() };
     let nombrados = catalogo::que_le_interesa(&nuevos, None, s.vehiculos);
     if !nombrados.is_empty() {
-        return libres(nombrados.into_iter().map(|x| x.0).collect());
+        // «¿El corsa azul tiene aire?», con dos: habla de uno.
+        return catalogo::por_senas(&nuevos, libres(nombrados.into_iter().map(|x| x.0).collect()));
     }
     if let Some(v) = crate::flujos::por_senas(s, textos) {
         return libres(vec![v]);
@@ -142,9 +143,18 @@ fn responde(texto: &str, cs: &[Campo], v: &[&Vehiculo], s: &Situacion) -> Option
     let suyos: Vec<Campo> = cs.iter().copied().filter(|c| c.es_del_vehiculo() && !matches!(c, Campo::Fotos | Campo::Dato)).collect();
     let mut dice: Vec<String> = vec![];
     if !suyos.is_empty() {
-        let mut cada: Vec<(String, Vec<Campo>)> = v.iter().map(|v| juntos(&suyos, v)).collect();
+        // «A/C» en el nombre dice que lo trae, no si enfría: si el dueño contó cómo está, se dice eso (un cliente iba a viajar por uno, 24-dic).
+        let contado = |c: Campo, v: &Vehiculo| c == Campo::Aire && saberes::del_campo(c, v.id, s.saberes).is_some();
+        let mut cada: Vec<(String, Vec<Campo>)> = v
+            .iter()
+            .map(|v| {
+                let (de_el, del_catalogo): (Vec<Campo>, Vec<Campo>) = suyos.iter().copied().partition(|c| contado(*c, v));
+                let (dicho, faltan) = juntos(&del_catalogo, v);
+                (dicho, [faltan, de_el].concat())
+            })
+            .collect();
         // Lo que el catálogo no trae y el dueño ya dijo de ese mismo.
-        if let ([(dicho, faltan)], [uno]) = (&mut cada[..], v) {
+        for ((dicho, faltan), uno) in cada.iter_mut().zip(v) {
             faltan.retain(|c| match saberes::del_campo(*c, uno.id, s.saberes) {
                 Some(x) => {
                     let r = x.respuesta.trim_end_matches('.');
@@ -161,8 +171,10 @@ fn responde(texto: &str, cs: &[Campo], v: &[&Vehiculo], s: &Situacion) -> Option
             [(uno, _)] => dice.extend((!uno.is_empty()).then(|| mayuscula(uno))),
             // Dos Corsa del mismo año y motor: se dice una vez.
             [(uno, _), ..] if iguales => dice.extend((!uno.is_empty()).then(|| {
-                let son = uno.strip_prefix("es ").map(|r| format!("{} son {r}", if v.len() == 2 { "Los dos" } else { "Los tres" }));
-                son.unwrap_or_else(|| mayuscula(uno))
+                let ellos = if v.len() == 2 { "Los dos" } else { "Los tres" };
+                let son = uno.strip_prefix("es ").map(|r| format!("{ellos} son {r}"));
+                let tienen = || uno.strip_prefix("sí tiene ").or_else(|| uno.strip_prefix("Sí tiene ")).map(|r| format!("{ellos} tienen {r}"));
+                son.or_else(tienen).unwrap_or_else(|| mayuscula(uno))
             })),
             _ => {
                 // Dos Corsa se distinguen por lo que cuestan.
@@ -266,6 +278,17 @@ pub(crate) fn contestar(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> O
     }
     // Solo falta el dato y ya se le dijo que se le confirma: repetirlo cansa.
     if dichos.iter().all(|d| *d == confirmo) && ya_escrita(&confirmo, s) {
+        // Pregunta otra cosa que tampoco se sabe: «eso también se lo averiguo». Callado, parecía que nadie lo leyó (cuarta tanda del simulacro, 24-dic).
+        if let Some((texto, gancho)) = frase("eso_tambien", s, &[("{trato}", crate::promesas::trato(s.historia).0)]).filter(|x| !ya_escrita(&x.0, s)) {
+            return Some(Contestacion {
+                texto,
+                gancho,
+                etapa: Some("interesado"),
+                aviso: Some(format!("Falta un dato: «{}»", falta.join(" · "))),
+                pregunta: Some((if let [v] = ids[..] { Some(v) } else { None }, falta.join(" · "))),
+                ..Default::default()
+            });
+        }
         return Some(Contestacion {
             aviso: Some(format!("Falta un dato: «{}»", falta.join(" · "))),
             pregunta: Some((if let [v] = ids[..] { Some(v) } else { None }, falta.join(" · "))),
@@ -275,7 +298,8 @@ pub(crate) fn contestar(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> O
     let adjunto = match &ids[..] {
         [] => None,
         [uno] if fotos => Some(Adjunto::Fotos(vec![*uno])),
-        v if fotos || !conocidos => Some(Adjunto::Opciones(v.to_vec())),
+        // De varios y sin saber el dato, las fotos no lo contestan.
+        v if fotos || (!conocidos && (falta.is_empty() || v.len() == 1)) => Some(Adjunto::Opciones(v.to_vec())),
         _ => None,
     };
     let regla = s.reglas.iter().find(|r| r.activa && r.cuando == "tema" && r.temas.iter().any(|t| todos.iter().any(|c| c.intencion().texto() == t))).map(|r| r.id);

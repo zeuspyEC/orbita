@@ -8,6 +8,7 @@ mod rasgos;
 mod red;
 pub mod ruido;
 pub mod semillas;
+pub mod variaciones;
 
 pub use red::{Ejemplo, Opciones, Red, entrenar};
 
@@ -17,6 +18,14 @@ use std::sync::{Arc, LazyLock, RwLock};
 static BASE: LazyLock<Arc<Red>> = LazyLock::new(|| Arc::new(Red::abrir(include_bytes!("../base.red")).unwrap_or_default()));
 /// La que se usa: la de fábrica o la que se entrenó con los chats de este negocio.
 static EN_USO: RwLock<Option<Arc<Red>>> = RwLock::new(None);
+
+/// La de las lecciones (`lecciones.txt`): lo mismo dicho con rodeos, y temas nuevos. No reemplaza a la otra: entra donde aquella no entiende, y así aprender
+/// algo nuevo no daña lo que ya se hacía bien (dueño, 24-dic).
+static LECCIONES: LazyLock<Arc<Red>> = LazyLock::new(|| Arc::new(Red::abrir(include_bytes!("../lecciones.red")).unwrap_or_default()));
+
+pub fn con_lecciones() -> Arc<Red> {
+    LECCIONES.clone()
+}
 
 pub fn base() -> Arc<Red> {
     BASE.clone()

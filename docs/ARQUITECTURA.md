@@ -5,7 +5,8 @@ WhatsApp ⇄ conector ⇄ PostgreSQL ⇄ servidor ⇄ interfaz (Chrome o teléfo
 ```
 
 Dos programas que solo se hablan a través de la base. Reiniciar el servidor no corta WhatsApp, y si el conector se cae, la
-bandeja sigue abierta y lo dice.
+bandeja sigue abierta y lo dice. Un tercero, `orbita`, los enciende, los repone si se caen y los cierra en orden; y `orbita-voz` se abre solo
+mientras hay audios que oír.
 
 ## Cuando entra un mensaje
 
@@ -35,6 +36,17 @@ bandeja sigue abierta y lo dice.
 
 «Escribir a varios» usa la misma cola, de uno en uno y con un tope diario.
 
+## Lo que hace sin que nadie escriba
+
+`crates/servidor/src/seguimiento.rs` decide a quién volver a escribirle, y `cerebro.rs` pregunta al dueño lo que no sabe, cumple lo que prometió,
+mide el día y estudia de madrugada. Los dos comparten un solo turno por número. Más en [seguimiento](SEGUIMIENTO.md) y [el cerebro](CEREBRO.md).
+
+## El catálogo conectado
+
+Cada treinta segundos se pregunta si algo cambió, y solo entonces se lee. De vuelta se escribe una sola cosa: el estado de un vehículo que se
+reservó, se vendió o volvió a la venta, con la edición que se leyó para no pisar a nadie (`catalogo.rs`). El PDF general se trae apenas cambia, y
+no se manda uno que enseñe un carro que ya no está o un precio que subió (`pdf.rs`).
+
 ## Cuando quieren pagar
 
 1. Antes de decidir, las fotos nuevas de ese chat se leen con el lector de Windows, en esta PC (`crates/vista`).
@@ -62,8 +74,14 @@ El modelo se descarga una vez, desde la pantalla, y solo se acepta si su huella 
 | `contactos`, `identidades` | Una persona y sus direcciones en cada red |
 | `conversaciones`, `mensajes`, `archivos` | La bandeja |
 | `flujos`, `reglas`, `decisiones` | Cómo trabaja lo automático, qué contesta y qué hizo con cada mensaje |
-| `campanas`, `campana_destinos` | A quién se le escribe, cuándo, y por qué se saltó a alguien |
-| `vehiculos` | El catálogo |
+| `campanas`, `campana_destinos`, `toques` | A quién se le escribe, cuándo, con qué motivo, y por qué se saltó a alguien |
+| `vehiculos`, `catalogos`, `faltas_catalogo` | El catálogo, de dónde viene, y las veces que lo pidieron y no se pudo mandar |
+| `citas`, `dias_especiales` | Las visitas acordadas y los días en que no se atiende |
+| `tratos`, `trato_pagos`, `trato_movimientos` | Reservas, pagos y todo lo que le pasó a cada venta |
+| `saberes`, `preguntas`, `lo_dicho` | Lo que el dueño ha contado, lo que se le preguntó y lo que ya se le leyó |
+| `casos`, `palabras`, `modelos`, `fallos` | Lo aprendido de los chats y dónde se falló |
+| `pedidos`, `perfiles` | Qué busca cada cliente, para avisarle cuando llegue |
+| `frases`, `respuestas` | Cómo habla el negocio |
 | `tareas` | La cola de salida |
 | `auditoria` | Quién hizo qué. La base no deja modificarla |
 

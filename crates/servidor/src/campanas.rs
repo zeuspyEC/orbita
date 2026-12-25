@@ -49,7 +49,12 @@ pub async fn ronda(base: &PgPool, c: &Carpetas) -> sqlx::Result<()> {
             let hola = saludo(i64::from(a.local(ahora).1));
             let texto = personalizar(&u.texto, u.nombre.as_deref(), &textos, &v, u.destino.unsigned_abs() as usize).replace("{saludo}", hola);
             let mut piezas: Piezas = motor::en_piezas(&texto, vec![]);
-            if u.catalogo {
+            let visto = if u.catalogo { flujos::visto_todo(base, u.conversacion).await? } else { None };
+            if let Some(nuevos) = &visto {
+                // Ya vio el catálogo: solo los que llegaron después (regla principal del dueño, 24-dic).
+                let v: Vec<&Vehiculo> = motor::todas(&v).into_iter().filter(|x| nuevos.contains(&x.id)).collect();
+                piezas.extend(motor::en_fotos(base, c, u.empresa, &v).await.into_iter().map(|f| (String::new(), Some(f))));
+            } else if u.catalogo {
                 match pdf::general(base, c, u.empresa).await {
                     Ok(x) => piezas.push((String::new(), Some(x))),
                     // Sin catálogo no se manda la presentación que lo anuncia: se queda esperando.
@@ -92,7 +97,16 @@ fn ya_no_esta(eran: &[i64], v: &[Vehiculo], suyas: &[(String, String)]) -> Optio
 /// corresponde escribirle.
 async fn propias(base: &PgPool, c: &Carpetas, u: &Turno, van: &[i64], texto: &str, v: &[Vehiculo]) -> Result<Piezas, String> {
     // Se eligieron todos al prepararlo: van todos los de ahora, también los que llegaron con el envío ya empezado.
-    let quedan: Vec<&Vehiculo> = if van.len() > TODOS_DESDE { motor::todas(v) } else { v.iter().filter(|x| van.contains(&x.id) && x.estado == "disponible").collect() };
+    let mut quedan: Vec<&Vehiculo> = if van.len() > TODOS_DESDE { motor::todas(v) } else { v.iter().filter(|x| van.contains(&x.id) && x.estado == "disponible").collect() };
+    // Todo se manda una sola vez: a quien ya lo vio, los que llegaron después (regla principal del dueño, 24-dic).
+    if van.len() > TODOS_DESDE
+        && let Some(nuevos) = flujos::visto_todo(base, u.conversacion).await.map_err(|e| e.to_string())?
+    {
+        quedan.retain(|x| nuevos.contains(&x.id));
+        if quedan.is_empty() {
+            return Err("Ya vio todos los carros y no ha llegado ninguno nuevo".into());
+        }
+    }
     if quedan.is_empty() && !van.is_empty() {
         return Err("Ese vehículo ya no está disponible: prepáralo de nuevo".into());
     }
@@ -186,7 +200,7 @@ pub(crate) async fn candidatos(State(e): State<Estado>, yo: Yo) -> Result<Json<V
         .into_iter()
         .map(|c| {
             json!({ "id": c.conversacion, "conexion": c.conexion, "nombre": c.nombre, "telefono": c.telefono, "etapa": c.etapa,
-                    "escribio": c.escribio, "callado": c.callado, "dias": c.dias })
+                    "escribio": c.escribio, "callado": c.callado, "nuestro": c.nuestro, "dias": c.dias })
         })
         .collect();
     Ok(Json(json!(v)))
@@ -303,6 +317,7 @@ pub(crate) async fn preparar(State(e): State<Estado>, yo: Yo, Json(d): Json<Borr
             interes: interes::medir(&historia, &n.vehiculos, ahora, &n.pesos).puntos,
             cita: None,
             catalogo_dado: false,
+            visto: None,
             saberes: &[],
         leido: None,
         tratos: &[],

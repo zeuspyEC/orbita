@@ -778,14 +778,20 @@ async fn aplicar(base: &PgPool, c: &Carpetas, n: &Negocio, d: &Dicho, t: &Trato,
         hechas.push(o.clone());
     }
     let como = resumen(&ultimo, &quien, &hechas);
+    let Some(v) = t.vehiculo.and_then(|id| n.vehiculos.iter().find(|v| v.id == id)).filter(|_| !t.prueba) else { return Ok(como) };
     // Se cayó la venta: el vehículo vuelve a ofrecerse, aunque en el catálogo ya constara apartado o vendido.
-    if matches!(ordenes, [Orden::Cancela(_)])
-        && !t.prueba
-        && let Some(v) = t.vehiculo.and_then(|id| n.vehiculos.iter().find(|v| v.id == id))
-    {
+    if matches!(ordenes, [Orden::Cancela(_)]) {
         return Ok(format!("{como}\n\n{}", crate::dueno::devuelto(base, c, d.empresa, v).await?));
     }
-    Ok(como)
+    // El dueño ya dio por recibido un pago, o lo entregó: tampoco se ofrece en AutoPublicador (dueño, 24-dic).
+    let estado = match ultimo.estado.as_str() {
+        "entregado" => "vendido",
+        "cancelado" => return Ok(como),
+        _ if ultimo.recibido > 0 => "reservado",
+        _ => return Ok(como),
+    };
+    let alla = catalogo::sale_de_la_venta(base, c, d.empresa, v, estado, None).await?;
+    Ok(format!("{como}{}", crate::dueno::como_quedo_alla(alla, estado)))
 }
 
 /// La foto del comprobante de esa transferencia, si la mandó antes de que se abriera el trato.

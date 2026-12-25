@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use orbita_datos::flujos::Linea;
 use orbita_intenciones::{Intencion, Regex, modelos, normalizar, patron};
 
-use crate::flujos::{Contestacion, Situacion, dudar, frase, habla_del_suyo, omitir, ya_escrita};
+use crate::flujos::{Adjunto, Contestacion, Situacion, dudar, frase, habla_del_suyo, omitir, saludando, ya_escrita};
 use crate::{catalogo, hilo, promesas};
 
 /// Se le pidió un dato de lo suyo.
@@ -25,18 +25,36 @@ static TRATAMOS: LazyLock<Regex> = LazyLock::new(|| {
 static SIGUE: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(encima|encimo|encimar\w*|(la|de) diferencia|me (dan|darian|daria|cogen|reciben|ofrecen|pagan|piden)|(la|las|mi|mis|esa|esas|estas) motos?)\b"));
 /// «Esa es la Suzuki que te digo»: enseña algo que ya había contado.
 static LE_DIJE: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(es[ae]|est[ae]) (si )?(es|era) (la|el|mi) .{0,20}que (te|le) (digo|dije|conte|comente|mencione|hable)\b"));
-/// «Mándeme unas fotos, el año, el kilometraje…»: lo dice Órbita sola, y no significa que una persona ya lo esté viendo.
+/// «Mándeme unas fotos, el año, el kilometraje…», «también recibo su carro o moto»: lo dice Órbita sola, y no significa que una persona ya lo esté viendo.
 const DE_ORBITA: &str = "fotos, el ano";
+fn lo_dice_orbita(t: &str) -> bool {
+    t.contains(DE_ORBITA) || ["carro o moto en parte de pago", "carros o motos en parte de pago", "con tu carro o moto", "con su carro o moto", "fotos y el ano del"].iter().any(|x| t.contains(x))
+}
 
 /// «¿Cuánto me dan?», «¿cuánto pagan?».
 pub(crate) fn pregunta_cuanto(textos: &[&str]) -> bool {
-    static CUANTO: LazyLock<Regex> = LazyLock::new(|| patron(r"\bcuanto (me |nos |la |lo |me la |me lo )?(dan|darian|daria|valoran|valorarian|valoraria|reconocen|reconoceria|ofrecen|pagan|pagarian|cogen|reciben)\b"));
+    static CUANTO: LazyLock<Regex> = LazyLock::new(|| patron(r"\bcuanto (usted |ustedes |ud )?(me |nos |la |lo |me la |me lo )?(dan?|darian?|valoran?|valorarian?|reconocen?|reconocerian?|ofrecen?|pagan?|pagarian?|cog[ei]n?|coger[ii]an?|reciben?|recibirian?)\b"));
     textos.iter().any(|t| CUANTO.is_match(&normalizar(t)))
 }
 
 /// Cuánto vale lo suyo se dice viéndolo en el patio. Se le invita a traerlo, una vez, y el dueño se entera; después, le contesta él.
 pub(crate) fn tasar(s: &Situacion, motivo: &str) -> Contestacion {
     let (trato, _) = promesas::trato(s.historia);
+    // Ya se le dijo en cuánto: el mismo número, sin rodeos, y la salida de venderla él. Así recuperó el dueño a uno que se había enfriado: «solo por mil; mejor véndala y viene con
+    // dinero en mano para hacer negocio» (24-dic).
+    if let Some(valor) = lo_que_se_le_da(s)
+        && let Some((texto, gancho)) = frase("te_lo_recibo_en", s, &[("{trato}", trato), ("{valor}", &catalogo::miles(valor))]).filter(|x| !ya_escrita(&x.0, s) && !ya_escrita(&en_femenino(&x.0), s))
+    {
+        let suyo = hilo::el_de_ahora(s.historia, s.vehiculos).filter(|v| v.estado == "disponible");
+        let cuentas = suyo.and_then(|v| Some((v, v.precio.filter(|p| *p > valor)?))).and_then(|(v, p)| {
+            let n = catalogo::sin_confundir(v, s.vehiculos);
+            let mut l = n.chars();
+            let n: String = l.next().map(|c| c.to_uppercase().chain(l).collect()).unwrap_or_default();
+            frase("te_quedaria", s, &[("{el_vehiculo}", &n), ("{precio}", &catalogo::miles(p)), ("{valor}", &catalogo::miles(valor)), ("{queda}", &catalogo::miles(p - valor))])
+        });
+        let texto = cuentas.map(|x| x.0).filter(|t| !ya_escrita(t, s)).map_or(texto.clone(), |c| format!("{texto}\n\n{c}"));
+        return Contestacion { texto, gancho, etapa: Some("negociando"), aviso: Some("Vuelve a preguntar cuánto le das por lo suyo: le repetí lo que le dijiste".into()), ..Default::default() };
+    }
     // A quien vive lejos no se le hace viajar sin saber cuánto: eso se lo dice el dueño antes.
     let lejos = s.historia.iter().filter(|l| !l.propio).filter_map(|l| l.texto.as_deref()).any(|t| {
         let n = normalizar(t);
@@ -50,6 +68,81 @@ pub(crate) fn tasar(s: &Situacion, motivo: &str) -> Contestacion {
         Some((texto, gancho)) => Contestacion { texto, gancho, etapa: Some("negociando"), aviso: Some("Quiere saber cuánto le das por lo suyo en parte de pago".into()), ..Default::default() },
         None => dudar(motivo),
     }
+}
+
+/// En cuánto se le dijo que se le recibe lo suyo: «le podemos dar entre $900 y $1.100», «solo por mil, pana». El menor, para no prometer de más. Lo dijo una persona: Órbita
+/// no lo pone.
+fn lo_que_se_le_da(s: &Situacion) -> Option<i64> {
+    // «¿En cuánto usted me la recibe?» … «solo por mil».
+    let a_eso = || {
+        let l = &s.historia[hilo::de_ahora(s.historia).len()..];
+        l.iter().enumerate().filter(|(_, x)| x.propio).take(40).find_map(|(i, x)| {
+            let t = normalizar(x.texto.as_deref()?);
+            let le_preguntaba = l[i + 1..].iter().skip_while(|y| y.propio).take_while(|y| !y.propio).filter_map(|y| y.texto.as_deref()).any(|y| pregunta_cuanto(&[y]));
+            // «Solo por mil», «mil quinientos»: dicho en palabras.
+            static MIL: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(un )?mil( (?P<y>\d{3}))?\b"));
+            let t = if t.contains(char::is_numeric) && !MIL.is_match(&t) { t } else { MIL.replace(&t, |c: &orbita_intenciones::Captures| (1000 + c.name("y").and_then(|y| y.as_str().parse::<i64>().ok()).unwrap_or(0)).to_string()).into_owned() };
+            let dice = t.split_whitespace().count() <= 8 && ["solo por", "solo en", "maximo", "hasta", "en unos", "por unos", "le doy", "te doy"].iter().any(|k| t.contains(k));
+            crate::negociar::monto(&t).filter(|_| le_preguntaba && dice)
+        })
+    };
+    static DA: LazyLock<Regex> = LazyLock::new(|| {
+        patron(r"\b(?:le|te) (?:podemos |puedo |podria |podriamos |podriamos |estamos )?(?:l[oa] )?(?:dar|damos|dando|doy|daria|dariamos|reconozco|reconocemos|reconocer|cojo|cogemos|recibo|recibimos|recibir)\b[^$?]{0,40}\$ ?([0-9][0-9.,]*)")
+    });
+    a_eso().or_else(|| s.historia.iter().filter(|l| l.propio).take(80).filter_map(|l| l.texto.as_deref()).filter_map(|t| DA.captures(&normalizar(t))?.get(1)?.as_str().replace(['.', ','], "").parse::<i64>().ok()).find(|n| (100..=60_000).contains(n)))
+}
+
+/// «El Captiva me gusta, ¿lo último?», «¿y a crédito? doy la moto y una parte»: en vez de preguntarle otra vez cuánto tiene, se le hacen las cuentas. Lo que vale, lo que
+/// se le da por el suyo y cuánto le quedaría (un cliente real que se enfrió por lo contrario, 23-dic; dueño: «el cerebro debe evitar que ya no esté interesado»).
+pub(crate) fn hacer_cuentas(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Contestacion> {
+    use Intencion::{Cambio, Contado, Credito, Disponible, Interes, Negociable, Oferta, Precio, Tecnico};
+    let pregunta_el_dinero = pide.iter().any(|i| matches!(i, Credito | Negociable)) || (pide.contains(&Precio) && pide.contains(&Cambio));
+    if !pregunta_el_dinero || !pide.iter().all(|i| i.es_social() || matches!(i, Cambio | Contado | Credito | Disponible | Interes | Negociable | Oferta | Precio | Tecnico)) || !(pide.contains(&Cambio) || habla_del_suyo(s)) {
+        return None;
+    }
+    let (trato, _) = promesas::trato(s.historia);
+    let lejos = crate::viaje::vive_lejos(s);
+    let suyo = match crate::directo::de_cuales(s, textos)[..] { [v] => Some(v), _ => None };
+    let nombre = suyo.map(|v| catalogo::sin_confundir(v, s.vehiculos)).unwrap_or_default();
+    let di = |clave: &str, mas: &[(&str, &str)]| {
+        let datos: Vec<(&str, &str)> = [("{trato}", trato), ("{el_vehiculo}", nombre.as_str())].into_iter().chain(mas.iter().copied()).collect();
+        frase(clave, s, &datos).map(|x| x.0).filter(|t| !ya_escrita(t, s))
+    };
+    let mut partes: Vec<String> = vec![];
+    if pide.contains(&Credito) {
+        partes.extend(di("credito_con_lo_suyo", &[]));
+        // Con tarjeta se puede, si el dueño lo contó.
+        partes.extend(s.saberes.iter().find(|x| x.vehiculo.is_none() && orbita_intenciones::vendedor::difiere(&x.pregunta)).map(|x| x.respuesta.trim_end_matches('.').to_owned()).filter(|t| !ya_escrita(t, s)));
+    }
+    let cuentas = suyo.and_then(|v| v.precio).zip(lo_que_se_le_da(s)).filter(|(p, v)| p > v).and_then(|(precio, valor)| {
+        let m = catalogo::miles;
+        di("te_quedaria", &[("{precio}", &m(precio)), ("{valor}", &m(valor)), ("{queda}", &m(precio - valor))])
+    });
+    // Todavía no lo ha visto: van sus fotos, que ya dicen cuánto cuesta. Si ya lo vio y no hay con qué sacar la cuenta, su precio.
+    let ensena = suyo.filter(|v| v.estado == "disponible" && !crate::flujos::ya_lo_vio(s, v) && (v.tarjeta.is_some() || !v.fotos.is_empty()));
+    if ensena.is_none() && cuentas.is_none() && pide.iter().any(|i| matches!(i, Precio | Negociable)) {
+        partes.extend(suyo.map(|v| format!("{} negociable", crate::flujos::en_una_linea(v))));
+    }
+    let con_mayuscula = |t: String| { let mut l = t.chars(); l.next().map(|c| c.to_uppercase().chain(l).collect::<String>()).unwrap_or_default() };
+    partes.extend(cuentas.map(con_mayuscula).or_else(|| di(if lejos { "manda_lo_tuyo" } else { "trae_lo_tuyo" }, &[])));
+    // El paso que sigue: con quien vive lejos se cierra por aquí; el de la ciudad, que venga.
+    if suyo.is_some() {
+        partes.extend(di(if lejos { "lejos_ese" } else { "invita_uno" }, &[]));
+    }
+    if partes.is_empty() {
+        return None;
+    }
+    let que = suyo.map(|v| format!(" {}", catalogo::hablado(v))).unwrap_or_default();
+    if ensena.is_some() {
+        partes.insert(0, "Ahí van los datos:".into());
+    }
+    Some(Contestacion {
+        texto: saludando(s, textos, &partes.join("\n\n")),
+        adjunto: ensena.map(|v| Adjunto::Vehiculo(v.id)),
+        etapa: Some("negociando"),
+        aviso: Some(format!("Quiere{que} dando el suyo en parte de pago{}", if pide.contains(&Credito) { ", y preguntó por crédito" } else { "" })),
+        ..Default::default()
+    })
 }
 
 /// «ABC123», «PBX-1234», «AB123C».
@@ -74,13 +167,26 @@ fn mias(l: &[Linea]) -> impl Iterator<Item = String> {
 /// Una persona del negocio ya está viendo lo de su vehículo.
 pub(crate) fn lo_ve_una_persona(s: &Situacion) -> bool {
     let antes = &s.historia[hilo::de_ahora(s.historia).len()..];
-    mias(&antes[..antes.len().min(16)]).any(|t| !t.contains(DE_ORBITA) && (PEDIMOS.is_match(&t) || TRATAMOS.is_match(&t) || lo_nombra(&t)))
+    mias(&antes[..antes.len().min(16)]).any(|t| !lo_dice_orbita(&t) && (PEDIMOS.is_match(&t) || TRATAMOS.is_match(&t) || lo_nombra(&t)))
+}
+
+/// Se le acaban de pedir las fotos, el año y el kilometraje del suyo.
+pub(crate) fn se_los_pedimos(s: &Situacion) -> bool {
+    let antes = &s.historia[hilo::de_ahora(s.historia).len()..];
+    mias(&antes[..antes.iter().take_while(|l| l.propio).count().min(6)]).any(|t| t.contains(DE_ORBITA))
 }
 
 /// Contesta a lo que se le preguntó de su vehículo, o sigue tratando con una persona cuánto vale.
 pub(crate) fn trata(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Contestacion> {
     use Intencion::{Cambio, Catalogo, Cortesia, Descarte, Deuda, Dia, Disponible, Estado, Horario, Interes, No, Papeles, Precio, Si, Tecnico, Ubicacion, Vende, Visita};
     let antes = &s.historia[hilo::de_ahora(s.historia).len()..];
+    // Vuelve a preguntar cuánto le dan, y ya se le había dicho: el mismo número y la salida. Antes se quedaba esperando a una persona (24-dic).
+    if pregunta_cuanto(textos) && lo_que_se_le_da(s).is_some() {
+        let c = tasar(s, "Vuelve a preguntar cuánto le das por lo suyo");
+        if c.omitida.is_none() {
+            return Some(c);
+        }
+    }
     let ultimas: Vec<String> = mias(&antes[..antes.iter().take_while(|l| l.propio).count().min(6)]).collect();
     let pregunta = textos.iter().any(|t| t.contains('?'));
     let junto = normalizar(&textos.join(" "));
@@ -116,12 +222,19 @@ pub(crate) fn trata(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Optio
     let con_cifras = textos.iter().any(|t| t.chars().any(|c| c.is_ascii_digit())) && (se_los_pedimos || ultimas.iter().any(|t| PEDIMOS.is_match(t)));
     let dice_que_si = (pide.contains(&Si) || pide.contains(&No)) && !pide.contains(&Cortesia) && ultimas.first().is_some_and(|t| PEDIMOS.is_match(t));
     // «¿Compran carros?» … «es un Ford Taurus del 92, pero tiene bastante deuda»: cuenta cómo es el suyo.
-    let lo_describe = !pregunta && habla_del_suyo(s) && textos.iter().any(|t| modelos::modelo(t).is_some() || t.chars().any(|c| c.is_ascii_digit())) && ["es un ", "es una ", "tengo un ", "tengo una ", "seria un "].iter().any(|x| format!(" {junto} ").contains(x));
-    if trae_placa || ((con_cifras || dice_que_si || lo_describe) && solo_datos && !nuestro && !pregunta) {
+    // Lo contó antes: en su primer mensaje («tengo una moto y 1.500, ¿para qué me alcanza?») todavía no se le ha pedido nada (sexta tanda del simulacro, 24-dic).
+    let ya_hablaban = habla_del_suyo(&Situacion { historia: antes, ..*s });
+    // «Pido 6.500», del suyo.
+    static PIDE: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(pido|estoy pidiendo|quiero|lo (dejo|vendo|doy) (en|a|por)|la (dejo|vendo|doy) (en|a|por))\b.{0,14}\d{3,}"));
+    let pone_precio = !pregunta && ya_hablaban && textos.iter().any(|t| PIDE.is_match(&normalizar(t)) && modelos::modelo(t).is_none());
+    let lo_describe = !pregunta && ya_hablaban && textos.iter().any(|t| modelos::modelo(t).is_some() || t.chars().any(|c| c.is_ascii_digit())) && ["es un ", "es una ", "tengo un ", "tengo una ", "seria un "].iter().any(|x| format!(" {junto} ").contains(x));
+    // «¿Qué moto tienes?» … «Es del año»: es la suya y es nueva; no pregunta por una nuestra.
+    let del_ano = !pregunta && habla_del_suyo(s) && [" es del ano ", " es nueva ", " es nuevo ", " esta nueva ", " esta nuevo ", " es de este ano "].iter().any(|x| format!(" {junto} ").contains(x));
+    if trae_placa || (pone_precio && !nuestro) || ((con_cifras || dice_que_si || lo_describe || del_ano) && solo_datos && !nuestro && !pregunta) {
         const AYUDA: &str = "Mandó los datos de su vehículo: dile cuánto";
         let (trato, _) = promesas::trato(s.historia);
         return Some(match frase("datos_del_suyo", s, &[("{trato}", trato)]).filter(|x| !ya_escrita(&x.0, s)) {
-            Some((texto, gancho)) => Contestacion { texto, gancho, ayuda: Some(AYUDA.into()), entrega: true, etapa: Some("negociando"), ..Default::default() },
+            Some((texto, gancho)) => Contestacion { texto, gancho, ayuda: Some(AYUDA.into()), entrega: !s.ajustes.citas_solas, etapa: Some("negociando"), ..Default::default() },
             None => dudar(AYUDA),
         });
     }
@@ -138,7 +251,7 @@ pub(crate) fn es_ella(s: &Situacion) -> bool {
 }
 
 pub(crate) fn en_femenino(t: &str) -> String {
-    [("te lo recibo", "te la recibo"), ("se lo recibo", "se la recibo"), ("venderlo", "venderla"), ("lo quieres dejar", "la quieres dejar"), ("¿Lo das", "¿La das"), ("Lo tuyo lo revisamos", "La tuya la revisamos"), ("lo traes", "la traes"), ("digo viéndolo", "digo viéndola"), ("te lo compramos", "te la compramos"), ("te lo vendemos", "te la vendemos"), ("lo revisamos", "la revisamos"), ("irlo revisando", "irla revisando"),
+    [("Te lo recibo", "Te la recibo"), ("Se lo recibo", "Se la recibo"), ("véndelo", "véndela"), ("véndalo", "véndala"), ("Tráelo y lo vemos", "Tráela y la vemos"), ("Tráigalo y lo vemos", "Tráigala y la vemos"), ("te lo recibo", "te la recibo"), ("se lo recibo", "se la recibo"), ("venderlo", "venderla"), ("lo quieres dejar", "la quieres dejar"), ("¿Lo das", "¿La das"), ("Lo tuyo lo revisamos", "La tuya la revisamos"), ("lo traes", "la traes"), ("digo viéndolo", "digo viéndola"), ("te lo compramos", "te la compramos"), ("te lo vendemos", "te la vendemos"), ("lo revisamos", "la revisamos"), ("irlo revisando", "irla revisando"),
         ("te lo reservo", "te la reservo"), ("lo completes te lo llevas", "lo completes te la llevas"), ("la compra y te lo llevas", "la compra y te la llevas"), ("no está listo", "no está lista"), ("Ya está listo", "Ya está lista"), ("lo están arreglando", "la están arreglando"), ("venir a retirarlo", "venir a retirarla"), ("para que lo retires", "para que la retires"), ("El vehículo ya está pagado", "La moto ya está pagada")].iter().fold(t.to_owned(), |t, (a, b)| t.replace(a, b))
 }
 

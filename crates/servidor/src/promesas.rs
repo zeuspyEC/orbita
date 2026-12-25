@@ -66,8 +66,13 @@ fn pendiente(historia: &[Linea], vehiculos: &[Vehiculo]) -> Promesa {
             if mando("imagen") || mando("documento") || mando("video") {
                 continue;
             }
+            // Un video lo graba una persona: no se cumple con las fotos ni con la lista de los demás (24-dic: a quien esperaba el de un carro se
+            // le mandaron todos).
+            if habla(&["video", "videit"]) && !habla(&["foto", "ficha", "datos", "informacion"]) {
+                continue;
+            }
             let todos = habla(&["catalogo", "informacion de los carr", "informacion de los veh", "informacion de los aut", "los carritos", "los vehiculos", "los carros", "los autos", "mis carr", "los modelos", "lo que tengo", "todas las fotos", "opciones"]);
-            let suyo = habla(&["foto", "informacion", "la info", "ficha", "detalles", "datos", "caracteristicas", "video", "todo lo del", "todo lo de la"]);
+            let suyo = habla(&["foto", "informacion", "la info", "ficha", "detalles", "datos", "caracteristicas", "todo lo del", "todo lo de la"]);
             let nombrados: Vec<i64> = catalogo::que_le_interesa(&[&o], None, vehiculos).into_iter().map(|x| x.0).filter(|v| v.estado == "disponible").take(3).map(|v| v.id).collect();
             if !nombrados.is_empty() {
                 (p.de, p.espera) = (nombrados, p.espera.min(espera));
@@ -158,7 +163,8 @@ fn completar(s: &Situacion, asesor: &str, edad: i64) -> Option<Contestacion> {
     let (dia, _) = motor::proximos_dias(s);
     let datos = [("{trato}", como), ("{dia}", dia.as_str())];
     let dice = |clave: &str| frase(clave, s, &datos).map(|x| x.0);
-    let conocido = s.historia.iter().any(|l| l.propio && l.texto.as_deref().is_some_and(|t| t.contains(asesor)));
+    // Con quien ya se conversó no hace falta presentarse, aunque el nombre no haya salido.
+    let conocido = s.historia.iter().any(|l| l.propio && l.texto.as_deref().is_some_and(|t| t.contains(asesor))) || crate::sabido::ya_conversaron(s.historia);
     let mios: Vec<&str> = s.historia.iter().take_while(|l| l.propio).filter_map(|l| l.texto.as_deref()).collect();
     // Si en lo mismo que dijo ya preguntó o invitó, no hace falta cerrar otra vez.
     let ya_cerro = mios.iter().any(|t| t.contains('?')) || crate::negociar::se_le_invito(s);
@@ -182,6 +188,14 @@ fn completar(s: &Situacion, asesor: &str, edad: i64) -> Option<Contestacion> {
             _ => p.vehiculos = true,
         }
     }
+    // Ya lo vio todo: de «ahí van los carritos» quedan solo los que llegaron después (regla principal del dueño, 24-dic).
+    if adjunto.is_none() && p.vehiculos && s.visto.is_some() && !crate::sabido::lo_pide(s) {
+        p.vehiculos = false;
+        adjunto = Some(crate::sabido::nuevos(s)).filter(|v| !v.is_empty()).map(Adjunto::Opciones);
+        if adjunto.is_none() && p.nada() {
+            return None;
+        }
+    }
     let de_esos = adjunto.is_some();
     if !conocido && !de_esos {
         partes.extend(dice("relevo_quien"));
@@ -201,7 +215,12 @@ fn completar(s: &Situacion, asesor: &str, edad: i64) -> Option<Contestacion> {
     if !ya_cerro {
         partes.extend(dice(if de_esos { "relevo_de_uno" } else if usted { "relevo_cierre_usted" } else { "relevo_cierre_tu" }));
     }
-    Some(Contestacion { texto: partes.join("\n\n"), adjunto, gancho: Some("relevo".into()), ..Default::default() })
+    // Quién escribe va pegado a lo primero útil, no solo (guía del live, 24-dic).
+    if partes.len() > 1 && !conocido && !de_esos {
+        let quien = partes.remove(0);
+        partes[0] = format!("{quien} {}", partes[0]);
+    }
+    Some(crate::sabido::revisar(Contestacion { texto: partes.join("\n\n"), adjunto, gancho: Some("relevo".into()), ..Default::default() }, s))
 }
 
 /// «Recién la vendí», «ya se vendió», «ya me la reservaron»: lo dice el dueño de uno suyo. Texto normalizado.
@@ -308,6 +327,36 @@ mod pruebas {
     fn patio() -> Vec<Vehiculo> {
         let v = |id, nombre: &str, anio, estado: &str| Vehiculo { id, nombre: nombre.into(), anio: Some(anio), precio: Some(9000), estado: estado.into(), ..Default::default() };
         vec![v(1, "Chevrolet LUV D-max V6 CD", 2009, "disponible"), v(2, "Lada 21214", 2001, "disponible"), v(3, "Suzuki Forsa", 1991, "vendido")]
+    }
+
+    /// «Mi nombre es…» va pegado a lo primero útil y una sola vez: a uno le salió después de un día conversando (24-dic).
+    #[test]
+    fn se_presenta_al_principio_y_no_a_media_conversacion() {
+        let v = patio();
+        let h = [l(true, "texto", "Ya le envío los carritos que tengo"), l(false, "texto", "hola, info")];
+        let a = orbita_datos::flujos::Ajustes::default();
+        let de = |h: &[Linea]| {
+            let s = Situacion { historia: h, primero: false, abierto: true, ajustes: &a, reglas: &[], respuestas: &[], vehiculos: &v, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 0, frases: &[], ganchos: &motor::SIN_GANCHOS, interes: 0, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] };
+            completar(&s, "Ana Pérez", 600).map(|c| c.texto).unwrap_or_default()
+        };
+        let t = de(&h);
+        assert!(t.starts_with("Mi nombre es {asesor}, soy de {negocio}. ") && !t.starts_with("Mi nombre es {asesor}, soy de {negocio}.\n"), "{t}");
+        let hablado: Vec<Linea> = [l(true, "texto", "Ya le envío los carritos que tengo"), l(false, "texto", "me pasa los que tiene?"), l(true, "texto", "Cómo le va"), l(false, "texto", "bien gracias"), l(true, "texto", "Qué carrito busca"), l(false, "texto", "hola")].into();
+        let t = de(&hablado);
+        assert!(!t.contains("Mi nombre es") && !t.is_empty(), "{t}");
+    }
+
+    /// Un video lo graba una persona: a quien esperaba el de un carro se le mandaron todos los demás (24-dic).
+    #[test]
+    fn el_video_que_se_prometio_no_se_cumple_con_otra_cosa() {
+        let v = patio();
+        let p = |h: &[Linea]| pendiente(h, &v);
+        let pide = || l(false, "texto", "quisiera ver un video del lada");
+        for t in ["El video lo grabo y se lo mando por aquí", "Ya le envío el video del Lada", "Ahorita le mando un videito de ese"] {
+            assert_eq!(p(&[l(true, "texto", t), pide()]), Promesa::default(), "{t}");
+        }
+        // Las fotos sí las tiene Órbita.
+        assert_eq!(p(&[l(true, "texto", "Ya le mando las fotos y el video del Lada"), pide()]).de, [2]);
     }
 
     #[test]

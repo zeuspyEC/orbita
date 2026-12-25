@@ -3,7 +3,7 @@
 
 use orbita_intenciones::cuando::cuando;
 use orbita_intenciones::{Intencion, detectar, normalizar};
-use orbita_red::en_uso;
+use orbita_red::{Red, con_lecciones, en_uso};
 
 use crate::flujos::{Contestacion, Situacion, dudar, frase, omitir, ya_escrita};
 use crate::promesas;
@@ -12,10 +12,12 @@ use crate::promesas;
 const SEGURA: f32 = 0.8;
 /// Con esta acierta nueve de cada diez: alcanza para preguntar, no para afirmar.
 const QUIZA: f32 = 0.5;
+/// A la red de las lecciones se le cree desde aquí: con 199 mensajes que nunca vio, de 88 bien contestados se pasa a 104, y los errores suben de 23 a 25.
+const LECCIONES: f32 = 0.7;
 
 /// Lo más probable de un mensaje. Si nombra un día, «viene», «ese día» y «sí» contestan lo mismo, y su certeza se suma: repartida entre las
 /// tres, un «ya mi bro mañana estare por ahi» se quedó sin entender (un cliente real, 22-dic).
-fn lo_que_mas(red: &orbita_red::Red, t: &str) -> Option<(String, f32)> {
+fn lo_que_mas(red: &Red, t: &str) -> Option<(String, f32)> {
     let v = red.leer(t);
     let mas = v.first().map(|x| (x.0.to_owned(), x.1))?;
     if cuando(&normalizar(t), 0).is_some_and(|c| c.dia.is_some()) {
@@ -32,15 +34,33 @@ pub(crate) fn quiza_viene(textos: &[&str]) -> bool {
     tema(textos).is_some_and(|x| matches!(x.0.as_str(), "visita" | "dia") && x.1 >= QUIZA)
 }
 
-/// El tema y qué tan segura está. Varios mensajes seguidos se leen juntos y por separado: manda el más claro.
+/// Lo que solo conoce la red de las lecciones: está trabajando, se le borraron los mensajes, va a mirar, ya viene, en qué terminal está, pide consejo, ve un
+/// golpe, quiere verlo por dentro.
+const DE_LECCIONES: [&str; 29] = [
+    "trabaja", "borrado", "mira", "viene", "terminal", "consejo", "dano", "interior",
+    // Lo que casi nadie pregunta (`otros_temas.rs`).
+    "transferencia", "parqueadero", "metro", "no_estaba", "con_el_dueno", "varios_carros", "otro_igual", "que_llevo", "se_lo_lleva_hoy", "duda_km", "mala_fama", "felicita", "mecanico", "hay_interesados", "factura",
+    "demora_tramite", "cupo", "redes", "cuantos_tienen", "seguro", "requisito_edad",
+];
+
+/// El tema y qué tan segura está. La red de siempre manda; la de las lecciones solo llena lo que aquella no entiende, para no dañar lo que ya hacía bien
+/// (dueño, 24-dic).
 pub(crate) fn tema(textos: &[&str]) -> Option<(String, f32)> {
-    let red = en_uso();
+    let antes = segun(&en_uso(), textos);
+    if antes.as_ref().is_some_and(|x| x.1 >= QUIZA) {
+        return antes;
+    }
+    segun(&con_lecciones(), textos).filter(|x| x.1 >= LECCIONES && !DE_LECCIONES.contains(&x.0.as_str())).or(antes)
+}
+
+/// Lo que entiende esa red. Varios mensajes seguidos se leen juntos y por separado: manda el más claro.
+fn segun(red: &Red, textos: &[&str]) -> Option<(String, f32)> {
     // El saludo que lo acompaña no dice qué pide.
     let textos: Vec<&str> = textos.iter().copied().filter(|t| detectar(t).is_empty() || detectar(t).iter().any(|i| !i.es_social())).collect();
     let junto = textos.join(" ");
     let mut lee: Vec<&str> = if textos.len() > 1 { textos.clone() } else { vec![] };
     lee.push(&junto);
-    let leidos = lee.iter().filter(|t| t.chars().filter(|c| c.is_alphanumeric()).count() >= 3).filter_map(|t| lo_que_mas(&red, t));
+    let leidos = lee.iter().filter(|t| t.chars().filter(|c| c.is_alphanumeric()).count() >= 3).filter_map(|t| lo_que_mas(red, t));
     // «Nada» en uno de ellos no tapa lo que pide el otro.
     let v: Vec<(String, f32)> = leidos.collect();
     let pide = v.iter().filter(|x| x.0 != "nada").max_by(|a, b| a.1.total_cmp(&b.1)).filter(|x| x.1 >= QUIZA);
@@ -58,6 +78,9 @@ pub(crate) fn intencion(textos: &[&str]) -> Option<Intencion> {
 
 /// Está segura de que dice eso, que no es una intención de las reglas: «aplaza», «avisa», «reserva».
 pub(crate) fn dice(textos: &[&str], que: &str) -> bool {
+    if DE_LECCIONES.contains(&que) {
+        return segun(&con_lecciones(), textos).is_some_and(|x| x.0 == que && x.1 >= SEGURA);
+    }
     segura(textos).as_deref() == Some(que)
 }
 
@@ -82,8 +105,11 @@ pub(crate) fn sin_reglas(s: &Situacion, textos: &[&str]) -> Option<Contestacion>
     if certeza < QUIZA {
         return None;
     }
+    // «Muestra», con las fotos recién mandadas: falta saber cuál.
+    let recien_mandadas = s.historia.iter().skip_while(|l| !l.propio).take_while(|l| l.propio).filter(|l| l.tipo == "imagen").count() > 2;
     let clave = match tema.as_str() {
         "ubicacion" => "quiza_direccion",
+        "fotos" if recien_mandadas => "cual_dices",
         "fotos" => "quiza_fotos",
         "precio" | "disponible" | "tecnico" | "deuda" | "dato" | "estado" => "quiza_cual",
         "catalogo" | "tipo" | "interes" | "presupuesto" => "quiza_todo",

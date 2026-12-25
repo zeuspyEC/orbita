@@ -275,6 +275,13 @@
     e.preventDefault();
   }
 
+  let version = $state("");
+  /** Qué versión está instalada: se pregunta al abrir el menú, que casi nunca se abre. */
+  async function verInstalada(e: ToggleEvent) {
+    if (e.newState !== "open" || version) return;
+    version = (await pedir<{ version?: string }>("salud").catch(() => null))?.version ?? "";
+  }
+
   async function salir() {
     try {
       await pedir("salir", {});
@@ -416,7 +423,7 @@
       <Icono n="catalogo" />
     </button>
     <button class="icono" popovertarget="mas-opciones" aria-label="Más opciones" title="Más opciones"><Icono n="opciones" lado={26} /></button>
-    <div class="opciones" id="mas-opciones" popover role="group" aria-label="Más opciones">
+    <div class="opciones" id="mas-opciones" popover role="group" aria-label="Más opciones" ontoggle={verInstalada}>
       {#if persona.rol === "dueno"}
         {@render opcion("numeros", "Tus números de WhatsApp", () => numeros?.mostrar())}
         {@render opcion("respuestas", "Tus respuestas", () => respuestas?.mostrar())}
@@ -435,6 +442,7 @@
       {@render opcion("teclado", "Atajos de teclado", () => ayuda?.mostrar(), "atajos")}
       {@render opcion("llave", "Cambiar la contraseña", () => clave?.mostrar())}
       {@render opcion("salir", "Cerrar sesión", salir, "", persona.nombre)}
+      {#if version}<p>Órbita {version}</p>{/if}
     </div>
   </div>
   {#snippet opcion(n: "numeros" | "respuestas" | "teclado" | "llave" | "salir", titulo: string, hacer: () => void, clase = "", detalle = "")}
@@ -721,6 +729,11 @@
   }
   .opciones small {
     display: block;
+    color: var(--tenue);
+    font-size: 12px;
+  }
+  .opciones p {
+    margin: var(--e-1) var(--e-3) 0;
     color: var(--tenue);
     font-size: 12px;
   }

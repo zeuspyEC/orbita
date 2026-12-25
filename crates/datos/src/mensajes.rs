@@ -32,6 +32,9 @@ pub const SIN_DESCIFRAR: &str = "sin_descifrar";
 /// Foto o video de una sola vez: WhatsApp solo lo entrega al teléfono.
 pub const UNA_VEZ: &str = "una_vez";
 
+/// Lo que queda en la conversación cuando un cliente llama y nadie alcanza a contestar.
+pub const LLAMADA_PERDIDA: &str = "Llamada perdida";
+
 /// Cómo se reconoce un mensaje que vuelve a llegar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Identidad {

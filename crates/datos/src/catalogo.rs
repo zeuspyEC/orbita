@@ -85,6 +85,29 @@ pub async fn volver(base: &PgPool, empresa: i64, id: i64) -> sqlx::Result<bool> 
     Ok(n.rows_affected() > 0)
 }
 
+/// Ya quedó reservado o vendido en el catálogo de donde viene: se anota sin esperar a volver a leerlo. Si salió por un trato, desde que se
+/// abrió: para los demás ya no estaba.
+pub async fn salio(base: &PgPool, empresa: i64, id: i64, estado: &str, dice: Option<bool>) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE vehiculos SET estado = $3, se_dice_vendido = $3 = 'vendido' AND coalesce($4, se_dice_vendido), actualizado_en = now(), dicho_vendido_en = NULL,
+           salio_en = CASE WHEN estado = 'disponible' THEN coalesce(dicho_vendido_en, (SELECT max(t.creado_en) FROM tratos t WHERE t.vehiculo_id = vehiculos.id AND NOT t.prueba AND t.estado <> 'cancelado'), now()) ELSE salio_en END
+         WHERE empresa_id = $1 AND id = $2 AND estado <> 'retirado'",
+    )
+    .bind(empresa)
+    .bind(id)
+    .bind(estado)
+    .bind(dice)
+    .execute(base)
+    .await
+    .map(|_| ())
+}
+
+/// ¿Consta fuera de venta en el catálogo? Se pregunta en el momento: pudo cambiar en esta misma vuelta.
+pub async fn fuera_de_venta(base: &PgPool, empresa: i64, id: i64) -> sqlx::Result<bool> {
+    let r: Option<bool> = sqlx::query_scalar("SELECT estado <> 'disponible' FROM vehiculos WHERE empresa_id = $1 AND id = $2").bind(empresa).bind(id).fetch_optional(base).await?;
+    Ok(r.unwrap_or(false))
+}
+
 /// De ese se le puede decir al cliente que se vendió. Lo que traiga el catálogo manda después.
 pub async fn se_puede_decir(base: &PgPool, empresa: i64, id: i64, si: bool) -> sqlx::Result<bool> {
     let n = sqlx::query("UPDATE vehiculos SET se_dice_vendido = $3 WHERE empresa_id = $1 AND id = $2 AND se_dice_vendido <> $3 AND (estado = 'vendido' OR dicho_vendido_en IS NOT NULL OR NOT $3)")

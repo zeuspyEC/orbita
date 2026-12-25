@@ -8,7 +8,7 @@ use orbita_datos::flujos::Linea;
 use orbita_intenciones::cuando::decir_dia;
 use orbita_intenciones::{Intencion, normalizar, vendedor as pregunta};
 
-use crate::flujos::{Adjunto, Contestacion, Situacion, dudar, frase, saludando, ya_viene};
+use crate::flujos::{Adjunto, Contestacion, Situacion, dudar, frase, saludando, ya_escrita, ya_viene};
 use crate::{catalogo, hilo, promesas};
 
 /// Hasta cuándo se dice que «lo acaban de» negociar.
@@ -45,6 +45,49 @@ pub(crate) fn el_que_salio<'a>(historia: &[Linea], vehiculos: &'a [Vehiculo], ah
     (se_hablo && !ya_lo_sabe).then(|| (v, recien(v, ahora)))
 }
 
+/// El de su visita, que ya no está, aunque se haya hablado de varios y no se sepa por cuál venía: así quedó anotado al poner el día (24-dic).
+pub(crate) fn el_de_su_visita<'a>(historia: &[Linea], vehiculos: &'a [Vehiculo], ahora: i64, vehiculo: Option<i64>) -> Option<(&'a Vehiculo, bool)> {
+    let v = vehiculos.iter().find(|v| Some(v.id) == vehiculo && recien(v, ahora))?;
+    let ya_lo_sabe = historia.iter().any(|l| l.propio && v.salio_en.is_none_or(|s| l.fecha >= s) && l.texto.as_deref().is_some_and(dice_que_no_esta));
+    (!ya_lo_sabe).then_some((v, true))
+}
+
+/// Viene, y el carro por el que venía ya no está: cómo se llama. Para que el dueño le tenga listo otro; al cliente no se le dice.
+pub(crate) fn el_suyo_ya_no_esta(s: &Situacion) -> Option<String> {
+    el_que_salio(s.historia, s.vehiculos, s.ahora).map(|(v, _)| catalogo::sin_confundir(v, s.vehiculos))
+}
+
+/// Pregunta por primera vez por uno que ya no está: eso es lo primero que tiene que saber, pregunte lo que pregunte de él. Por la matrícula de uno vendido se llamaba al
+/// dueño, y el cliente se quedaba esperando (simulacro del 24-dic). Si ya se le dijo y vuelve a preguntar, se le recuerda con otras palabras.
+pub(crate) fn el_que_ya_no_esta(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Contestacion> {
+    use Intencion::{Cambio, Catalogo, Descarte, Humano, Queja, Tipo, Vende};
+    // «Esa es la Suzuki que le dije»: habla de la suya, aunque aquí hubo otra de esa marca.
+    if pide.iter().any(|i| matches!(i, Cambio | Catalogo | Descarte | Humano | Queja | Tipo | Vende)) || crate::flujos::habla_del_suyo(s) {
+        return None;
+    }
+    let nuevos: Vec<&str> = textos.iter().rev().copied().collect();
+    // De dos que se llamaban igual y ya no están, el último que salió.
+    let mut van: Vec<&Vehiculo> = catalogo::que_le_interesa(&nuevos, None, s.vehiculos).into_iter().map(|x| x.0).collect();
+    van.sort_by_key(|v| std::cmp::Reverse(v.salio_en));
+    if van.iter().any(|v| v.estado == "disponible") {
+        return None;
+    }
+    let v = *van.first()?;
+    if quiza_es_suyo(s.historia, v.salio_en.unwrap_or(s.ahora)) || textos.iter().any(|t| orbita_intenciones::tiene_uno(t)) {
+        return None;
+    }
+    let (trato, _) = promesas::trato(s.historia);
+    let texto = catalogo::reservado(v, s.vehiculos, &s.ajustes.reservado);
+    let otros: Vec<i64> = catalogo::similares(v, s.vehiculos).iter().map(|x| x.id).collect();
+    if s.historia.iter().any(|l| l.propio && l.texto.as_deref().is_some_and(dice_que_no_esta)) {
+        let (texto, gancho) = frase("sigue_sin_estar", s, &[("{trato}", trato)]).filter(|x| !ya_escrita(&x.0, s))?;
+        return Some(Contestacion { texto, gancho, etapa: Some("interesado"), ..Default::default() });
+    }
+    let hay = s.vehiculos.iter().any(|x| x.estado == "disponible" && !x.moto);
+    let adjunto = if otros.is_empty() { (hay && !v.moto).then_some(Adjunto::Catalogo) } else { Some(Adjunto::Opciones(otros)) };
+    Some(Contestacion { texto: saludando(s, textos, &texto), adjunto, etapa: Some("interesado"), ..Default::default() })
+}
+
 fn dice_que_no_esta(t: &str) -> bool {
     let t = normalizar(t);
     ["acaban de", "reservad", "se vendio", "vendimos", "ya no esta", "ya no lo tengo", "ya no la tengo"].iter().any(|x| t.contains(x))
@@ -67,7 +110,7 @@ pub(crate) fn quiza_es_suyo(historia: &[Linea], salio: i64) -> bool {
 /// Cómo se le dice: `clave` con «_vendido» o «_reservado», según lo que se pueda decir de ese carro.
 fn dicho(clave: &str, s: &Situacion, v: &Vehiculo) -> Option<(String, Option<String>)> {
     let (como, _) = promesas::trato(s.historia);
-    let (texto, gancho) = frase(&format!("{clave}_{}", if se_dice_vendido(v) { "vendido" } else { "reservado" }), s, &[("{trato}", como), ("{el_vehiculo}", &catalogo::hablado(v))])?;
+    let (texto, gancho) = frase(&format!("{clave}_{}", if se_dice_vendido(v) { "vendido" } else { "reservado" }), s, &[("{trato}", como), ("{el_vehiculo}", &catalogo::sin_confundir(v, s.vehiculos))])?;
     // «La moto … la acaban de negociar». Sin saber cómo decirle: «sabe que mil disculpas», sin la coma.
     let texto = if como.is_empty() { texto.replace(" que, mil disculpas", " que mil disculpas") } else { texto };
     Some((if v.moto { texto.replace(" lo acaban", " la acaban").replace(" está reservado", " está reservada") } else { texto }, gancho))
@@ -97,6 +140,12 @@ pub(crate) fn contestar(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> O
         return None;
     }
     let (v, recien) = el_que_salio(s.historia, s.vehiculos, s.ahora)?;
+    // Con la visita puesta no se le adelanta que se vendió: «no hay problema, que venga y se lleve el otro; si se le dice, puede que ya no venga ni al patio» (dueño, 24-dic). Si es él
+    // quien pregunta por ese carro, sí se le dice la verdad.
+    let pregunta_por_el = pide.iter().any(|i| matches!(i, Dato | Deuda | Disponible | Estado | Fotos | Garantia | Negociable | Oferta | Papeles | Precio | Tecnico)) || textos.iter().any(del_carro);
+    if s.cita.is_some() && !pregunta_por_el {
+        return None;
+    }
     let suyo = catalogo::hablado(v);
     if quiza_es_suyo(s.historia, v.salio_en.unwrap_or(s.ahora)) {
         return Some(dudar(format!("Pregunta por {suyo}, que ya no está disponible, y puede ser quien lo reservó o lo compró: contéstale tú")));
@@ -104,6 +153,13 @@ pub(crate) fn contestar(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> O
     let (texto, gancho) = dicho(if recien { "recien" } else { "ya_salio" }, s, v)?;
     let (sigue, adjunto) = en_su_lugar(s, v);
     let (hoy, _) = s.ajustes.local(s.ahora);
+    // La visita sigue en pie: que venga a ver los otros.
+    let igual = s.cita.map(|(para, _)| decir_dia(s.ajustes.local(para).0, hoy)).and_then(|dia| frase(if adjunto.is_some() { "igual_te_espero" } else { "igual_te_espero_otros" }, s, &[("{trato}", promesas::trato(s.historia).0), ("{dia}", &dia)]));
+    let sigue = match igual {
+        Some((t, _)) if adjunto.is_some() => format!("{}\n\n{t}", sigue.split("\n\n").next().unwrap_or_default()),
+        Some((t, _)) => t,
+        None => sigue,
+    };
     let aviso = if viene {
         Some(format!("Viene ahora por {suyo}, que ya no está disponible: ya se lo dije"))
     } else {
@@ -124,7 +180,14 @@ pub(crate) fn avisar(s: &Situacion, v: &Vehiculo) -> Option<Contestacion> {
     if quiza_es_suyo(s.historia, v.salio_en.unwrap_or(s.ahora)) {
         return None;
     }
-    let (texto, gancho) = dicho("aviso", s, v)?;
+    let (mut texto, gancho) = dicho("aviso", s, v)?;
+    // Miraba dos y se vendieron los dos: se le dice de una vez, no que venga por el otro.
+    let hablo_de = |x: &Vehiculo| s.historia.iter().take(40).filter_map(|l| l.texto.as_deref()).any(|t| catalogo::que_le_interesa(&[t], None, s.vehiculos).iter().any(|y| y.0.id == x.id));
+    let tambien: Vec<&Vehiculo> = s.vehiculos.iter().filter(|x| x.id != v.id && !x.moto && !v.moto && recien(x, s.ahora) && se_dice_vendido(x) == se_dice_vendido(v) && hablo_de(x)).collect();
+    if let [otro] = tambien[..] {
+        let uno = catalogo::sin_confundir(v, s.vehiculos);
+        texto = texto.replacen(&uno, &format!("{uno} y {}", catalogo::sin_confundir(otro, s.vehiculos)), 1).replace(" lo acaban", " los acaban").replace("ya se vendió", "ya se vendieron");
+    }
     let (sigue, adjunto) = en_su_lugar(s, v);
     Some(Contestacion { texto: format!("{texto}\n\n{sigue}"), gancho, adjunto, ..Default::default() })
 }

@@ -38,10 +38,13 @@ const MARCAS: &[(&str, &str, &str)] = &[
     ("Bajaj", "Pulsar", ""),
     ("JAC", "", ""), ("Skoda", "", ""), ("DFSK", "", ""), ("Changan", "", ""), ("Jetour", "", ""), ("Geely", "", ""), ("BYD", "", ""), ("BMW", "", ""),
     ("Mercedes", "", ""), ("Audi", "", ""), ("Volvo", "", ""), ("Isuzu", "", ""), ("Yamaha", "", ""), ("KTM", "", ""), ("Kawasaki", "", ""), ("TVS", "", ""), ("Shineray", "", ""),
+    // De los que aquí casi nunca hay: «¿tiene un Ferrari?» se entiende igual, y se le dice que no (simulacro del 24-dic).
+    ("Ferrari", "", ""), ("Lamborghini", "", ""), ("Porsche", "", ""), ("Tesla", "", ""), ("Maserati", "", ""), ("Land Rover", "Discovery, Freelander", ""), ("Lexus", "", ""),
 ];
 
 /// Como los escribe la gente.
-const ALIAS: [(&str, &str); 21] = [
+const ALIAS: [(&str, &str); 24] = [
+    ("jip", "Jeep"), ("yip", "Jeep"), ("yeep", "Jeep"),
     // «Al Vitara», «el Vitara», dicho en un audio (un cliente real, 23-dic).
     ("albitara", "Vitara"), ("albitar", "Vitara"), ("elbitara", "Vitara"),
     // «d- Max», «x trail»: la «d» y la «x» sueltas se leen «de» y «por».
@@ -67,6 +70,16 @@ pub fn dictado(t: &str) -> Cow<'_, str> {
         if t.contains(mal) && (DE_HOMBRE.iter().any(&con) || (!solo_de_hombre && DE_MUJER.iter().any(con))) {
             return Cow::Owned(t.replace(mal, bien));
         }
+    }
+    // «El peuyo 206»: así suena y así lo escriben.
+    static COMO_SUENA: LazyLock<Vec<(crate::Regex, &str)>> = LazyLock::new(|| {
+        [(r"\b(peuyos?|peujots?|peuyots?|pellots?|peyots?|peyos?|pegots?|peugots?|peugeos?|pejots?|pellos? (?:20|30))\b", "peugeot"), (r"\b(renol|renolt|renold|reno|renaul|renaol)\b", "renault"), (r"\b(chebrole|chevrole|shebrole|chebi|chevi)\b", "chevrolet"), (r"\b(jiunday|yundai|hiunday|jundai|hundai|hyunday)\b", "hyundai"), (r"\b(folsvagen|volsvagen|wolsvagen|folkswagen|bolsvagen|volvagen|volsguagen|wolkswagen)\b", "volkswagen"), (r"\b(sitroen|citroe|sitroe)\b", "citroen")]
+            .into_iter()
+            .map(|(r, b)| (crate::patron(r), b))
+            .collect()
+    });
+    if let Some((r, bien)) = COMO_SUENA.iter().find(|(r, _)| r.is_match(t)) {
+        return Cow::Owned(r.replace_all(t, *bien).into_owned());
     }
     if !t.contains("cosita") {
         return Cow::Borrowed(t);

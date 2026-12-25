@@ -4,8 +4,11 @@ use orbita_intenciones::normalizar;
 
 use crate::red::Ejemplo;
 use crate::ruido::{Azar, descuidada};
+use crate::variaciones::{FORMAS, dicha};
 
 pub const DE_FABRICA: &str = include_str!("../semillas.txt");
+/// Lo mismo dicho con rodeos, como habla la gente: las escribió quien le enseña (dueño, 24-dic).
+pub const LECCIONES: &str = include_str!("../lecciones.txt");
 
 const MODELOS: [&str; 46] = [
     "corsa", "aveo", "sail", "spark", "optra", "cruze", "vitara", "grand vitara", "kia rio", "cerato", "sportage", "picanto", "accent", "tucson", "getz", "corolla", "yaris", "hilux", "sentra", "tiida", "x-trail", "ranger",
@@ -68,6 +71,25 @@ pub fn ejemplos(archivo: &str, veces: usize, a: &mut Azar) -> Vec<Ejemplo> {
             let t = normalizar(&llenar(f, a));
             let t = if i == 0 || SUELTAS.contains(&tema) { t } else { format!("{}{t}{}", normalizar(a.de(&ABRE)), a.de(&CIERRA)) };
             v.push(Ejemplo { texto: if i == 0 { t } else { descuidada(&t, a) }, tema: tema.to_owned(), peso: 1.0 });
+        }
+    }
+    v
+}
+
+/// Cuánto más pesan las semillas que las lecciones.
+const PESO_DE_ANTES: f32 = 2.0;
+
+/// Todo lo que se estudia: las semillas y las lecciones, cada una `veces` veces, y las lecciones además dichas de otras formas (`variaciones.rs`).
+pub fn todo(veces: usize, a: &mut Azar) -> Vec<Ejemplo> {
+    let mut v = ejemplos(DE_FABRICA, veces, a);
+    // Lo que ya entendía bien pesa más: aprender algo nuevo no puede costar lo de antes (dueño, 24-dic).
+    v.iter_mut().for_each(|e| e.peso = PESO_DE_ANTES);
+    v.extend(ejemplos(LECCIONES, veces, a));
+    for (tema, f) in frases(LECCIONES).into_iter().chain(frases(DE_FABRICA)).filter(|x| !SUELTAS.contains(&x.0)) {
+        for forma in FORMAS {
+            if let Some(texto) = dicha(&normalizar(&llenar(f, a)), forma, a) {
+                v.push(Ejemplo { texto: normalizar(&texto), tema: tema.to_owned(), peso: 0.7 });
+            }
         }
     }
     v

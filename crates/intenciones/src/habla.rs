@@ -14,7 +14,9 @@ const NO_SON: [&str; 16] = [
 ];
 
 /// Palabras sueltas que las reglas escriben partidas o que solo se usan en otras partes del programa.
-const TAMBIEN: [&str; 45] = [
+const TAMBIEN: [&str; 46] = [
+    // «Un ladita» es un Lada, no un lado.
+    "lada",
     "foto", "fotos", "carro", "carros", "auto", "autos", "moto", "motos", "camioneta", "camionetas", "vehiculo", "vehiculos", "puerta", "puertas", "rojo", "roja", "rojos",
     "azul", "azules", "blanco", "blanca", "negro", "negra", "plomo", "ploma", "gris", "verde", "amarillo", "plateado", "dorado", "viejo", "vieja", "nuevo", "nueva", "nuevos",
     "rapido", "cerca", "lejos", "poco", "grande", "pequeno", "descuento", "rebaja", "video", "kilometraje",

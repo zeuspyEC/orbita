@@ -3,7 +3,7 @@
 //! Órbita nunca dibuja uno (pedido del dueño, 21-dic). Se piden al catálogo conectado al momento de mandarlos, así salen
 //! siempre los vigentes. Mientras AutoPublicador rehace el general, sirve el anterior si no promete nada que ya no sea.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -54,13 +54,26 @@ fn ofrece(lista: &[Vehiculo]) -> Ofrecia {
 }
 
 /// ¿Se puede mandar el general anterior? No, si enseña un carro que ya no se vende o que ahora cuesta más. Los nuevos no
-/// salen en él y una rebaja es una buena noticia. `cambios` son las placas que AutoPublicador dice que cambiaron.
-fn todavia_sirve(cambios: &[&str], antes: &Ofrecia, ahora: &Ofrecia) -> bool {
-    cambios.iter().filter_map(|p| antes.get_key_value(*p)).all(|(p, antes)| match (antes, ahora.get(p)) {
-        (_, None) | (Some(_), Some(None)) => false,
-        (None, Some(_)) => true,
-        (Some(a), Some(Some(b))) => b <= a,
+/// salen en él y una rebaja es una buena noticia. `cambios` son las placas que AutoPublicador dice que cambiaron, y `no_sale`, las que
+/// seguro no están en él. `antes` falta si venció antes de que se pudiera anotar qué ofrecía.
+fn todavia_sirve(cambios: &[&str], antes: Option<&Ofrecia>, ahora: &Ofrecia, no_sale: impl Fn(&str) -> bool) -> bool {
+    cambios.iter().filter(|p| !no_sale(p)).all(|p| match antes.map(|a| a.get(*p)) {
+        // Sin saber qué decía de ese, no se manda: podría llevar un precio viejo.
+        None => false,
+        Some(None) => true,
+        Some(Some(antes)) => match (antes, ahora.get(*p)) {
+            (_, None) | (Some(_), Some(None)) => false,
+            (None, Some(_)) => true,
+            (Some(a), Some(Some(b))) => b <= a,
+        },
     })
+}
+
+/// Las que no pueden estar en un general hecho en `hecho`: las motos, y las que se agregaron después (24-dic: una moto recién subida dejó
+/// al negocio sin catálogo, que se había armado dos minutos antes).
+fn no_salen(lista: &[Vehiculo], agregado: &HashMap<String, String>, hecho: Option<&str>) -> HashSet<String> {
+    let despues = |p: &String| agregado.get(p).zip(hecho).is_some_and(|(a, h)| a.len() == h.len() && a.ends_with('Z') && a.as_str() > h);
+    lista.iter().filter_map(|v| v.externo.clone().map(|p| (p, v.moto))).filter(|(p, moto)| *moto || despues(p)).map(|x| x.0).collect()
 }
 
 /// La última vez que se buscó el catálogo general, no estaba. Se le dice al dueño: es lo que más piden.
@@ -91,10 +104,13 @@ async fn traer(base: &PgPool, c: &Carpetas, empresa: i64, placa: Option<&str>, n
         if placa.is_none() && !vigente(&j) {
             let cambios: Option<Vec<&str>> = j.pointer("/general/cambios").and_then(Value::as_array).and_then(|v| v.iter().map(Value::as_str).collect());
             let antes: Option<Ofrecia> = std::fs::read(&precios).ok().and_then(|b| serde_json::from_slice(&b).ok());
-            // Sin saber qué decía, no se manda: podría llevar un precio viejo.
-            let sirve = match (cambios, antes) {
-                (Some(c), Some(antes)) => todavia_sirve(&c, &antes, &ofrece(&catalogo::ahora_mismo(&f.direccion, &clave)?)),
-                _ => false,
+            let sirve = match cambios {
+                Some(c) => {
+                    let (lista, agregado) = catalogo::ahora_mismo(&f.direccion, &clave)?;
+                    let fuera = no_salen(&lista, &agregado, j.pointer("/general/hecho").and_then(Value::as_str));
+                    todavia_sirve(&c, antes.as_ref(), &ofrece(&lista), |p| fuera.contains(p))
+                }
+                None => false,
             };
             if !sirve {
                 return Err("El catálogo en PDF tiene precios o vehículos que ya cambiaron: AutoPublicador lo rehace al abrir la app".into());
@@ -115,7 +131,7 @@ async fn traer(base: &PgPool, c: &Carpetas, empresa: i64, placa: Option<&str>, n
         if placa.is_none() && vigente(&j) && !precios.is_file() {
             // Se anota lo que ofrece. Si al terminar de leer sigue siendo el vigente, esos son sus precios. Que falle no
             // impide mandarlo: solo no servirá cuando deje de ser el vigente.
-            let anotado = catalogo::ahora_mismo(&f.direccion, &clave).and_then(|lista| {
+            let anotado = catalogo::ahora_mismo(&f.direccion, &clave).and_then(|(lista, _)| {
                 let otra = anunciados()?;
                 if vigente(&otra) && direccion_en(&otra, None).as_deref() == Some(&*url) {
                     let b = serde_json::to_vec(&ofrece(&lista)).map_err(|e| e.to_string())?;
@@ -218,7 +234,7 @@ mod pruebas {
     fn el_general_anterior_sirve_si_no_promete_lo_que_ya_no_es() {
         let o = |v: &[(&str, Option<i64>)]| v.iter().map(|(p, n)| ((*p).to_owned(), *n)).collect::<Ofrecia>();
         let antes = o(&[("A", Some(9000)), ("B", Some(5000)), ("C", None)]);
-        let sirve = |cambios: &[&str], ahora: &[(&str, Option<i64>)]| todavia_sirve(cambios, &antes, &o(ahora));
+        let sirve = |cambios: &[&str], ahora: &[(&str, Option<i64>)]| todavia_sirve(cambios, Some(&antes), &o(ahora), |_| false);
         assert!(sirve(&["A"], &[("A", Some(8500)), ("B", Some(5000))]), "una rebaja");
         assert!(sirve(&["N"], &[("A", Some(9000)), ("N", Some(1))]), "uno nuevo");
         assert!(sirve(&["M"], &[("A", Some(9000))]), "una moto o uno que no salía");
@@ -227,5 +243,21 @@ mod pruebas {
         assert!(!sirve(&["A"], &[("A", Some(9001))]), "subió");
         assert!(!sirve(&["A"], &[("A", None)]), "ya no se sabe cuánto cuesta");
         assert!(!sirve(&["A", "B"], &[("A", Some(8500))]), "B se vendió, se reservó o se quitó");
+    }
+
+    /// 24-dic: el general se armó, dos minutos después se subió una moto y ningún cliente podía recibirlo.
+    #[test]
+    fn una_moto_o_uno_recien_subido_no_dejan_sin_catalogo() {
+        let v = |p: &str, moto| Vehiculo { externo: Some(p.into()), moto, estado: "disponible".into(), precio: Some(5000), ..Default::default() };
+        let lista = [v("MOTO", true), v("NUEVO", false), v("VIEJO", false)];
+        let agregado: HashMap<String, String> = [("MOTO", "2026-12-01T10:00:00.000Z"), ("NUEVO", "2026-12-24T12:22:35.622Z"), ("VIEJO", "2026-12-20T09:00:00.000Z")].iter().map(|(a, b)| ((*a).into(), (*b).into())).collect();
+        let fuera = |hecho| no_salen(&lista, &agregado, hecho);
+        let sirve = |cambios: &[&str], hecho| { let f = fuera(hecho); todavia_sirve(cambios, None, &ofrece(&lista), |p| f.contains(p)) };
+        let hecho = Some("2026-12-24T12:20:17.262Z");
+        assert!(sirve(&["MOTO"], hecho) && sirve(&["MOTO", "NUEVO"], hecho), "no salen en él");
+        assert!(!sirve(&["VIEJO"], hecho) && !sirve(&["MOTO", "VIEJO"], hecho), "ese sí salía y no se sabe con qué precio");
+        assert!(!sirve(&["OTRO"], hecho), "uno que se quitó");
+        assert!(sirve(&["MOTO"], None) && !sirve(&["NUEVO"], None), "sin la hora, solo las motos");
+        assert!(!sirve(&["NUEVO"], Some("ayer")), "una hora que no se entiende no cuenta");
     }
 }

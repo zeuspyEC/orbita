@@ -14,22 +14,24 @@ const PALABRAS: &[(&str, &str)] = &[
     ("compras", "compra"), ("vendes", "vende"), ("cambias", "cambia"), ("ofreces", "ofrece"), ("pides", "pide"), ("refieres", "refiere"), ("decides", "decide"), ("acuerdas", "acuerda"),
     ("matriculas", "matricula"), ("revisas", "revisa"), ("conversas", "conversa"), ("escoges", "escoge"), ("eliges", "elige"), ("miras", "mira"), ("esperas", "espera"), ("escribes", "escribe"),
     ("llegas", "llega"), ("pasas", "pasa"), ("traes", "trae"), ("deseas", "desea"), ("gustas", "gusta"), ("cuentas", "cuenta"), ("mandas", "manda"), ("envías", "envía"), ("confirmas", "confirma"), ("alcanzas", "alcanza"), ("avisas", "avisa"), ("preguntas", "pregunta"), ("repites", "repite"),
-    ("querías", "quería"), ("buscabas", "buscaba"), ("tenías", "tenía"), ("estabas", "estaba"), ("querrías", "querría"), ("tendrías", "tendría"), ("vendrías", "vendría"), ("darías", "daría"),
+    ("querías", "quería"), ("buscabas", "buscaba"), ("tenías", "tenía"), ("estabas", "estaba"), ("querrías", "querría"), ("estarías", "estaría"), ("llevarías", "llevaría"), ("tendrías", "tendría"), ("vendrías", "vendría"), ("darías", "daría"),
     ("veas", "vea"), ("vengas", "venga"), ("puedas", "pueda"), ("quieras", "quiera"), ("tengas", "tenga"), ("llegues", "llegue"), ("pases", "pase"), ("pruebes", "pruebe"), ("escribas", "escriba"),
-    ("decidas", "decida"), ("animes", "anime"), ("viajes", "viaje"), ("compres", "compre"), ("escojas", "escoja"), ("revises", "revise"), ("avises", "avise"), ("salgas", "salga"), ("preocupes", "preocupe"), ("cuentes", "cuente"), ("ocupes", "ocupe"), ("alcances", "alcance"), ("necesites", "necesite"), ("completes", "complete"), ("retires", "retire"), ("deposites", "deposite"),
+    ("decidas", "decida"), ("animes", "anime"), ("viajes", "viaje"), ("compres", "compre"), ("escojas", "escoja"), ("revises", "revise"), ("avises", "avise"), ("salgas", "salga"), ("sales", "sale"), ("coges", "coge"), ("mándamelas", "mándemelas"), ("difieres", "difiere"), ("tomas", "toma"), ("bajas", "baja"), ("pagaste", "pagó"), ("llegarías", "llegaría"), ("preocupes", "preocupe"), ("cuentes", "cuente"), ("ocupes", "ocupe"), ("alcances", "alcance"), ("necesites", "necesite"), ("completes", "complete"), ("retires", "retire"), ("deposites", "deposite"), ("pones", "pone"), ("pongas", "ponga"), ("lleves", "lleve"), ("traigas", "traiga"), ("acerques", "acerque"), ("firmes", "firme"), ("sepas", "sepa"), ("hagas", "haga"), ("pidas", "pida"),
+    ("acercas", "acerca"), ("quedas", "queda"), ("arrepientes", "arrepiente"),
     ("pudiste", "pudo"), ("viste", "vio"), ("alcanzaste", "alcanzó"), ("escribiste", "escribió"), ("dijiste", "dijo"), ("mandaste", "mandó"), ("tuviste", "tuvo"), ("encontraste", "encontró"),
-    ("conseguiste", "consiguió"), ("llamaste", "llamó"), ("preguntaste", "preguntó"), ("pediste", "pidió"), ("interesaste", "interesó"), ("viniste", "vino"), ("decidiste", "decidió"), ("volviste", "volvió"), ("quedaste", "quedó"), ("fuiste", "fue"), ("compraste", "compró"),
+    ("conseguiste", "consiguió"), ("llamaste", "llamó"), ("preguntaste", "preguntó"), ("pediste", "pidió"), ("interesaste", "interesó"), ("viniste", "vino"), ("decidiste", "decidió"), ("volviste", "volvió"), ("quedaste", "quedó"), ("fuiste", "fue"), ("compraste", "compró"), ("llevaste", "llevó"),
     // Lo que se le pide.
     ("mira", "mire"), ("míralo", "mírelo"), ("dime", "dígame"), ("cuéntame", "cuénteme"), ("mándame", "mándeme"), ("envíame", "envíeme"), ("pásame", "páseme"), ("avísame", "avíseme"), ("déjame", "déjeme"), ("ayúdame", "ayúdeme"), ("súbele", "súbale"), ("tráeme", "tráigame"), ("llámale", "llámele"),
-    ("escríbeme", "escríbame"), ("llámame", "llámeme"), ("confírmame", "confírmeme"), ("ven", "venga"), ("convérsalo", "convérselo"), ("dame", "deme"), ("disculpa", "disculpe"), ("perdona", "disculpe"), ("oye", "oiga"),
-    ("fíjate", "fíjese"), ("anímate", "anímese"), ("súbete", "súbase"), ("acércate", "acérquese"), ("tranquilo,", "tranquilo,"),
+    ("escríbeme", "escríbame"), ("llámame", "llámeme"), ("confírmame", "confírmeme"), ("ven", "venga"), ("convérsalo", "convérselo"), ("dame", "deme"), ("disculpa", "disculpe"), ("perdona", "disculpe"), ("oye", "oiga"), ("llevártelo", "llevárselo"), ("llevártela", "llevársela"),
+    ("bájate", "bájese"), ("tráelo", "tráigalo"), ("tráela", "tráigala"), ("véndelo", "véndalo"), ("véndela", "véndala"), ("coge", "coja"), ("pruébalo", "pruébelo"),
+    ("fíjate", "fíjese"), ("estés", "esté"), ("permíteme", "permítame"), ("digas", "diga"), ("hacerte", "hacerle"), ("vente", "véngase"), ("anímate", "anímese"), ("súbete", "súbase"), ("acércate", "acérquese"), ("tranquilo,", "tranquilo,"),
     // De quién y a quién.
     ("tu", "su"), ("tus", "sus"), ("tuyo", "suyo"), ("tuya", "suya"), ("tuyos", "suyos"), ("tuyas", "suyas"), ("ti", "usted"), ("contigo", "con usted"), ("tú", "usted"),
 ];
 
 /// Lo que cada quien se hace a sí mismo: «te animas» es «se anima», no «le anima».
-const DE_SI_MISMO: [&str; 16] = [
-    "animas", "animes", "animarías", "acuerdas", "decides", "decidas", "llevas", "lleves", "acercas", "acerques", "preocupes", "refieres", "arrepientes", "quedas", "fijas", "vas",
+const DE_SI_MISMO: [&str; 18] = [
+    "animas", "animes", "animarías", "acuerdas", "decides", "decidas", "llevas", "lleves", "acercas", "acerques", "preocupes", "refieres", "arrepientes", "quedas", "fijas", "vas", "llevarías", "llevaste",
 ];
 
 /// Terminan como «mostrarte» y no son «a ti».
@@ -92,7 +94,7 @@ pub fn usted(texto: &str) -> String {
             // «Trae a tu mecánico» se le pide; «el que trae» lo cuenta.
             "trae" if sigue == "a" => "traiga".to_owned(),
             // «Lo pruebas» lo hace; «las pruebas» son cosas.
-            "pruebas" if antes == "lo" || antes == "la" => "prueba".to_owned(),
+            "pruebas" if matches!(&*antes, "lo" | "la" | "los") => "prueba".to_owned(),
             // «¿Tranquilo?» y lo que ya está de usted, igual.
             _ => match PALABRAS.iter().find(|x| x.0 == p) {
                 // «Las compras», «los viajes», «las visitas» son cosas.
@@ -173,7 +175,7 @@ mod pruebas {
     #[test]
     fn ninguna_frase_se_queda_a_medias() {
         // Terminan como si le hablaran de tú y son otra cosa. Si aquí falta una palabra, es que falta en `PALABRAS`.
-        const COSAS: [&str; 19] = ["disculpas", "papeles", "mientras", "apenas", "detalles", "dias", "disponibles", "días", "estas", "gracias", "las", "más", "negociables", "opciones", "otras", "pendientes", "todas", "unas", "valores"];
+        const COSAS: [&str; 33] = ["nomás", "cuáles", "colores", "mándemelas", "unos", "antes", "después", "horas", "tres", "entregas", "ciudades", "dos", "buses", "carritos", "disculpas", "papeles", "mientras", "apenas", "detalles", "dias", "disponibles", "días", "estas", "gracias", "las", "más", "negociables", "opciones", "otras", "pendientes", "todas", "unas", "valores"];
         const DE_TU: [&str; 12] = ["te", "ti", "tu", "tus", "contigo", "dime", "ven", "mira", "déjame", "mándame", "cuéntame", "avísame"];
         for (clave, _, texto) in crate::frases::DE_FABRICA {
             for p in usted(texto).to_lowercase().split(|c: char| !c.is_alphabetic()).filter(|p| p.chars().count() > 1) {
@@ -186,6 +188,8 @@ mod pruebas {
     #[test]
     fn cambia_de_tu_a_usted_sin_danar_lo_demas() {
         for (t, u) in [
+            ("Lo pones a tu nombre, y antes de llevártelo lo pruebas.", "Lo pone a su nombre, y antes de llevárselo lo prueba."),
+            ("Para que lo pongas a tu nombre. ¿Te acercas mañana?", "Para que lo ponga a su nombre. ¿Se acerca mañana?"),
             ("¿Cuánto estás presupuestando? Veo si te ayudo con un descuento para que te animes a venir.", "¿Cuánto está presupuestando? Veo si le ayudo con un descuento para que se anime a venir."),
             ("Cuando llegues pregunta por mí, Ana, así tu cita queda válida.", "Cuando llegue pregunte por mí, Ana, así su cita queda válida."),
             ("Dame un momento, lo reviso bien y te escribo por aquí.", "Deme un momento, lo reviso bien y le escribo por aquí."),

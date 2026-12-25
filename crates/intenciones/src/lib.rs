@@ -6,6 +6,7 @@ pub mod campos;
 mod cifras;
 pub mod cuando;
 pub mod habla;
+pub mod lugares;
 pub mod modelos;
 pub mod plazos;
 mod presupuesto;
@@ -21,7 +22,7 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 
 pub use presupuesto::{Presupuesto, presupuesto};
 pub use senales::{Senal, senales};
-pub use regex::Regex;
+pub use regex::{Captures, Regex};
 use unicode_normalization::UnicodeNormalization;
 
 macro_rules! intenciones {
@@ -65,6 +66,15 @@ pub fn patron(p: &str) -> Regex {
     let p = p.replace(r"\b", r"(?-u:\b)").replace(r"\d", "[0-9]").replace(r"\w", "[a-z0-9_]");
     Regex::new(&p).expect("patrón escrito en el programa")
 }
+
+/// «Ya voy a ver», «voy a revisar».
+static VOY_A_MIRAR: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(ya |ahorita |ahora )?(voy|vamos) a[ .]+(de )?(ver|revisar|mirar|chequear|analizar|pensar|leer)\b"));
+/// Lo mismo, y nada más: ni qué día ni cuál carro. «El sábado voy a ver el Corsa» sí es una visita.
+static SOLO_A_MIRAR: LazyLock<Regex> = LazyLock::new(|| {
+    patron(
+        r"^[^a-z0-9]*((ya|ok|okey|listo|bueno|dale|si|claro|gracias|amigo|ahorita|ahora|primero|entonces|igual|yo|por favor|le|les|te|los|las|lo|la|estimado|mi|pana|bro|nano)[ ,.]+)*((voy|vamos) a[ .]*(de )?(ver|revisar|mirar|chequear|analizar|leer)( (las|los|la|el|sus|tus|esas|esos|todas|todos|todas las|todos los) (fotos?|fotitos|videos?|catalogo|lista|pdf|informacion|carr\w*|autos?|modelos?|precios?))?|(dejeme|dejame|deje|deja) (ver|revisar|mirar|analizar|pensar))( (bien|con calma|tranquilo|ahorita|ahora|un rato|un ratito|nomas|primero))?([ ,.]*y (le|te|ya le|ya te) (aviso|digo|escribo|confirmo|cuento|comento))?[^a-z0-9]*$",
+    )
+});
 
 static REGLAS: LazyLock<Vec<(Intencion, Regex)>> =
     LazyLock::new(|| reglas::REGLAS.iter().map(|(i, p)| (*i, patron(p))).collect());
@@ -201,6 +211,19 @@ static DIRECCION_DEL_CARRO: LazyLock<Regex> = LazyLock::new(|| patron(r"\bdirecc
 static VERA_LAS_FOTOS: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(veo|vere|reviso|revisare|miro|mirare|voy a (ver|revisar|mirar)) (bien |con calma )?(las|los|sus|todas las|todos los|esas|esos) (fotos|videos|carros|autos|vehiculos|modelos)\b"));
 /// «¿Qué motor tiene?» pide el cilindraje; «¿cómo está el motor?», cómo está.
 static QUE_MOTOR: LazyLock<Regex> = LazyLock::new(|| patron(r"\b((de )?que motor( es| tiene| trae| lleva| seria)?|cual es el motor|motor de cuanto\w*|(el |su )?motor (es|sera) (de |un )?[0-9]([.,][0-9])?)\b"));
+/// «¿El compresor está bueno o dañado?», «¿el aire enfría?»: pregunta por el aire, no cómo está el carro.
+static DEL_AIRE: LazyLock<Regex> = LazyLock::new(|| {
+    patron(
+        r"\b(compresor( del? aire)?( acondicionado)?|(aire|a/c)( acondicionado)? (esta|funciona|sirve|enfria|vale)|(funciona|sirve|enfria|vale)( bien)? (el |su )?aire( acondicionado)?)( (esta|es|si|le|funciona|sirve|enfria|vale))*( (bien|buen[oa]|mal[oa]?|danad[oa]))*( o (no|esta|buen[oa]|mal[oa]|danad[oa])\b)*\b",
+    )
+});
+static ESTA_BUENO: LazyLock<Regex> = LazyLock::new(|| patron(r"\besta (bien|buen[oa]|mal[oa]?|danad[oa])\b"));
+/// «¿Y si se daña?», «si me sale con fallas me devuelven la plata?»: pregunta por la garantía, no cómo está hoy.
+static SI_SE_DANA: LazyLock<Regex> = LazyLock::new(|| {
+    patron(
+        r"\bsi (despues |luego |ya |de repente |al (rato|mes|ano) |en el camino )*((el (motor|carro|carrito|auto|vehiculo)|la (caja|moto|camioneta)) )?(((se|me|le|nos) )+(dan[ae]|danara|malogr[ae]|descompon[ea]|fund[ae]|fall[ae]|fallara)|(me |le |nos )?((sale|salga|saliera|resulta|viene)( despues| luego)*( con)?( algun[ao]?| un[ao]?| much[ao]s| el motor| la caja)*( mal[oa]?| fallad[oa]| danad[oa]| fallas?| problemas?| danos?| defectos?| desperfectos?)|(da|diera|presenta)( algun[ao]?| un[ao]?| much[ao]s)?( fallas?| problemas?| danos?| defectos?| desperfectos?)))( (en )?(el|la) (motor|caja|carro|carrito|auto|vehiculo|moto|camioneta))?( despues| luego| al (rato|mes|ano)| en el camino)*\b",
+    )
+});
 static ALGO_ASI: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(algo|alguno|alguna) (que sea )?(automatic[oa]|manual|a? ?diesel)\b"));
 static POR_QUE_BARATO: LazyLock<Regex> = LazyLock::new(|| patron(r"\bpor ?que .{0,15}(tan|asi de) (barat|economic|bajo)"));
 /// «¿Me lo traen a la casa para verlo?»: se le dice dónde está, no se le agenda.
@@ -256,6 +279,30 @@ fn abreviaturas(s: &str) -> String {
             "boy" => "voy",
             "kiero" => "quiero",
             "kiere" => "quiere",
+            "varato" | "varat" => "barato",
+            "varatos" => "baratos",
+            "varata" => "barata",
+            "karro" | "karito" => "carro",
+            "karrito" => "carrito",
+            "karros" | "karritos" => "carros",
+            "presio" => "precio",
+            "canbio" => "cambio",
+            "canbian" => "cambian",
+            "conpra" => "compra",
+            "conpran" => "compran",
+            "tanbien" => "tambien",
+            "asepta" | "asecta" => "acepta",
+            "aseptan" => "aceptan",
+            "resibe" | "resive" | "recive" => "recibe",
+            "resiben" | "resiven" | "reciven" => "reciben",
+            "nesesito" | "nesecito" | "necesito" => "necesito",
+            "ase" => "hace",
+            "asen" => "hacen",
+            "kuanto" | "quanto" | "cuant" => "cuanto",
+            "grasias" => "gracias",
+            "saver" => "saber",
+            "tdvia" | "todabia" | "todvia" => "todavia",
+            "vusco" => "busco",
             "msj" => "mensaje",
             otra => otra,
         };
@@ -345,7 +392,71 @@ static YA_COMPRO: LazyLock<Regex> = LazyLock::new(|| {
 static TIENE_UNO: LazyLock<Regex> = LazyLock::new(|| {
     patron(r"\b(yo )?(tengo|poseo|tenemos|cuento con) (un|una|mi) (carr(o|ito)|auto|vehiculo|moto|motito|camioneta|furgoneta|jeep)\b")
 });
+static NO_LE_GUSTA: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(no|nada|tampoco|ninguno|ninguna) (me |nos )?(gust|encant|agrad|llam)\w*|\bno (esta|se ve|es) (muy |tan )?(bonit|lind|chever|bacan)\w*"));
 static NO_LO_TIENE: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(no tengo|tengo (un|una) .{0,25}(duda|pregunta|en mente|visto|presupuesto|interes)|(que|si|ya que) tengo)\b"));
+
+/// «Tengo un Chevrolet Aveo 2009» → «Tengo un carro 2009»; «cambio mi Corsa por el Captiva» → «cambio mi carro por el Captiva». El que nombra es el suyo: dicho así, ningún
+/// camino lo confunde con uno de los que se venden. A quien contó que tiene un Aveo se le contestaba «sí, tengo estos» con todos los Chevrolet (quinta tanda del simulacro,
+/// 24-dic). `contesta`: se le acaban de pedir los datos del suyo («es un Aveo 2009»).
+pub fn el_suyo_sin_nombre(texto: &str, contesta: bool) -> Option<String> {
+    const TIENE: [&str; 3] = ["tengo", "poseo", "tenemos"];
+    const ENTREGA: [&str; 12] = ["doy", "daria", "entrego", "entregaria", "cambio", "cambiaria", "cambiar", "vendo", "vender", "pongo", "permuto", "cruzo"];
+    const PAGAN: [&str; 12] = ["dan", "darian", "da", "daria", "pagan", "pagarian", "reconocen", "ofrecen", "cogen", "cojen", "darias", "reconoceria"];
+    const UNO: [&str; 3] = ["un", "una", "mi"];
+    const CUALQUIERA: [&str; 5] = ["un", "una", "mi", "el", "la"];
+    const CORTA: [&str; 34] = [
+        "lo", "la", "y", "o", "para", "por", "que", "del", "de", "ano", "modelo", "con", "a", "en", "se", "me", "le", "pero", "si", "cuanto", "como", "esta", "es", "al", "mas", "full", "matriculado", "matriculada", "vale", "color", "negro", "rojo",
+        "blanco", "tiene",
+    ];
+    const MOTOS: [&str; 14] = ["yamaha", "bajaj", "tvs", "ktm", "kawasaki", "pulsar", "haojue", "shineray", "daytona", "gixxer", "apache", "dominar", "benelli", "keeway"];
+    let t = normalizar(texto);
+    if texto.len() > 600 || (!contesta && NO_LO_TIENE.is_match(&t)) {
+        return None;
+    }
+    let p: Vec<&str> = texto.split_whitespace().collect();
+    let n: Vec<String> = p.iter().map(|x| normalizar(x).trim_matches(|c: char| !c.is_alphanumeric()).to_owned()).collect();
+    let es = |i: usize, v: &[&str]| n.get(i).is_some_and(|x| v.contains(&x.as_str()));
+    let anio = |x: &str| x.len() == 4 && x.parse::<u32>().is_ok_and(|a| (1950..=2040).contains(&a));
+    // Contesta a «mándame fotos, el año…» sin preguntar nada: «un Aveo 2009», «es una Pulsar».
+    let cuenta = contesta && !texto.contains('?') && (n.iter().any(|x| anio(x)) || es(0, &["es", "un", "una", "tengo", "seria"])) && !es(0, &["el", "la"]) && !n.iter().any(|x| matches!(x.as_str(), "quiero" | "busco" | "gusta" | "interesa" | "precio" | "cuanto"));
+    // «Necesito vender mi carro, es un Sail 2014»: el que dice es el que vende.
+    let vende = n.iter().any(|x| matches!(x.as_str(), "vender" | "vendo" | "venderlo" | "venderla")) || n.windows(2).any(|w| w[0] == "mi" && ["carro", "auto", "moto", "camioneta", "vehiculo", "carrito"].contains(&w[1].as_str()));
+    let empieza = (0..p.len()).filter_map(|i| {
+        if vende && es(i, &["es", "seria"]) && es(i + 1, &UNO) || es(i, &TIENE) && es(i + 1, &UNO) || es(i, &ENTREGA) && es(i + 1, &CUALQUIERA) {
+            Some(i + 2)
+        } else if es(i, &PAGAN) && es(i + 1, &["por"]) && es(i + 2, &CUALQUIERA) {
+            Some(i + 3)
+        } else if es(i, &["mi"]) {
+            Some(i + 1)
+        } else if cuenta && i == 0 {
+            (0..p.len().min(4)).find(|j| !es(*j, &["es", "seria", "son", "un", "una", "mi", "tengo", "si", "bueno", "pues", "ya", "ok", "claro"]))
+        } else {
+            None
+        }
+    });
+    for desde in empieza {
+        let mut hasta = desde;
+        while hasta < p.len() && hasta - desde < 5 && !n[hasta].is_empty() && !anio(&n[hasta]) && !CORTA.contains(&n[hasta].as_str()) {
+            hasta += 1;
+            if p[hasta - 1].ends_with([',', '.', ';', '?', '!', ':']) {
+                break;
+            }
+        }
+        // La marca o el modelo tienen que ir enseguida: «mi hermano quiere un Corsa» no es el suyo.
+        if hasta == desde || modelos::modelo(&p[desde..hasta.min(desde + 2)].join(" ")).is_none() {
+            continue;
+        }
+        let grupo = n[desde..hasta].join(" ");
+        let una = desde > 0 && es(desde - 1, &["una", "la"]);
+        let cilindraje = una && n[desde..hasta].iter().any(|x| x.parse::<u32>().is_ok_and(|c| (90..=1300).contains(&c)));
+        let es_moto = MOTOS.iter().any(|m| grupo.split(' ').any(|g| g == *m)) || cilindraje;
+        let nombre = if es_moto { "moto" } else if una { "camioneta" } else { "carro" };
+        let signo: String = p[hasta - 1].chars().rev().take_while(|c| !c.is_alphanumeric()).collect::<Vec<_>>().into_iter().rev().collect();
+        let nuevo = p[..desde].iter().map(|x| (*x).to_owned()).chain([format!("{nombre}{signo}")]).chain(p[hasta..].iter().map(|x| (*x).to_owned())).collect::<Vec<_>>().join(" ");
+        return Some(el_suyo_sin_nombre(&nuevo, false).unwrap_or(nuevo));
+    }
+    None
+}
 
 /// «Tengo un carro 2010», «yo tengo una moto»: tiene el suyo, aunque no diga para qué lo cuenta. Sirve para venderlo o para el
 /// cambio.
@@ -359,7 +470,7 @@ static COMPRAN: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static APARTAR: LazyLock<Regex> = LazyLock::new(|| {
-    patron(r"\b((me |te |se )?l[oa]s? (separa|aparta|guarda|reserva)n?s?|(separ|apart|guard|reserv)(e|a|ar|en)(me|melo|mela|lo|la|selo|sela)|reservar(lo|la)?|(una |la )?reserva(cion)?|separar(lo|la)?|apartar(lo|la)?|abono|anticipo|(dejar|dejo|doy) (algo|una parte|un adelanto|una sena))\b")
+    patron(r"\b(para )?que no (me |se )?(lo |la )?vend[a-z]+\b|\b((me |te |se )?l[oa]s? (separa|aparta|guarda|reserva)n?s?|(separ|apart|guard|reserv)(e|a|ar|en)(me|melo|mela|lo|la|selo|sela)|reservar(lo|la)?|(una |la )?reserva(cion)?|separar(lo|la)?|apartar(lo|la)?|abono|anticipo|(dejar|dejo|doy) (algo|una parte|un adelanto|una sena))\b")
 });
 
 static SE_RIE: LazyLock<Regex> = LazyLock::new(|| patron(r"^((a?(ja|je|ji|jo){2,}[jaeio]*|xd+|lol)[ .,!]*)+$"));
@@ -444,6 +555,14 @@ fn entender(texto: &str) -> Vec<Intencion> {
     if v.contains(&Intencion::Papeles) && TIENE_PAPELES.is_match(&t) {
         v.retain(|i| *i != Intencion::Disponible);
     }
+    // «Estoy viendo el live» cuenta de dónde viene; no se despide.
+    if v.contains(&Intencion::Interes) && ["live", "en vivo", "tiktok", "tik tok", "transmision"].iter().any(|x| t.contains(x)) {
+        v.retain(|i| *i != Intencion::Despues);
+    }
+    // «No me gusta ese»: lo contrario de que le interese.
+    if v.contains(&Intencion::Interes) && NO_LE_GUSTA.is_match(&t) && !["me interesa", "interesad", "informacion"].iter().any(|x| t.contains(x)) {
+        v.retain(|i| *i != Intencion::Interes);
+    }
     // «Sí, todavía estoy buscando, ya le reviso»: lo que importa es que sigue buscando.
     if SIGUE_BUSCANDO.is_match(&t) && !NO_BUSCA.is_match(&t) {
         v.retain(|i| *i != Intencion::Despues);
@@ -500,6 +619,16 @@ fn entender(texto: &str) -> Vec<Intencion> {
         v.retain(|i| *i != Intencion::Estado || como_esta);
         agregar(&mut v, std::iter::once(Intencion::Tecnico));
     }
+    // Si aparte pregunta cómo está el motor, eso también se contesta.
+    for (r, es) in [(&*DEL_AIRE, Intencion::Tecnico), (&*SI_SE_DANA, Intencion::Garantia)] {
+        if r.is_match(&t) {
+            // «El compresor de los corsa está bueno»: lo que está bueno o no es el compresor, aunque haya palabras en medio.
+            let sin = ESTA_BUENO.replace_all(&r.replace_all(&sin_despedida, " "), " ").into_owned();
+            let aparte = |que: Intencion| REGLAS.iter().any(|(i, r)| *i == que && r.is_match(&sin));
+            v.retain(|i| !matches!(i, Intencion::Estado | Intencion::Despues) || aparte(*i));
+            agregar(&mut v, std::iter::once(es));
+        }
+    }
     if POR_QUE_BARATO.is_match(&t) {
         v.retain(|i| !matches!(i, Intencion::Tipo | Intencion::Catalogo | Intencion::Presupuesto));
     }
@@ -508,6 +637,20 @@ fn entender(texto: &str) -> Vec<Intencion> {
         let sin_donde = TRAERLO.replace_all(&sin_donde, " ");
         let viene = REGLAS.iter().any(|(i, r)| *i == Intencion::Visita && r.is_match(&sin_donde));
         v.retain(|i| *i != Intencion::Visita || viene);
+    }
+    // «Ya voy a ver» es que va a mirar lo que se le mandó, no que viene (un cliente real, 24-dic).
+    if v.contains(&Intencion::Visita) && VOY_A_MIRAR.is_match(&t) {
+        let sin = VOY_A_MIRAR.replace_all(&sin_despedida, " ");
+        let viene = REGLAS.iter().any(|(i, r)| *i == Intencion::Visita && r.is_match(&sin));
+        v.retain(|i| *i != Intencion::Visita || viene);
+    }
+    if SOLO_A_MIRAR.is_match(&t) {
+        v.retain(|i| !matches!(i, Intencion::Catalogo | Intencion::Fotos | Intencion::Tipo));
+        agregar(&mut v, std::iter::once(Intencion::Despues));
+    }
+    // «Vivo en Manabí», «soy de Chone»: de otro cantón.
+    if !v.contains(&Intencion::Viaje) && (lugares::dice_que_lejos(&t) || lugares::donde_vive(&t, None).is_some_and(|d| d.lugar.nivel <= lugares::Nivel::Canton && !(d.lugar.canton == "Quito" || d.lugar.nivel == lugares::Nivel::Provincia && d.lugar.provincia == "Pichincha"))) {
+        v.push(Intencion::Viaje);
     }
     if presupuesto(&t).is_some() {
         v.push(Intencion::Presupuesto);
@@ -519,6 +662,20 @@ fn entender(texto: &str) -> Vec<Intencion> {
         v.retain(|i| *i != Intencion::Precio || pregunta);
     }
     if v.is_empty() { sociales(texto) } else { v }
+}
+
+/// Lo escribió el WhatsApp automático de otro negocio: contestarle es hablar con una máquina.
+pub fn es_automatico(texto: &str) -> bool {
+    static R: LazyLock<Regex> = LazyLock::new(|| {
+        patron(r"\b(mensaje automatico|respuesta automatica|(te|le|lo|la|los) (atendera|atenderemos|responderemos|contactaremos)|nos pondremos en contacto|hemos (pasado|transferido) (la|tu|su) conversacion|nuestro horario de atencion)\b")
+    });
+    let t = normalizar(texto);
+    !texto.contains('?') && (R.is_match(&t) || BIENVENIDA.is_match(&t))
+}
+
+/// «Ya voy a ver», «déjeme revisar», y nada más: va a mirar lo que se le mandó.
+pub fn va_a_mirar(texto: &str) -> bool {
+    SOLO_A_MIRAR.is_match(&normalizar(texto))
 }
 
 /// Intenciones de varios mensajes seguidos, leídos como uno solo: «cuánto» + «cuesta?».

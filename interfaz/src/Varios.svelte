@@ -10,7 +10,8 @@
     ["callados", "Se quedaron callados"],
     ["sin_respuesta", "No respondieron al seguimiento"],
     ["interes", "Interesados o negociando"],
-    ["todos", "Todos"],
+    ["nuestros", "Ya nos compraron"],
+    ["todos", "Todos los que no han comprado"],
   ] as const;
 
   const numeros = $derived(conexiones.filter((c) => c.canal === "whatsapp"));
@@ -33,7 +34,10 @@
     candidatos.filter(
       (c) =>
         c.conexion === conexion &&
+        // A quien ya nos compró no se le pregunta si todavía busca: se elige aparte, para ofrecerle otro.
+        c.nuestro === (grupo === "nuestros") &&
         (grupo === "todos" ||
+          grupo === "nuestros" ||
           (grupo === "callados" && c.callado && c.escribio && c.dias >= 1) ||
           (grupo === "sin_respuesta" && c.etapa === "sin_respuesta") ||
           (grupo === "interes" && (c.etapa === "interesado" || c.etapa === "negociando"))),

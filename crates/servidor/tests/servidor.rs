@@ -32,7 +32,8 @@ async fn sin_sesion_no_se_ve_nada() {
             assert_eq!(codigo, StatusCode::UNAUTHORIZED, "{ruta} con «{galleta}»");
         }
     }
-    assert_eq!(pedir(&a, "/api/salud", "").await.0, StatusCode::OK);
+    let (codigo, v) = pedir(&a, "/api/salud", "").await;
+    assert_eq!((codigo, v["version"].as_str()), (StatusCode::OK, Some(env!("CARGO_PKG_VERSION"))));
 }
 
 #[tokio::test]

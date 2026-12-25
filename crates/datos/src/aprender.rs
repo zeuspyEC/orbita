@@ -54,6 +54,25 @@ pub async fn ganchos(base: &PgPool, empresa: i64) -> sqlx::Result<Vec<(String, i
     .await
 }
 
+/// Una línea de una charla: de cuál es, si es nuestra, qué tipo de mensaje, lo que dice (o lo que se oyó en el audio) y cuándo, en segundos desde 1970.
+pub type DeUnaCharla = (i64, bool, String, Option<String>, i64);
+
+/// Las charlas de estos días, una detrás de otra y cada una en orden. Para contar qué los mantiene conversando.
+pub async fn charlas_enteras(base: &PgPool, empresa: i64, dias: i32) -> sqlx::Result<Vec<DeUnaCharla>> {
+    sqlx::query_as(
+        "SELECT c.id, m.propio, m.tipo, coalesce(m.texto, a.oido), floor(extract(epoch FROM coalesce(m.enviado_en, m.recibido_en)))::bigint
+         FROM conversaciones c JOIN mensajes m ON m.conversacion_id = c.id LEFT JOIN archivos a ON a.mensaje_id = m.id
+         -- Los que se fueron también cuentan: son los que más enseñan. Solo quedan fuera los que nunca fueron clientes.
+         WHERE c.tipo = 'individual' AND NOT c.de_prueba AND c.empresa_id = $1 AND m.tipo NOT IN ('aviso', 'eliminado') AND m.reaccion IS NULL
+           AND NOT EXISTS (SELECT 1 FROM contactos g WHERE g.id = c.contacto_id AND g.ignorado IN ('no_es_cliente', 'otro', 'problema', 'comision')) AND coalesce(m.enviado_en, m.recibido_en) > now() - make_interval(days => $2)
+         ORDER BY c.id, coalesce(m.enviado_en, m.recibido_en), m.id",
+    )
+    .bind(empresa)
+    .bind(dias)
+    .fetch_all(base)
+    .await
+}
+
 #[derive(Debug, Clone, PartialEq, FromRow)]
 pub struct Modelo {
     pub pesos: String,
@@ -174,7 +193,7 @@ pub async fn contestadas(base: &PgPool, empresa: i64) -> sqlx::Result<Vec<Contes
              -- Hasta que el cliente vuelva a hablar: lo de después contesta otra cosa.
              AND NOT EXISTS (SELECT 1 FROM mensajes o WHERE o.conversacion_id = d.conversacion_id AND NOT o.propio AND o.tipo <> 'aviso'
                              AND o.enviado_en > m.enviado_en AND o.enviado_en < h.enviado_en)) r
-         WHERE d.empresa_id = $1 AND d.resultado = 'omitida' AND d.motivo = 'No queda claro qué pide' AND NOT m.propio
+         WHERE d.empresa_id = $1 AND (d.resultado = 'omitida' AND d.motivo = 'No queda claro qué pide' OR d.resultado = 'enviada' AND d.texto ~ 'entendí bien') AND NOT m.propio
            AND {DICHO} IS NOT NULL AND length({DICHO}) BETWEEN 4 AND 200 AND r.tipos IS NOT NULL
            AND NOT EXISTS (SELECT 1 FROM sugerencias s WHERE s.mensaje_id = d.mensaje_id)
          ORDER BY d.id DESC LIMIT 50"
@@ -323,5 +342,22 @@ pub async fn trabajo(base: &PgPool, empresa: i64, dias: i32) -> sqlx::Result<Tra
     .bind(empresa)
     .bind(dias)
     .fetch_one(base)
+    .await
+}
+
+/// Una línea para estudiar: charla, si es nuestra, si la escribió Órbita sola, si salió de su pantalla, lo que dice y cuándo, en segundos desde 1970.
+pub type ParaEstudiar = (i64, bool, bool, bool, String, i64);
+
+/// Lo dicho en las charlas con clientes. De los audios, solo los que se oyeron bien; de lo nuestro, solo lo que llegó a salir.
+pub async fn para_estudiar(base: &PgPool) -> sqlx::Result<Vec<ParaEstudiar>> {
+    sqlx::query_as(
+        "SELECT c.id, m.propio, m.automatico, m.enviado_por IS NOT NULL, coalesce(nullif(m.texto, ''), a.oido), floor(extract(epoch FROM coalesce(m.enviado_en, m.recibido_en)))::bigint
+         FROM conversaciones c JOIN mensajes m ON m.conversacion_id = c.id LEFT JOIN archivos a ON a.mensaje_id = m.id
+         WHERE c.tipo = 'individual' AND NOT c.de_prueba AND m.tipo IN ('texto', 'audio') AND m.reaccion IS NULL AND m.eliminado_en IS NULL AND m.motivo_fallo IS NULL
+           AND (m.tipo = 'texto' OR a.certeza >= 80) AND coalesce(nullif(m.texto, ''), a.oido) IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM contactos g WHERE g.id = c.contacto_id AND g.ignorado IN ('no_es_cliente', 'otro', 'problema', 'comision'))
+         ORDER BY c.id, coalesce(m.enviado_en, m.recibido_en), m.id",
+    )
+    .fetch_all(base)
     .await
 }

@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 
 use crate::aprender::{self, Ganchos};
 use crate::hilo::Pregunta;
-use crate::{Carpetas, Estado, Fallo, Yo, acceso, catalogo, frases, hilo, interes, lectura, lo_suyo, mapa, natural, negociar, nombres, pdf, pedidos, recomendar, seguimiento, trato};
+use crate::{Carpetas, Estado, Fallo, Yo, acceso, catalogo, frases, hilo, interes, lectura, lo_suyo, mapa, natural, negociar, nombres, pdf, pedidos, recomendar, seguimiento, trato, viaje};
 
 const RONDA: Duration = Duration::from_secs(2);
 /// Más temas en un mensaje suenan a máquina.
@@ -53,6 +53,8 @@ const TODAS: &str = "Todas las fotos con precio";
 const CATALOGO_COMO: [&str; 2] = ["Catálogo en PDF", "Catálogo en fotos"];
 /// Con menos no parece un catálogo.
 const POCAS: usize = 3;
+/// Señala por dentro dónde va la ficha de un vehículo. Nunca sale.
+const FICHA: char = '\u{1}';
 
 /// Las que caben de un vehículo en una respuesta: como las manda el dueño, casi todas.
 pub const FOTOS: usize = 25;
@@ -137,6 +139,8 @@ pub struct Situacion<'a> {
     pub cita: Option<(i64, bool)>,
     /// Ya se le mandó el PDF general alguna vez.
     pub catalogo_dado: bool,
+    /// Ya vio todo lo que hay, en PDF o en fotos: los carros que llegaron después. `None`: todavía no lo ha visto entero.
+    pub visto: Option<&'a [i64]>,
     /// Lo que ya contestó una persona y el catálogo no trae (`saberes.rs`).
     pub saberes: &'a [Saber],
     /// Lo que entendió la red neuronal cuando nada más lo entendió (`lectura.rs`).
@@ -157,10 +161,11 @@ fn acompana(i: Intencion) -> bool {
 /// «¿Cuánto me dan por la moto?» … «quiero el Megane, ¿puedo ir mañana?»: lo primero lo dice el dueño y se le avisa; lo que pidió después se
 /// contesta igual. Antes una sola cosa sin respuesta dejaba muda toda la charla (23-dic).
 fn lo_que_si_se_sabe(s: &Situacion, duda: Contestacion) -> Contestacion {
-    const SOLO_ESO: [&str; 3] = ["lo tasa una persona", "Pregunta algo sin regla", "No queda claro qué pide"];
+    // Con dinero de por medio, o si no se oyó bien un audio, no se salta nada: lo ve una persona entero.
+    const NO: [&str; 5] = ["Habla de un pago", "o un pago", "comprobante", "audio", "abono"];
     let pendientes = hilo::de_ahora(s.historia).len();
     let motivo = duda.omitida.clone().unwrap_or_default();
-    if pendientes < 2 || duda.ayuda.is_none() || !SOLO_ESO.iter().any(|x| motivo.contains(x)) {
+    if pendientes < 2 || duda.ayuda.is_none() || NO.iter().any(|x| motivo.contains(x)) {
         return duda;
     }
     // Del más nuevo al más viejo: se van dejando fuera los primeros que mandó.
@@ -208,13 +213,154 @@ pub fn contestar(s: &Situacion) -> Contestacion {
             c.caso = crate::casos::reconocer(&textos.join(" "), s.casos).map(|x| x.id);
         }
     }
-    c = negociar::con_reserva(c, s);
+    c = crate::sabido::revisar(con_el_que_nombra(con_lo_que_falta(negociar::con_reserva(c, s), s), s), s);
+    // El primer mensaje lleva quién le escribe, lo arme la regla que lo arme: a quien preguntó por un envío o puso el día se le contestaba sin presentarse
+    // (simulacro del 24-dic).
+    if s.primero && c.omitida.is_none() && !c.texto.is_empty() && !["{presentacion}", "{saludo}", "{asesor} de"].iter().any(|x| c.texto.contains(x)) {
+        c.texto = format!("{{saludo}}{{presentacion}}. {}", c.texto);
+    }
     if c.cita.is_none() && s.cita.is_none() {
         let textos: Vec<&str> = hilo::de_ahora(s.historia).iter().rev().filter_map(|l| l.texto.as_deref()).collect();
         let (hoy, _) = s.ajustes.local(s.ahora);
         c.seguir = plazo(&normalizar(&textos.join(" ")), hoy).filter(|_| textos.iter().map(|t| t.split_whitespace().count()).sum::<usize>() <= 25).or(c.seguir);
     }
     c
+}
+
+/// Cada cosa que pide, por separado: «el corsa cuánto y me lo traen?» son dos.
+fn partir(t: &str) -> Vec<String> {
+    let mut v: Vec<Vec<&str>> = vec![vec![]];
+    for linea in t.lines() {
+        for p in linea.split_whitespace() {
+            let une = matches!(limpiar(p).as_str(), "y" | "e" | "pero" | "ademas" | "tambien");
+            if une {
+                v.push(vec![]);
+                continue;
+            }
+            if let Some(u) = v.last_mut() {
+                u.push(p);
+            }
+            if p.ends_with(['?', ';', '.', ',', '!']) {
+                v.push(vec![]);
+            }
+        }
+        v.push(vec![]);
+    }
+    v.into_iter().map(|p| p.join(" ")).filter(|p| p.chars().any(char::is_alphanumeric)).collect()
+}
+
+/// «¿El Corsa cuánto, y me lo traen?»: se le contestaba la entrega y no el precio. Lo que pidió y la respuesta no toca se le contesta también, en su propio mensaje (quinta
+/// tanda del simulacro, 24-dic). Una cosa más, no todas; y nunca dinero, citas ni lo que ve una persona.
+fn con_lo_que_falta(c: Contestacion, s: &Situacion) -> Contestacion {
+    use Intencion::{Cambio, Credito, Deuda, Horario, Papeles, Precio, Ubicacion};
+    if c.omitida.is_some() || c.texto.is_empty() || c.ayuda.is_some() || c.trato.is_some() || c.aparta.is_some() || c.cita.is_some() || c.entrega || c.calma {
+        return c;
+    }
+    let pendientes = hilo::de_ahora(s.historia);
+    let textos: Vec<&str> = pendientes.iter().rev().filter_map(|l| l.texto.as_deref()).collect();
+    let trozos: Vec<String> = textos.iter().flat_map(|t| partir(t)).collect();
+    if trozos.len() < 2 || textos.iter().map(|t| t.split_whitespace().count()).sum::<usize>() > 40 {
+        return c;
+    }
+    let mia = normalizar(&c.texto);
+    let hay = |v: &[&str]| v.iter().any(|x| mia.contains(x));
+    static HORA: LazyLock<Regex> = LazyLock::new(|| patron(r"\d{1,2}:\d{2}"));
+    let una_ficha = matches!(c.adjunto, Some(Adjunto::Vehiculo(_) | Adjunto::Fotos(_)));
+    let con_precios = una_ficha || c.texto.contains('$') || matches!(c.adjunto, Some(Adjunto::Opciones(_) | Adjunto::Todas | Adjunto::Catalogo | Adjunto::Economicos(_)));
+    let direccion = frase("direccion", s, &[]).and_then(|d| natural::oraciones(&d.0).into_iter().next()).map(|d| normalizar(&d)).unwrap_or_default();
+    let ya = |i: Intencion| match i {
+        Precio => con_precios || hay(&["conversamos", "negociable", "descuento"]),
+        Deuda => una_ficha || hay(&["matricula", "debe "]),
+        Ubicacion => (!direccion.is_empty() && mia.contains(direccion.trim_end_matches('.'))) || hay(&["mapa", "terminal", "metro", "entrega", "llevamos"]),
+        Horario => HORA.is_match(&mia) || hay(&["atiendo", "abro"]),
+        Cambio => hay(&["parte de pago", "recib", "vender", "viendol", "traigal", "trael", "compramos", "cuanto te damos", "cuanto le damos"]),
+        Credito => hay(&["contado", "financ", "credito"]),
+        Papeles => hay(&["papel", "traspaso", "notari", "a su nombre", "a tu nombre", "placa"]),
+        _ => true,
+    };
+    let nombra = |t: &str| !catalogo::que_le_interesa(&[t], None, s.vehiculos).is_empty();
+    let pregunta = |t: &str| {
+        let v: Vec<Intencion> = detectar(t).into_iter().filter(|i| matches!(i, Cambio | Credito | Deuda | Horario | Papeles | Precio | Ubicacion)).collect();
+        // «El corsa cuánto»: el precio, sin el verbo.
+        if v.is_empty() && limpiar(t).ends_with("cuanto") && nombra(t) { vec![Precio] } else { v }
+    };
+    // «El Lada, ¿cuánto cuesta y cuánto debe?», con tres Lada: van las fotos con precio, y lo que debe cada uno (sexta tanda del simulacro, 24-dic).
+    if let Some(Adjunto::Opciones(ids)) = &c.adjunto
+        && ids.len() <= 4
+        && !ya(Deuda)
+        && trozos.iter().any(|t| pregunta(t).contains(&Deuda))
+    {
+        let datos: Vec<String> = ids.iter().filter_map(|id| s.vehiculos.iter().find(|v| v.id == *id)).map(|v| capital(&en_una_linea(v).replacen(&catalogo::hablado(v), &catalogo::sin_confundir(v, s.vehiculos), 1))).collect();
+        let mut p: Vec<String> = c.texto.split("\n\n").map(str::to_owned).collect();
+        let i = p.iter().rposition(|x| !x.contains('?')).map_or(0, |i| i + 1);
+        p.insert(i, datos.join("\n"));
+        return Contestacion { texto: p.join("\n\n"), ..c };
+    }
+    let Some((donde, suelta)) = trozos.iter().enumerate().find(|(_, t)| pregunta(t).into_iter().any(|i| !ya(i))) else { return c };
+    // «Cuánto vale», y el carro lo dijo en la otra mitad.
+    let suelta = match trozos.iter().find(|t| nombra(t)) {
+        Some(cual) if !nombra(suelta) && pregunta(suelta).iter().any(|i| matches!(i, Precio | Deuda | Papeles)) => format!("{cual} {suelta}"),
+        _ => suelta.clone(),
+    };
+    let mut h: Vec<Linea> = s.historia[pendientes.len()..].to_vec();
+    h.insert(0, Linea { texto: Some(suelta), propio: false, tipo: "texto".into(), fecha: s.historia[0].fecha });
+    let otra = responder(&Situacion { historia: &h, primero: false, ..*s });
+    if otra.omitida.is_some() || otra.ayuda.is_some() || otra.trato.is_some() || otra.cita.is_some() || otra.aparta.is_some() || otra.entrega
+        || matches!(otra.adjunto, Some(Adjunto::Todas | Adjunto::Catalogo | Adjunto::Economicos(_))) || (otra.adjunto.is_some() && c.adjunto.is_some())
+    {
+        return c;
+    }
+    // De la otra, lo que contesta: ni otra pregunta ni otra invitación.
+    let invita = |p: &str| { let p = normalizar(p); p.contains('?') || ["ven a ver", "venga a ver", "te espero", "le espero", "ven manana", "venga manana", "mandame", "mandeme"].iter().any(|x| p.contains(x)) };
+    let limpio = otra.texto.replace("{saludo}{presentacion}. ", "");
+    let suyas: Vec<&str> = limpio.split("\n\n").filter(|p| !p.trim().is_empty() && !invita(p) && !mia.contains(normalizar(p).trim_end_matches('.'))).take(2).collect();
+    if suyas.is_empty() {
+        return c;
+    }
+    let (saluda, resto) = match c.texto.strip_prefix("{saludo}{presentacion}. ") {
+        Some(r) => ("{saludo}{presentacion}. ", r.to_owned()),
+        None => ("", c.texto.clone()),
+    };
+    // Lo que preguntó primero, primero; si no, antes de la pregunta o la invitación con que se cierra.
+    let texto = if donde == 0 || otra.adjunto.is_some() {
+        format!("{saluda}{}\n\n{resto}", suyas.join("\n\n"))
+    } else {
+        let mut p: Vec<&str> = resto.split("\n\n").collect();
+        let i = p.iter().rposition(|x| !invita(x)).map_or(0, |i| i + 1);
+        p.splice(i..i, suyas);
+        format!("{saluda}{}", p.join("\n\n"))
+    };
+    Contestacion { texto: una_pregunta(&texto), adjunto: c.adjunto.clone().or(otra.adjunto), aviso: c.aviso.clone().or(otra.aviso), pregunta: c.pregunta.clone().or(otra.pregunta), citas: vec![], ..c }
+}
+
+/// Ya se le enseñó ese en esta charla: con foto, con su ficha o por escrito.
+pub(crate) fn ya_lo_vio(s: &Situacion, v: &Vehiculo) -> bool {
+    s.historia.iter().filter(|l| l.propio).filter_map(|l| l.texto.as_deref()).any(|t| catalogo::que_le_interesa(&[t], None, s.vehiculos).iter().any(|x| x.0.id == v.id))
+}
+
+/// «Vivo en Chone y me gusta el azul», «me gusta el Megane, lo converso con mi esposa»: además de contestarle eso, van sus fotos si todavía no lo vio. Es lo que vino
+/// a buscar, y se quedaba sin verlo (simulacro del 24-dic).
+fn con_el_que_nombra(c: Contestacion, s: &Situacion) -> Contestacion {
+    use Intencion::{Despues, Disponible, Interes, Viaje};
+    if c.omitida.is_some() || c.texto.is_empty() || c.adjunto.is_some() || c.cita.is_some() || c.trato.is_some() || c.ayuda.is_some() || c.aparta.is_some() || s.cita.is_some() || !s.abierto {
+        return c;
+    }
+    let textos: Vec<&str> = hilo::de_ahora(s.historia).iter().rev().filter_map(|l| l.texto.as_deref()).collect();
+    let pide = detectar_juntos(&textos);
+    if !pide.iter().any(|i| matches!(i, Interes | Viaje | Disponible)) || !pide.iter().all(|i| i.es_social() || matches!(i, Despues | Disponible | Interes | Viaje)) || (textos.iter().any(|t| t.contains('?')) && !pide.contains(&Viaje)) {
+        return c;
+    }
+    let nuevos: Vec<&str> = textos.iter().rev().copied().collect();
+    let [(v, "nombrado")] = catalogo::que_le_interesa(&nuevos, None, s.vehiculos)[..] else { return c };
+    if v.estado != "disponible" || ya_lo_vio(s, v) || (v.tarjeta.is_none() && v.fotos.is_empty()) {
+        return c;
+    }
+    let entrada = entrar_en_tema(pregunta_si_hay(&textos), true, s.turno).trim_end();
+    let (antes, resto) = match c.texto.strip_prefix("{saludo}{presentacion}. ") {
+        Some(r) => ("{saludo}{presentacion}. ", r.to_owned()),
+        None => ("", c.texto.clone()),
+    };
+    Contestacion { texto: format!("{antes}{entrada}\n\n{resto}"), adjunto: Some(Adjunto::Vehiculo(v.id)), citas: vec![], ..c }
 }
 
 /// Qué pide el cliente en lo que escribió sin contestar: lo de las reglas, o lo de la base de casos si las reglas no lo
@@ -225,6 +371,23 @@ pub fn entender<'a>(s: &Situacion<'a>, textos: &[&str]) -> (Vec<Intencion>, Opti
     }
     let mut pide = detectar_juntos(textos);
     let mut caso = None;
+    // «¿Qué día le queda bien?» … «el domingo sí»: pone el día. Una frase parecida de otro cliente preguntaba por el horario (simulacro del 24-dic).
+    if pide.iter().all(|i| i.es_social())
+        && !textos.iter().any(|t| t.contains('?'))
+        && matches!(hilo::pregunta_pendiente(s.historia), Some(Pregunta::Dia | Pregunta::Venir))
+        && textos.iter().map(|t| t.split_whitespace().count()).sum::<usize>() <= 6
+        && cuando(&normalizar(&textos.join(" ")), 0).is_some_and(|c| c.dia.is_some())
+        && !pide.contains(&Intencion::No)
+    {
+        return (vec![Intencion::Dia], None);
+    }
+    // «¿El precio ya incluye todo?» pregunta por los papeles y el traspaso.
+    if textos.iter().any(|t| { let t = normalizar(t); ["incluye todo", "incluido todo", "todo incluido", "con todo incluido", "ya con todo?"].iter().any(|x| t.contains(x)) }) {
+        pide.retain(|i| !matches!(i, Intencion::Precio | Intencion::Tecnico | Intencion::Disponible));
+        if !pide.contains(&Intencion::Papeles) {
+            pide.push(Intencion::Papeles);
+        }
+    }
     // Las reglas fijas no lo entienden: se busca en la base de casos una frase real que se le parezca sin duda.
     if pide.is_empty()
         && let Some(c) = crate::casos::reconocer(&textos.join(" "), s.casos)
@@ -240,6 +403,22 @@ pub fn entender<'a>(s: &Situacion<'a>, textos: &[&str]) -> (Vec<Intencion>, Opti
     {
         pide.retain(|i| i.es_social());
         pide.push(Intencion::Cambio);
+    }
+    // «¿Tienes automáticos?», «el más económico en gasolina»: dice cómo lo busca. No pregunta el dato de ninguno (simulacro del 24-dic).
+    if pide.contains(&Intencion::Tipo) && pide.contains(&Intencion::Tecnico) && catalogo::que_le_interesa(textos, None, s.vehiculos).is_empty() && textos.iter().any(|t| orbita_intenciones::campos::campos(t).is_empty() || recomendar::pide_uno_asi(&[*t])) {
+        pide.retain(|i| *i != Intencion::Tecnico);
+    }
+    // «Que sea fácil de manejar» no pide una prueba de manejo, y «¿dan garantía de motor y caja?» pregunta por la garantía, no cómo está (24-dic).
+    static COMO_ES: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(facil|suave|comod\w|dificil|aprend\w+|sabe|se) (de |a )?manejar\b"));
+    if pide.contains(&Intencion::Prueba) && textos.iter().any(|t| COMO_ES.is_match(&normalizar(t))) {
+        pide.retain(|i| *i != Intencion::Prueba);
+    }
+    if pide.contains(&Intencion::Garantia) {
+        pide.retain(|i| !matches!(i, Intencion::Estado | Intencion::Tecnico));
+    }
+    // «Tengo 2.500 en efectivo»: dice cuánto tiene, no pregunta cómo se paga (simulacro del 24-dic).
+    if pide.contains(&Intencion::Presupuesto) && pide.contains(&Intencion::Contado) && !textos.iter().any(|t| t.contains('?')) {
+        pide.retain(|i| *i != Intencion::Contado);
     }
     // «Páseme los que vengan con aire»: busca uno así, no pregunta por el que está viendo.
     if textos.iter().any(|t| recomendar::pide_con_aire(&normalizar(t))) {
@@ -275,6 +454,14 @@ pub fn entender<'a>(s: &Situacion<'a>, textos: &[&str]) -> (Vec<Intencion>, Opti
     {
         pide = vec![Intencion::Tecnico];
     }
+    // «Sí está en el catálogo el corsita» … «sí, por favor»: quiere ver los que se le acaban de nombrar, aunque sean dos.
+    if pide.contains(&Intencion::Si) && pide.iter().all(|i| i.es_social()) && !pide.contains(&Intencion::Cortesia) && hilo::pregunta_pendiente(s.historia).is_none() {
+        let mios: Vec<&str> = s.historia.iter().skip_while(|l| !l.propio).take_while(|l| l.propio && l.tipo == "texto").filter_map(|l| l.texto.as_deref()).collect();
+        let nombrados = catalogo::que_le_interesa(&mios, None, s.vehiculos).into_iter().filter(|x| x.0.estado == "disponible").count();
+        if textos.iter().any(|t| normalizar(t).contains("favor")) && (1..=3).contains(&nombrados) {
+            pide = vec![Intencion::Disponible];
+        }
+    }
     // «El segundo», justo después de preguntarle cuál de varios: elige uno.
     if pide.iter().all(|i| i.es_social())
         && textos.iter().any(|t| cual_de_ellos(&normalizar(t)).is_some())
@@ -296,6 +483,15 @@ pub fn entender<'a>(s: &Situacion<'a>, textos: &[&str]) -> (Vec<Intencion>, Opti
             Pregunta::Ofrece => pide = vec![Intencion::Tecnico],
             Pregunta::Interes => pide = vec![Intencion::Interes],
             Pregunta::Otra => {}
+        }
+    }
+    // «El lunes viajo para allá», de quien vive lejos: pone el día en que viene. No pregunta nada del viaje (simulacro, 24-dic).
+    if pide.contains(&Intencion::Viaje) && pide.iter().all(|i| i.es_social() || matches!(i, Intencion::Viaje | Intencion::Interes)) {
+        static VIAJA: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(viaj(o|amos|are|aremos|aria)|salgo|voy|vamos|subo|bajo|estoy|estare|llego)\b"));
+        let t = normalizar(&textos.join(" "));
+        let para_aca = viaje::vive_lejos(s) || [" para alla", " hacia alla", " a quito", " para quito", " en quito"].iter().any(|x| t.contains(x));
+        if para_aca && VIAJA.is_match(&t) && cuando(&t, 0).is_some_and(|c| c.dia.is_some()) && !textos.iter().any(|t| t.contains('?')) && !["no puedo", "no voy", "no podre", "no alcanzo"].iter().any(|x| t.contains(x)) {
+            pide = vec![Intencion::Dia];
         }
     }
     // «Mañana a las 10 voy», «ya mi bro mañana estare por ahi»: pone el día o la hora y dice que viene, en el orden que sea. Si se le
@@ -328,7 +524,7 @@ fn por_precio<'a>(s: &Situacion<'a>, textos: &[&str]) -> Option<&'a Vehiculo> {
     if ![" el de ", " la de ", " ese de ", " esa de ", " del de ", " el que ", " la que ", " el que esta en "].iter().any(|x| format!(" {t} ").contains(x)) {
         return None;
     }
-    let cifras: Vec<i64> = t.split_whitespace().filter_map(|p| p.trim_matches(|c: char| !c.is_ascii_digit()).replace(['.', ','], "").parse().ok()).filter(|n| *n >= 500).collect();
+    let cifras = catalogo::cifras(&t);
     let mut v = s.vehiculos.iter().filter(|v| v.estado == "disponible" && v.precio.is_some_and(|p| cifras.contains(&p)));
     v.next().filter(|_| v.next().is_none())
 }
@@ -492,6 +688,10 @@ fn entre_varios(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Co
     if !(2..=3).contains(&van.len()) || van.iter().any(|v| v.estado != "disponible") {
         return None;
     }
+    // «Entre el Twingo y el Mille, ¿cuál gasta menos?»: eso, y no los datos de los dos.
+    if let Some(c) = cual_de_esos(s, &format!(" {} ", limpiar(&textos.join(" "))), &van) {
+        return Some(Contestacion { texto: saludando(s, textos, &c.texto), ..c });
+    }
     let datos = van.iter().map(|v| en_una_linea(v)).collect::<Vec<_>>().join("\n\n");
     let (texto, gancho) = frase("entre_varios", s, &[("{datos}", &datos)]).filter(|x| !ya_escrita(&x.0, s))?;
     Some(Contestacion { texto, gancho, etapa: Some("negociando"), ..Default::default() })
@@ -564,7 +764,8 @@ fn tras_la_visita(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<
 /// sigue atendiendo.
 fn solo_credito(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Contestacion> {
     use Intencion::{Cambio, Contado, Credito, Dia, Oferta, Presupuesto, Vende, Visita};
-    if !pide.contains(&Credito) || pide.iter().any(|i| matches!(i, Cambio | Vende | Visita | Dia | Contado | Oferta)) || s.cita.is_some() {
+    // Quien da el suyo en parte de pago no «solo busca crédito»: se le apartaría cuarenta días.
+    if !pide.contains(&Credito) || pide.iter().any(|i| matches!(i, Cambio | Vende | Visita | Dia | Contado | Oferta)) || s.cita.is_some() || habla_del_suyo(s) {
         return None;
     }
     let (como, _) = crate::promesas::trato(s.historia);
@@ -573,9 +774,35 @@ fn solo_credito(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Co
         if !pide.iter().all(|i| i.es_social() || *i == Credito) {
             return None;
         }
+        // «Tengo 1.500 de entrada»: para qué le alcanza de contado, con sus fotos.
+        let tiene = recomendar::gusto(s.historia).dinero.and_then(|d| d.max.or(d.min)).map(i64::from);
+        let van = tiene.map(|t| por_ofrecer(s, t * 11 / 10, false)).unwrap_or_default();
+        if !van.is_empty()
+            && let Some((texto, gancho)) = frase("con_eso_te_alcanza", s, &[("{trato}", como)]).filter(|x| !ya_escrita(&x.0, s))
+        {
+            return Some(Contestacion { texto: saludando(s, textos, &texto), gancho, adjunto: Some(Adjunto::Opciones(van)), etapa: Some("interesado"), ..Default::default() });
+        }
         let (texto, gancho) = frase("tiene_efectivo", s, &[("{trato}", como)]).filter(|x| !ya_escrita(&x.0, s))?;
         let texto = saludando(s, textos, &con_sondeo(texto, s));
         return Some(Contestacion { texto, gancho, etapa: Some("interesado"), ..Default::default() });
+    }
+    // «Solo tengo 1.000 de entrada»: es lo que tiene. Decirle «con lo que tenga le digo cuál le alcanza» es no haberlo leído (quinta tanda del simulacro, 24-dic).
+    if textos.iter().any(|t| normalizar(t).contains("entrada"))
+        && let Some(tiene) = negociar::monto(&normalizar(&textos.join(" ")))
+    {
+        let van = por_ofrecer(s, tiene * 11 / 10, false);
+        if !van.is_empty()
+            && let Some((texto, gancho)) = frase("con_eso_te_alcanza", s, &[("{trato}", como)]).filter(|x| !ya_escrita(&x.0, s))
+        {
+            let texto = if van.len() == 1 { texto.replace("para estos:", "para este:") } else { texto };
+            return Some(Contestacion { texto: saludando(s, textos, &texto), gancho, adjunto: Some(Adjunto::Opciones(van)), etapa: Some("interesado"), ..Default::default() });
+        }
+    }
+    // Ya se le dijo e insiste («¿y si traigo garante?»): se le contesta una vez más, con otras palabras.
+    if s.historia.iter().any(|l| l.propio && l.texto.as_deref().is_some_and(|t| normalizar(t).contains("financiamiento no manejo")))
+        && let Some((texto, gancho)) = frase("credito_con_garante", s, &[("{trato}", como)]).filter(|x| !ya_escrita(&x.0, s))
+    {
+        return Some(Contestacion { texto, gancho, etapa: Some("descartado"), aparta: Some("solo_credito"), ..Default::default() });
     }
     let (texto, gancho) = frase("solo_credito", s, &[("{trato}", como)])?;
     Some(Contestacion { texto: saludando(s, textos, &texto), gancho, etapa: Some("descartado"), aparta: Some("solo_credito"), ..Default::default() })
@@ -601,7 +828,7 @@ fn despedida(textos: &[&str], pide: &[Intencion]) -> bool {
 
 /// A quien agradece se le contesta con cortesía, una sola vez y sin pedirle nada; si vuelve a agradecer, ya no (guía del dueño, 23-dic).
 fn despedirse(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Contestacion> {
-    let ya = s.historia.iter().filter(|l| l.propio).take(20).filter_map(|l| l.texto.as_deref()).any(|t| normalizar(t).contains("con gusto"));
+    let ya = s.historia.iter().filter(|l| l.propio).take(20).filter_map(|l| l.texto.as_deref()).any(|t| { let t = normalizar(t); t.contains("con gusto") && !t.contains("ahi van") });
     if ya || !despedida(textos, pide) || !s.historia.iter().any(|l| l.propio) {
         return None;
     }
@@ -666,25 +893,76 @@ fn para_ese(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Contes
     Some(Contestacion { texto: o.texto, adjunto: Some(Adjunto::Opciones(o.opciones)), etapa: Some("interesado"), ..Default::default() })
 }
 
+/// De unos cuantos que se tienen al frente, el que es más así: el más económico, el más nuevo, el que menos gasta o el que menos debe, con el dato que lo demuestra.
+fn cual_de_esos(s: &Situacion, t: &str, de: &[&Vehiculo]) -> Option<Contestacion> {
+    let hay = |v: &[&str]| v.iter().any(|x| t.contains(x));
+    let debe = |v: &Vehiculo| v.matricula.as_deref().map(|m| m.split_once("Debe $").map_or(0, |x| x.1.chars().take_while(|c| c.is_ascii_digit() || *c == '.').filter(char::is_ascii_digit).collect::<String>().parse::<i64>().unwrap_or(0)));
+    let (cual, v, detalle) = if hay(&[" gasta", " consum", " gasolina ", " combustible "]) && hay(&[" cual ", " menos ", " mas economic", " mas barat", " ahorra"]) {
+        let v = de.iter().filter(|v| recomendar::motor(v).is_some()).min_by_key(|v| recomendar::motor(v))?;
+        ("el que menos gasta", v, recomendar::motor_dicho(v).map(|m| format!(", {m}")).unwrap_or_default())
+    } else if hay(&[" mas nuev", " mas actual", " mas reciente", " mas modern"]) {
+        let v = de.iter().max_by_key(|v| v.anio)?;
+        ("el más nuevo", v, String::new())
+    } else if hay(&[" menos debe", " debe menos", " debe mas poco", " menos deuda"]) {
+        let v = de.iter().filter(|v| debe(v).is_some()).min_by_key(|v| debe(v))?;
+        ("el que menos debe", v, match debe(v)? { 0 => ", no debe nada".into(), d => format!(", ${}", catalogo::miles(d)) })
+    } else if hay(&[" mas barat", " mas economic", " menor precio ", " menos precio ", " cuesta menos "]) {
+        let v = de.iter().filter(|v| v.precio.is_some()).min_by_key(|v| v.precio)?;
+        ("el más económico", v, format!(", está en ${} negociable", catalogo::miles(v.precio?)))
+    } else {
+        return None;
+    };
+    let (texto, gancho) = frase("de_esos_es", s, &[("{cual}", cual), ("{el_vehiculo}", &catalogo::sin_confundir(v, s.vehiculos)), ("{detalle}", &detalle)])?;
+    let sigue = frase("invita_uno", s, &[]).map(|x| format!("\n\n{}", x.0)).unwrap_or_default();
+    Some(Contestacion { texto: format!("{texto}{sigue}"), gancho, etapa: Some("interesado"), ..Default::default() })
+}
+
 /// Pregunta que se contesta enseñando unos cuantos: el más barato, los que no deben, los de un color. También «¿quién es?», que
 /// pregunta quien no se acuerda de haber escrito.
 fn de_varios(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Contestacion> {
     let t = format!(" {} ", limpiar(&textos.join(" ")));
     let hay = |v: &[&str]| v.iter().any(|x| t.contains(x));
     if pide.iter().all(|i| i.es_social()) && hay(&[" quien es ", " quien eres ", " quien habla ", " quien me escribe ", " quien escribe ", " de donde me escribe", " mi numero ", " de donde es ", " con quien hablo "]) {
-        let (texto, gancho) = frase("quien_soy", s, &[])?;
+        // A quien escribe por primera vez no se le dice «me escribiste hace unos días» (simulacro del 24-dic).
+        let (texto, gancho) = frase(if s.primero { "quien_soy_primero" } else { "quien_soy" }, s, &[("{trato}", crate::promesas::trato(s.historia).0)])?;
         return Some(Contestacion { texto, gancho, ..Default::default() });
     }
     // Si nombra uno, habla de ese.
     if !catalogo::que_le_interesa(textos, None, s.vehiculos).is_empty() || presupuesto(&normalizar(&t)).is_some() {
         return None;
     }
+    // «El más económico en gasolina»: el que gasta poco, no el que cuesta poco.
+    if recomendar::que_gaste_poco(&normalizar(&t)) {
+        return None;
+    }
+    let vistos: Vec<&Vehiculo> = hilo::mostrados(s.historia, s.vehiculos).into_iter().filter(|v| v.estado == "disponible").collect();
+    // «¿Es mejor el Sentra o el Accent?» … «¿y cuál gasta menos?»: los dos que nombró él (sexta tanda del simulacro, 24-dic).
+    let vistos = if vistos.len() > 1 {
+        vistos
+    } else {
+        let antes = &s.historia[hilo::de_ahora(s.historia).len()..];
+        let suyos = antes.iter().filter(|l| !l.propio).take(3).filter_map(|l| l.texto.as_deref()).map(|t| catalogo::que_le_interesa(&[t], None, s.vehiculos)).find(|v| (2..=3).contains(&v.len()) && v.iter().all(|x| x.1 == "nombrado" && x.0.estado == "disponible"));
+        suyos.map_or(vistos, |v| v.into_iter().map(|x| x.0).collect())
+    };
+    let barato = hay(&[" mas barat", " mas economic", " menor precio ", " menos precio "]);
+    let de_esos = hay(&[" de esos ", " de ellos ", " de estos ", " de esas ", " de ellas ", " de los que me "]);
+    // «El más barato de esos», «¿cuál es más nuevo?»: de los que se le acaban de pasar. No otros.
+    if vistos.len() > 1 && (de_esos || !barato && vistos.len() <= 8 && t.split_whitespace().count() <= 7)
+        && let Some(c) = cual_de_esos(s, &t, &vistos)
+    {
+        return Some(c);
+    }
     let mut libres: Vec<&Vehiculo> = s.vehiculos.iter().filter(|v| v.estado == "disponible" && !v.moto).collect();
     libres.sort_by_key(|v| v.precio.unwrap_or(i64::MAX));
+    // «El más barato automático»: de los que son así, no de todos (séptima tanda del simulacro, 24-dic).
+    let asi = recomendar::gusto(&textos.iter().rev().map(|t| Linea { texto: Some((*t).to_owned()), propio: false, tipo: "texto".into(), fecha: 0 }).collect::<Vec<_>>());
+    if asi.cuanto_precisa() > 0 && libres.iter().any(|v| asi.admite(v)) {
+        libres.retain(|v| asi.admite(v));
+    }
     // «¿Algo más barato tiene?», mirando uno: los que cuestan menos que ese, los más cercanos primero.
-    if hay(&[" mas barat", " mas economic", " menor precio ", " menos precio "])
-        && hay(&[" algo ", " uno ", " otro ", " alguno ", " tiene ", " tienes ", " tendra ", " hay "])
-        && let Some(tope) = hilo::el_de_ahora(s.historia, s.vehiculos).and_then(|v| v.precio)
+    if barato
+        && (hay(&[" algo ", " uno ", " otro ", " alguno ", " tiene ", " tienes ", " tendra ", " hay "]) || t.split_whitespace().count() <= 4 && !hay(&[" el mas ", " los mas ", " cual "]))
+        && let Some(tope) = hilo::el_de_ahora(s.historia, s.vehiculos).and_then(|v| v.precio).or_else(|| vistos.iter().filter_map(|v| v.precio).min())
     {
         let (como, _) = crate::promesas::trato(s.historia);
         let van: Vec<i64> = libres.iter().rev().filter(|v| v.precio.is_some_and(|p| p < tope)).take(4).map(|v| v.id).collect();
@@ -699,7 +977,10 @@ fn de_varios(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Conte
         ("los_mas_nuevos", v.iter().take(3).map(|v| v.id).collect())
     } else if pide.contains(&Intencion::Deuda) && hay(&[" cual ", " cuales ", " todos ", " alguno ", " algun "]) {
         ("los_al_dia", libres.iter().filter(|v| v.matricula.as_deref().is_some_and(|m| m.contains("No tiene valores pendientes"))).take(4).map(|v| v.id).collect())
-    } else if pide.iter().all(|i| i.es_social()) && por_color(s, textos).is_none() && t.split_whitespace().count() <= 5 {
+    } else if let Some(t) = textos.iter().rev().map(|t| limpiar(t)).find(|t| (t.split_whitespace().count() <= 5 || t.split_whitespace().count() <= 16 && [" cual ", " carrito ", " carro ", " auto ", " uno ", " cuanto el ", " cuanto la ", " precio del ", " precio de la ", " vale el ", " cuesta el "].iter().any(|x| format!(" {t} ").contains(x))) && t.split_whitespace().any(|p| p.len() > 3 && libres.iter().any(|v| v.color.as_deref().is_some_and(|c| catalogo::de_color(p, c)))))
+        && pide.iter().all(|i| i.es_social() || matches!(i, Intencion::Interes | Intencion::Precio))
+        && por_color(s, textos).is_none()
+    {
         let suyos: Vec<i64> = libres
             .iter()
             .filter(|v| v.color.as_deref().is_some_and(|c| t.split_whitespace().any(|p| p.len() > 3 && catalogo::de_color(p, c))))
@@ -739,9 +1020,14 @@ fn no_lo_tengo(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Con
         return None;
     }
     let modelo = pedidos::modelo_que_nombra(s.historia, textos)?;
-    if !catalogo::que_le_interesa(textos, None, s.vehiculos).is_empty() {
+    // «¿Tiene un Suzuki Vitara?», con un Suzuki Forsa en el patio: coincide la marca, no lo que pidió. Se le contestaba «sí, aquí está el carrito» y le llegaba otro
+    // (simulacro del 24-dic). Se le dice la verdad y se le enseña lo que hay de esa marca.
+    let de_la_marca: Vec<&Vehiculo> = catalogo::que_le_interesa(textos, None, s.vehiculos).into_iter().map(|x| x.0).collect();
+    let pide_la_marca = modelos::marca(&modelo) == Some(modelo.as_str());
+    if !de_la_marca.is_empty() && (pide_la_marca || !de_la_marca.iter().all(|v| catalogo::solo_por_la_marca(textos, v, s.vehiculos))) {
         return None;
     }
+    let de_la_marca: Vec<&Vehiculo> = de_la_marca.into_iter().filter(|v| v.estado == "disponible").collect();
     let (como, _) = crate::promesas::trato(s.historia);
     let pedido = pedidos::que_busca(s, textos);
     let nuestros: Vec<String> =
@@ -755,6 +1041,13 @@ fn no_lo_tengo(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Con
     // Se lo ofrecimos nosotros: para el cliente está reservado.
     let ofrecido = !nuestros.is_empty();
     let (primero, gancho) = frase(if ofrecido { "ya_no_esta" } else { "no_lo_tengo" }, s, &[("{modelo}", modelo.as_str()), ("{trato}", como)])?;
+    if !ofrecido
+        && !de_la_marca.is_empty()
+        && let Some((t, _)) = frase(if de_la_marca.len() == 1 { "de_la_marca_uno" } else { "de_la_marca" }, s, &[])
+    {
+        let van = de_la_marca.iter().map(|v| v.id).collect();
+        return Some(Contestacion { texto: saludando(s, textos, &format!("{primero}\n\n{t}")), adjunto: Some(Adjunto::Opciones(van)), gancho, etapa: Some("interesado"), pedido, ..Default::default() });
+    }
     // Ya vio lo que hay y pide justo ese: se le avisa cuando llegue, sin mandarle otra vez lo mismo (dueño, 22-dic).
     if !ofrecido && (hilo::presentados(s.historia, s.vehiculos) > 1 || s.dichos.iter().any(|d| d == TODAS)) {
         return Some(Contestacion { texto: saludando(s, textos, &primero), gancho, calma: true, etapa: Some("interesado"), pedido, ..Default::default() });
@@ -779,6 +1072,14 @@ pub(crate) fn saludando(s: &Situacion, textos: &[&str], texto: &str) -> String {
 /// (`{saludo}`, `{nombre}`, `{asesor}`…) quedan para `completar`. Una versión que pide un dato que falta no se usa.
 pub(crate) fn frase(clave: &str, s: &Situacion, datos: &[(&str, &str)]) -> Option<(String, Option<String>)> {
     let (a, b) = proximos_dias(s);
+    // A quien vive en otra ciudad no se le dice «ven mañana» ni «vienes hoy o mañana»: necesita planear el viaje (dueño, 24-dic).
+    let clave = match clave {
+        "si_quiere_venir" | "si_le_interesa" | "listo_para_comprar" | "con_papeles" if viaje::vive_lejos(s) => "lejos_que_dia",
+        "invita_uno" | "invita_varios" | "relevo_de_uno" | "cierra_con_ese" if viaje::vive_lejos(s) => if clave != "invita_varios" && viaje::falta_la_ciudad(s) { "lejos_ciudad" } else { "lejos_invita" },
+        // Ya los vio: no se le ofrecen otra vez, se le pregunta cuál le gustó.
+        "quiza_todo" if s.visto.is_some() => "vio_los_carritos",
+        c => c,
+    };
     let (abre, cierra) = (decir_hora(s.ajustes.citas_desde), decir_hora(s.ajustes.citas_hasta));
     let fijos = [("{dia_a}", a.as_str()), ("{dia_b}", b.as_str()), ("{abre}", &abre), ("{cierra}", &cierra)];
     // «Hablamos de el Corsa» es «del Corsa».
@@ -788,13 +1089,19 @@ pub(crate) fn frase(clave: &str, s: &Situacion, datos: &[(&str, &str)]) -> Optio
     let sirven: Vec<&str> = texto
         .split("\n---")
         .map(str::trim)
-        .filter(|v| !v.is_empty() && !["{de_eso}", "{a_las}", "{rebaja}", "{dias}", "{tope}", "{datos}", "{monto}", "{saldo}", "{lleva}", "{valor}", "{con}", "{trato}", "{dia}", "{hora}", "{cerca}", "{el_vehiculo}", "{origen}"].iter().any(|m| llena(v).contains(m)))
+        .filter(|v| !v.is_empty() && !["{de_eso}", "{a_las}", "{rebaja}", "{dias}", "{tope}", "{datos}", "{monto}", "{saldo}", "{lleva}", "{valor}", "{con}", "{trato}", "{dia}", "{hora}", "{cerca}", "{el_vehiculo}", "{origen}", "{horas}", "{ciudad}", "{terminal}", "{como}", "{el_otro}", "{razon}", "{vispera}", "{costo}"].iter().any(|m| llena(v).contains(m)))
         .collect();
     if sirven.is_empty() {
         return None;
     }
+    // De lejos, mejor la versión que no propone un día.
+    let sin_dia: Vec<&str> = sirven.iter().copied().filter(|v| !v.contains("{dia_a}")).collect();
+    let sirven = if !sin_dia.is_empty() && sin_dia.len() < sirven.len() && viaje::vive_lejos(s) { sin_dia } else { sirven };
     // Primero, una que no se le haya dicho.
     let nuevas: Vec<&str> = sirven.iter().copied().filter(|v| !ya_escrita(&llena(v), s)).collect();
+    // Y de esas, una que no pregunte lo mismo que se le acaba de preguntar.
+    let otra: Vec<&str> = nuevas.iter().copied().filter(|v| !crate::sabido::repite_pregunta(&llena(v), s)).collect();
+    let nuevas = if otra.is_empty() { nuevas } else { otra };
     let de = if nuevas.is_empty() { &sirven } else { &nuevas };
     let elegida = *de.get(aprender::elegir(de, s.ganchos, s.turno))?;
     Some((llena(elegida), (texto.contains("\n---")).then(|| elegida.to_owned())))
@@ -828,6 +1135,10 @@ pub(crate) fn con_direccion(texto: String, s: &Situacion) -> String {
 
 /// «Al llegar pregunta por…»: con la dirección y al quedar la cita, y nunca más de dos veces.
 fn que_pregunte(texto: String, s: &Situacion) -> String {
+    // Quien viene de otra ciudad primero tiene que llegar: que avise, y se le dice cómo venir.
+    if let Some(p) = viaje::que_avise(s) {
+        return format!("{texto}\n\n{p}");
+    }
     let lo_dice = |t: &str| ["pregunta por", "pregunte por"].iter().any(|x| normalizar(t).contains(x));
     let veces = s.historia.iter().filter(|l| l.propio && l.texto.as_deref().is_some_and(lo_dice)).count();
     match frase("pregunta_por_mi", s, &[]) {
@@ -915,7 +1226,7 @@ pub(crate) fn poner_dia(s: &Situacion, textos: &[&str]) -> Option<Dia> {
                 // La hora posible más cercana a la que pidió.
                 let cerca = if d == hoy && m <= ahora { (ahora / 30 + 2) * 30 } else { m }.clamp(desde, hasta - 30);
                 if d == hoy && cerca <= ahora {
-                    return decir("falta_dia", &[]);
+                    return decir("hoy_ya_cierra", &[("{trato}", como)]);
                 }
                 return decir("fuera_de_visitas", &[("{dia}", &dia), ("{cerca}", &decir_hora(cerca))]);
             }
@@ -938,7 +1249,13 @@ pub(crate) fn poner_dia(s: &Situacion, textos: &[&str]) -> Option<Dia> {
                 Some(Parte::Tarde) => " en la tarde",
                 _ => "",
             };
-            decir("te_espero_ese_dia", &[("{dia}", &format!("{}{parte}", decir_dia(d, hoy))), ("{trato}", como)]).map(|x| Dia { cita: Some((d, None)), texto: con_direccion(x.texto, s), ..x })
+            // Falta más de un día: la noche anterior se le escribe, y se le dice («el domingo en la noche le hago acuerdo», dueño, 24-dic).
+            let acuerdo = (d >= hoy + 2).then(|| frase("te_hago_acuerdo", s, &[("{vispera}", &decir_dia(d - 1, hoy))])).flatten().filter(|x| !ya_escrita(&x.0, s));
+            let con = |t: String| match &acuerdo {
+                Some((a, _)) => format!("{t} {a}"),
+                None => t,
+            };
+            decir("te_espero_ese_dia", &[("{dia}", &format!("{}{parte}", decir_dia(d, hoy))), ("{trato}", como)]).map(|x| Dia { cita: Some((d, None)), texto: con_direccion(con(x.texto), s), ..x })
         }
         (Some(d), None) => decir("falta_hora", &[("{dia}", &decir_dia(d, hoy))]),
         // Ningún día se atiende a esa hora: se le dice antes de preguntarle cuál.
@@ -998,6 +1315,40 @@ fn que_cita(citas: &[String], texto: &str, piezas: &Piezas, historia: &[Linea]) 
     v
 }
 
+/// No se entiende qué pide. Antes se callaba cuatro minutos por si aparecía una persona; en ese rato el cliente se va (simulacro del 24-dic). Se le pregunta enseguida,
+/// como lo haría cualquiera, una vez. Si tampoco así, lo ve el dueño.
+fn no_te_entendi(s: &Situacion, textos: &[&str]) -> Contestacion {
+    const M: &str = "No queda claro qué pide";
+    if let Some((texto, gancho)) = viaje::vive_cerca(s, textos) {
+        return Contestacion { texto: saludando(s, textos, &texto), gancho, etapa: Some("interesado"), ..Default::default() };
+    }
+    let mios = s.historia.iter().filter(|l| l.propio).take(12).filter_map(|l| l.texto.as_deref()).any(|t| normalizar(&trato::usted(t)).contains("no le entendi bien"));
+    // «Mi hijo está enfermo», «estoy en una reunión»: cuenta algo, no pide nada. A eso no se le contesta «no te entendí»: lo ve una persona.
+    static PIDE: LazyLock<Regex> = LazyLock::new(|| {
+        patron(r"\b(cual|cuales|cuanto|cuanta|cuantos|cuantas|como|donde|cuando|quien|hay|tiene[ns]?|puede[ns]?|podria[ns]?|quiero|quisiera|busco|necesito|mand[ae]\w*|pas[ae]me\w*|envi[ae]\w*|deme|digame|dime|muestr\w+|ofrece\w*|sirve|vale|cuesta|que (carr\w+|otro|otra|tiene\w*|hay|precio|ano|modelo|color|tal))\b")
+    });
+    // «???», justo después de lo que se le mandó: no dice qué no entendió. Se le ayuda a escoger, no se le pide que lo escriba de otra forma.
+    if textos.iter().all(|t| !t.chars().any(char::is_alphanumeric))
+        && let Some((texto, gancho)) = frase("signos", s, &[("{trato}", crate::promesas::trato(s.historia).0)]).filter(|x| !s.primero && !ya_escrita(&x.0, s))
+    {
+        return Contestacion { texto, gancho, etapa: Some("interesado"), ..Default::default() };
+    }
+    let pide_algo = textos.iter().any(|t| t.contains('?') || PIDE.is_match(&normalizar(t))) || textos.iter().map(|t| t.split_whitespace().count()).sum::<usize>() <= 2;
+    if !pide_algo {
+        return dudar(M);
+    }
+    // Lo que se está cerrando con una persona, o con una cita puesta, no se interrumpe con eso.
+    if mios || s.cita.is_some() || !s.tratos.is_empty() || lo_suyo::lo_ve_una_persona(s) || hilo::queda_en_avisar(s.historia) {
+        return dudar(M);
+    }
+    let suyo = hilo::el_de_ahora(s.historia, s.vehiculos).filter(|v| v.estado == "disponible").map(|v| catalogo::sin_confundir(v, s.vehiculos)).unwrap_or_default();
+    let datos = [("{trato}", crate::promesas::trato(s.historia).0), ("{el_vehiculo}", suyo.as_str())];
+    match frase(if suyo.is_empty() { "no_te_entendi" } else { "no_te_entendi_de_ese" }, s, &datos).filter(|x| !ya_escrita(&x.0, s)) {
+        Some((texto, gancho)) => Contestacion { texto: saludando(s, textos, &texto), gancho, aviso: Some(format!("{M}: «{}»", textos.join(" · "))), etapa: Some("interesado"), ..Default::default() },
+        None => dudar(M),
+    }
+}
+
 /// Nadie intervino y el cliente espera: algo que mantiene la conversación sin prometer nada, una vez por asunto.
 /// `duda` es lo que Órbita habría callado.
 fn sostener(s: &Situacion, duda: Contestacion) -> Contestacion {
@@ -1027,8 +1378,9 @@ fn sostener(s: &Situacion, duda: Contestacion) -> Contestacion {
         if habla_del_suyo(s) { if s.historia.iter().any(|l| l.propio && l.texto.as_deref().is_some_and(|t| normalizar(t).contains("recibi las fotos"))) { "datos_del_suyo" } else { "fotos_del_suyo" } } else { "sostener_foto" }
     } else if s.cita.is_some() && (pide.iter().all(|i| i.es_social()) || tiene(&[Intencion::Dia, Intencion::Visita, Intencion::Horario])) {
         "sostener_cita"
-    } else if tiene(&[Intencion::Oferta, Intencion::Negociable]) {
-        "sostener_oferta"
+    } else if tiene(&[Intencion::Oferta, Intencion::Negociable]) || motivo.contains("valor final") {
+        // «¿Qué día vienes?» no le dice nada a quien quiere saber el precio antes de viajar.
+        if viaje::vive_lejos(s) { "sostener_lejos" } else { "sostener_oferta" }
     } else if motivo.contains("para el cambio") || tiene(&[Intencion::Cambio]) {
         "sostener_cambio"
     } else if textos.iter().any(|t| t.contains('?')) {
@@ -1059,6 +1411,22 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
     if sin_responder.is_empty() {
         return omitir("Ya está contestado");
     }
+    // Llamó y nadie alcanzó a contestar: es la señal más clara de que quiere comprar. Se le escribe enseguida y el dueño se entera, para que le devuelva la llamada.
+    // A uno se le siguió escribiendo como si nada, y se enfrió (23-dic).
+    let llamo = |l: &Linea| !l.propio && l.texto.as_deref() == Some(orbita_datos::mensajes::LLAMADA_PERDIDA);
+    if sin_responder.iter().any(|l| llamo(l)) {
+        const AVISO: &str = "Te llamó y no alcanzaste a contestar: devuélvele la llamada";
+        let quedan: Vec<Linea> = s.historia.iter().enumerate().filter(|(n, l)| *n >= sin_responder.len() || !llamo(l)).map(|x| x.1.clone()).collect();
+        if quedan.first().is_some_and(|l| !l.propio) {
+            let c = responder(&Situacion { historia: &quedan, ..*s });
+            return Contestacion { aviso: Some(c.aviso.as_ref().map_or_else(|| AVISO.into(), |a| format!("{AVISO}. {a}"))), ..c };
+        }
+        let trato = [("{trato}", crate::promesas::trato(s.historia).0)];
+        return match frase("llamada_perdida", s, &trato).filter(|x| s.abierto && !ya_escrita(&x.0, s)) {
+            Some((texto, gancho)) => Contestacion { texto, gancho, aviso: Some(AVISO.into()), etapa: Some("negociando"), ..Default::default() },
+            None => Contestacion { aviso: Some(AVISO.into()), ..omitir("Volvió a llamar y ya se le escribió") },
+        };
+    }
     // Una foto puede ser un comprobante. Va primero: con dinero de por medio no se adivina.
     let escritos: Vec<&str> = sin_responder.iter().rev().filter_map(|l| l.texto.as_deref()).collect();
     if s.abierto && let Some(c) = crate::tratos::imagen(s, &escritos) {
@@ -1072,6 +1440,9 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
         && let Some((texto, gancho)) = frase("fotos_del_suyo", s, &[]).filter(|x| !ya_escrita(&x.0, s))
     {
         return Contestacion { texto, gancho, ayuda: Some("Mandó fotos del vehículo que quiere vender o cambiar: dile cuánto".into()), etapa: Some("negociando"), ..Default::default() };
+    }
+    if !escritos.is_empty() && escritos.iter().all(|t| orbita_intenciones::es_automatico(t)) {
+        return omitir("Es el mensaje automático de otro negocio");
     }
     // De un audio oído a medias, lo que pide suele estar claro: un cliente dijo «el sábado más seguro» y se le pidió que lo escribiera.
     let claro = |l: &Linea| {
@@ -1131,12 +1502,44 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
     {
         return Contestacion { texto, gancho, aviso: Some("Dice que nadie le contesta".into()), etapa: Some("interesado"), ..Default::default() };
     }
+    // «Qué pésima atención»: se le piden disculpas enseguida y se le contesta lo demás que pida. Quedarse callado le daba la razón (simulacro del 24-dic). Un reclamo de
+    // verdad lo atiende una persona.
+    if s.abierto
+        && textos.iter().any(|t| orbita_intenciones::vendedor::molesto_por_la_atencion(t))
+        && let Some((perdon, gancho)) = frase("disculpa_molesto", s, &[("{trato}", crate::promesas::trato(s.historia).0)]).filter(|x| !ya_escrita(&x.0, s))
+    {
+        const MOLESTO: &str = "Está molesto por la atención: escríbele tú también";
+        let demas: Vec<String> = textos.iter().flat_map(|t| t.split([',', '.', ';', '\n'])).map(str::trim).filter(|t| !t.is_empty() && !orbita_intenciones::vendedor::molesto_por_la_atencion(t)).map(str::to_owned).collect();
+        if demas.iter().any(|t| detectar(t).iter().any(|i| !i.es_social())) {
+            let mut h: Vec<Linea> = s.historia[sin_responder.len()..].to_vec();
+            h.insert(0, Linea { texto: Some(demas.join(", ")), propio: false, tipo: "texto".into(), fecha: s.historia[0].fecha });
+            let c = responder(&Situacion { historia: &h, primero: false, ..*s });
+            if c.omitida.is_none() {
+                let primero = natural::oraciones(&perdon).into_iter().next().unwrap_or_default();
+                return Contestacion { texto: format!("{primero}\n\n{}", c.texto.replace("{saludo}{presentacion}. ", "")), aviso: Some(MOLESTO.into()), ..c };
+            }
+        }
+        return Contestacion { texto: perdon, gancho, aviso: Some(MOLESTO.into()), etapa: Some("interesado"), ..Default::default() };
+    }
+    // «Ya me mandaron eso tres veces»: se le piden disculpas y se sigue con el que le gustó.
+    if s.abierto
+        && pide.iter().all(|i| i.es_social() || matches!(i, Intencion::Fotos | Intencion::Catalogo | Intencion::Interes))
+        && textos.iter().any(|t| orbita_intenciones::vendedor::ya_se_lo_mandamos(t))
+        && let Some((texto, gancho)) = frase("ya_lo_tiene", s, &[("{trato}", crate::promesas::trato(s.historia).0)]).filter(|x| !ya_escrita(&x.0, s))
+    {
+        return Contestacion { texto, gancho, aviso: Some("Dice que ya se le mandó lo mismo varias veces".into()), etapa: Some("interesado"), ..Default::default() };
+    }
     // Quiere tratar con alguien, o pregunta si habla con un programa: contesta una persona, nunca «sí, soy una persona».
     if pide.contains(&Intencion::Humano) {
         return crate::vendedor::llamada(s, &textos).filter(|_| s.abierto).unwrap_or_else(|| dudar("Quiere hablar con una persona"));
     }
     if pide.contains(&Intencion::Descarte) {
-        return Contestacion { etapa: Some("descartado"), ..omitir("Dice que ya no le interesa") };
+        // Callar es dejarlo hablando solo: se le agradece, una vez, y ya.
+        let conversaban = s.historia.iter().any(|l| l.propio) && textos.iter().all(|t| !t.contains('?'));
+        return match frase("ya_no_le_interesa", s, &[("{trato}", crate::promesas::trato(s.historia).0)]).filter(|x| s.abierto && conversaban && !ya_escrita(&x.0, s)) {
+            Some((texto, gancho)) => Contestacion { texto, gancho, calma: true, etapa: Some("descartado"), ..Default::default() },
+            None => Contestacion { etapa: Some("descartado"), ..omitir("Dice que ya no le interesa") },
+        };
     }
     let suyo = textos.iter().any(|t| orbita_intenciones::tiene_uno(t));
     // «¿Ustedes compran?» no es lo mismo que pedir ayuda para venderlo (dueño, 22-dic).
@@ -1145,7 +1548,9 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
         Some("si_compramos")
     } else if pide.contains(&Intencion::Vende) {
         Some("vende_el_suyo")
-    } else if suyo && pide.iter().all(|i| i.es_social()) {
+    } else if suyo && !lo_suyo::se_los_pedimos(s) && pide.iter().all(|i| i.es_social() || matches!(i, Intencion::Presupuesto | Intencion::Contado)) && textos.iter().any(|t| { let t = normalizar(t); t.contains("alcanza") || t.contains("dolar") || t.contains("efectivo") }) {
+        Some("da_el_suyo_y_dinero")
+    } else if suyo && pide.iter().all(|i| i.es_social()) && !lo_suyo::se_los_pedimos(s) {
         Some("tiene_uno")
     } else {
         None
@@ -1166,16 +1571,37 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
     }
 
     if let Some(c) = crate::salio::contestar(s, &textos, &pide)
+        .or_else(|| crate::salio::el_que_ya_no_esta(s, &textos, &pide))
+        .or_else(|| lo_suyo::hacer_cuentas(s, &textos, &pide))
         .or_else(|| lo_suyo::trata(s, &textos, &pide))
+        .or_else(|| donde_exactamente(s, &textos, &pide))
+        .or_else(|| en_otro_color(s, &textos, &pide))
         .or_else(|| lo_sabe_el_dueno(s, &textos))
+        .or_else(|| crate::otros_temas::contestar(s, &textos, &pide))
         .or_else(|| crate::vendedor::contestar(s, &textos, &pide))
         .or_else(|| crate::vendedor::lo_consulta(s, &textos, &pide))
+        .or_else(|| crate::otros_temas::segun_la_leccion(s, &textos, &pide))
     {
         return c;
     }
     // «Después me consigo la diferencia, ¿qué carrito tiene?»: pide algo ahora. El «después» ya no despide a nadie.
     if pide.iter().any(|i| !i.es_social() && !matches!(i, Intencion::Despues | Intencion::Interes | Intencion::Disponible | Intencion::Dia | Intencion::Visita)) {
         pide.retain(|i| *i != Intencion::Despues);
+    }
+    // Se le borraron los mensajes: se le manda todo de nuevo, con las palabras del dueño (24-dic).
+    if (textos.iter().any(|t| orbita_intenciones::vendedor::perdio_los_mensajes(t)) || pide.is_empty() && lectura::dice(&textos, "borrado")) && !todas(s.vehiculos).is_empty() {
+        let (como, _) = crate::promesas::trato(s.historia);
+        if let Some((texto, gancho)) = frase("se_le_borro", s, &[("{trato}", como)]) {
+            return Contestacion { texto, gancho, adjunto: Some(if toca_fotos(s) { Adjunto::Todas } else { Adjunto::Catalogo }), etapa: Some("interesado"), ..Default::default() };
+        }
+    }
+    // «Explíqueme por escrito»: habla de un audio nuestro. Lo que decía lo sabe quien lo grabó.
+    if textos.iter().any(|t| orbita_intenciones::vendedor::lo_quiere_escrito(t)) && s.historia.iter().take(20).any(|l| l.propio && l.tipo == "audio") {
+        return dudar("Te pide que le escribas lo que le dijiste en el audio");
+    }
+    // «Ya voy a ver», «estoy en el trabajo»: algo que avance, no «cualquier duda me escribes» (guía del live, 24-dic).
+    if let Some(c) = viaje::sale_del_trabajo(s, &textos).or_else(|| viaje::en_el_trabajo(s, &textos, &pide)).or_else(|| viaje::va_a_mirar(s, &textos, &pide)) {
+        return c;
     }
     // «Mil gracias ya estoy mirando»: agradece y no pide nada.
     if pide.contains(&Intencion::Despues) && negociar::por_ahora_no(s, &textos, &pide).is_none() && textos.iter().any(|t| normalizar(t).contains("gracias")) && despedida(&textos, &pide) {
@@ -1204,8 +1630,23 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
     if pide.contains(&Intencion::Cambio) && (ya_ofrecio || (lo_suyo::pregunta_cuanto(&textos) && habla_del_suyo(&Situacion { historia: &s.historia[sin_responder.len()..], ..*s }))) {
         return lo_suyo::tasar(s, "Ya dijo qué daría en parte de pago: lo tasa una persona");
     }
+    // «Ya estoy en El Labrador, ¿por dónde es?»: está a un paso. Preguntarle «¿qué día le queda bien?» es no haberlo leído (simulacro del 24-dic). Los lugares los pone el
+    // dueño, porque dependen de dónde queda el patio.
+    if s.citas
+        && let Some((texto, gancho)) = viaje::ya_esta_cerca(s, &textos)
+    {
+        let hoy = s.ajustes.local(s.ahora).0;
+        return Contestacion {
+            texto: con_direccion(texto, s),
+            gancho,
+            aviso: Some("Ya viene, está cerca del patio: espéralo".into()),
+            cita: s.cita.is_none().then_some((hoy, None)),
+            etapa: Some("negociando"),
+            ..Default::default()
+        };
+    }
     // Ya viene o ya llegó: cliente caliente. Se le espera (si es horario de visitas) y se avisa a una persona enseguida.
-    if textos.iter().any(|t| ya_viene(&normalizar(t))) || (textos.len() > 1 && ya_viene(&normalizar(&textos.join(" ")))) {
+    if textos.iter().any(|t| ya_viene(&normalizar(t))) || (textos.len() > 1 && ya_viene(&normalizar(&textos.join(" ")))) || (pide.is_empty() && lectura::dice(&textos, "viene")) {
         let Some(r) = de_tema(&Intencion::Visita) else { return dudar("Dice que viene ahora mismo") };
         const FUERA: &str = "Dice que viene ahora, fuera del horario de visitas";
         // «Hoy no se atiende»: que no venga de gana.
@@ -1221,16 +1662,40 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
             let texto = if temprano { con_direccion(texto, s) } else { texto };
             return Contestacion { texto, gancho, cita: temprano.then_some((hoy, None)), aviso: Some(FUERA.into()), etapa: Some("negociando"), ..Default::default() };
         }
+        // «Llego en 40 minutos», cuando faltan veinte para cerrar: que lo sepa antes de salir (cuarta tanda del simulacro, 24-dic).
+        let (hoy, ahora) = s.ajustes.local(s.ahora);
+        let (abre, cierra) = s.ajustes.visitas(hoy);
+        if dentro_de(&normalizar(&textos.join(" "))).is_some_and(|m| ahora + m > cierra + 10)
+            && let Some((texto, gancho)) = frase("no_alcanza_hoy", s, &[("{trato}", crate::promesas::trato(s.historia).0), ("{abre}", &decir_hora(abre)), ("{cierra}", &decir_hora(cierra))]).filter(|x| !ya_escrita(&x.0, s))
+        {
+            return Contestacion { texto, gancho, aviso: Some("Ya viene, y llegaría después de cerrar: dile si lo esperas".into()), etapa: Some("negociando"), ..Default::default() };
+        }
         // «Ya estoy afuera»: que pase. «Voy para allá»: que se le espera.
         let t = format!(" {} ", limpiar(&textos.join(" ")));
         let llego = [" afuera ", " ya llegue ", " ya llegamos ", " estoy aqui ", " estamos aqui ", " estoy en el patio ", " estamos en el patio "].iter().any(|x| t.contains(x));
-        let dicho = if llego { frase("ya_llego", s, &[("{trato}", crate::promesas::trato(s.historia).0)]).map(|x| x.0) } else { None };
-        let mut c = terminar(s, r, con_direccion(dicho.unwrap_or_else(|| "Perfecto, aquí te espero. Al llegar pregunta por {asesor}.".into()), s), None);
+        // «Ya voy», sin decir a qué hora: «dime a qué hora estarías aquí para estar al pendiente», y nada más (dueño, 24-dic).
+        let dice_cuando = cuando(&normalizar(&textos.join(" ")), 0).is_some_and(|c| c.minuto.is_some()) || [" minut", " hora", " horita", " ratito", " cerca ", " llegando ", " por ahi "].iter().any(|x| t.contains(x));
+        let clave = if llego { Some("ya_llego") } else { (!dice_cuando).then_some("viene_ahora") };
+        let dicho = clave.and_then(|k| frase(k, s, &[("{trato}", crate::promesas::trato(s.historia).0)])).map(|x| x.0).filter(|t| !ya_escrita(t, s));
+        let solo_la_hora = clave == Some("viene_ahora") && dicho.is_some();
+        let dicho = dicho.unwrap_or_else(|| "Perfecto, aquí te espero. Al llegar pregunta por {asesor}.".into());
+        // La dirección, si todavía no la tiene; lo demás sobra.
+        let sin_direccion = frase("direccion", s, &[]).is_none_or(|d| ya_escrita(&d.0, s));
+        let mut c = terminar(s, r, if solo_la_hora && sin_direccion { dicho } else { con_direccion(dicho, s) }, None);
         if c.omitida.is_none() {
-            c.ayuda = Some("Viene ahora mismo: atiéndelo".into());
-            c.entrega = true;
             c.etapa = Some("negociando");
+            if s.ajustes.citas_solas {
+                // El dueño se entera enseguida y Órbita sigue ahí: a «en una hora llego», justo después, nadie le contestaba (simulacro del 24-dic).
+                c.aviso = Some(crate::salio::el_suyo_ya_no_esta(s).map_or_else(|| "Ya viene: espéralo".into(), |v| format!("Ya viene: espéralo. Preguntaba por {v}, que ya no está: tenle listo otro parecido")));
+                c.cita = s.cita.is_none().then(|| (s.ajustes.local(s.ahora).0, None));
+            } else {
+                c.ayuda = Some("Viene ahora mismo: atiéndelo".into());
+                c.entrega = true;
+            }
         }
+        return c;
+    }
+    if let Some(c) = viaje::cuantas_horas(s, &textos).or_else(|| viaje::como_llegar(s, &textos)).or_else(|| viaje::se_anima(s, &textos, &pide)) {
         return c;
     }
     if let Some(c) = negociar::por_ahora_no(s, &textos, &pide)
@@ -1247,7 +1712,10 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
     }
     // «Podría ir el jueves, ¿atiende?»: dice qué día viene y de paso pide algo. El día ya está dicho: se anota y no se le vuelve a preguntar.
     let dice_el_dia = |t: &str| piensa_venir(t) && !["no puedo", "no voy", "no podre", "no podria"].iter().any(|x| t.contains(x)) && cuando(t, 0).is_some_and(|c| c.dia.is_some());
-    if pide.iter().any(|i| matches!(i, Intencion::Ubicacion | Intencion::Horario | Intencion::Interes | Intencion::Disponible | Intencion::Precio)) && !pide.contains(&Intencion::Dia) && textos.iter().any(|t| dice_el_dia(&normalizar(t))) {
+    // «Tengo la plata lista, quiero el Corsa gris hoy»: pone el día aunque no diga «voy» (quinta tanda del simulacro, 24-dic).
+    static LO_QUIERE_HOY: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(quiero|compro|comprar\w*|llevo|llevar\w*|necesito|retiro|retirar\w*)\b[^?]{0,30}\bhoy( mismo)?\b|\bhoy( mismo)? (lo |la |me lo |me la )?(compro|quiero|llevo|retiro|necesito)\b"));
+    let lo_quiere_hoy = |t: &str| LO_QUIERE_HOY.is_match(t) && !t.contains("no ");
+    if pide.iter().any(|i| matches!(i, Intencion::Ubicacion | Intencion::Horario | Intencion::Interes | Intencion::Disponible | Intencion::Precio)) && !pide.contains(&Intencion::Dia) && textos.iter().any(|t| { let t = normalizar(t); dice_el_dia(&t) || lo_quiere_hoy(&t) }) {
         pide.push(Intencion::Dia);
     }
     // «¿Todos tienen deudas?» no habla de uno: preguntarle «¿de cuál?» no contesta.
@@ -1307,6 +1775,17 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
     {
         return Contestacion { texto, gancho, etapa: Some("interesado"), ..Default::default() };
     }
+    // «Sí, me gusta bastante», del que ya vio: lo que sigue es ponerle el día, no volver a enseñárselo.
+    if pide.contains(&Intencion::Interes)
+        && pide.iter().all(|i| i.es_social() || *i == Intencion::Interes)
+        && !textos.iter().any(|t| t.contains('?'))
+        && catalogo::que_le_interesa(&textos, None, s.vehiculos).is_empty()
+        && s.cita.is_none()
+        && hilo::el_de_ahora(s.historia, s.vehiculos).is_some_and(|v| v.estado == "disponible" && ya_lo_vio(s, v))
+        && let Some((texto, gancho)) = frase("si_le_interesa", s, &[]).filter(|x| !ya_escrita(&x.0, s))
+    {
+        return Contestacion { texto, gancho, etapa: Some("interesado"), ..Default::default() };
+    }
     let claros: Vec<Intencion> = pide.iter().copied().filter(|i| !i.es_social()).collect();
     let temas = if claros.is_empty() { pide.iter().copied().filter(|i| de_tema(i).is_some()).collect() } else { claros };
     if temas.is_empty() {
@@ -1352,7 +1831,7 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
                 {
                     return responder(&Situacion { leido: Some(i), ..*s });
                 }
-                lectura::sin_reglas(s, &textos).unwrap_or_else(|| dudar("No queda claro qué pide"))
+                lectura::sin_reglas(s, &textos).unwrap_or_else(|| no_te_entendi(s, &textos))
             }
             None => despedirse(s, &textos, &pide).unwrap_or_else(|| omitir("Solo saluda o agradece")),
         };
@@ -1376,7 +1855,15 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
             return Contestacion { texto: saludando(s, &textos, &texto), gancho, etapa: Some("interesado"), ..Default::default() };
         }
     }
-    let con_regla: Vec<(Intencion, &Regla)> = temas.iter().filter_map(|i| de_tema(i).map(|r| (*i, r))).collect();
+    let mut con_regla: Vec<(Intencion, &Regla)> = temas.iter().filter_map(|i| de_tema(i).map(|r| (*i, r))).collect();
+    // «Soy de Guayaquil, ¿dónde quedan?»: primero cuánto se demora; dónde es y qué día viene, después.
+    if con_regla.iter().any(|x| x.0 == Intencion::Ubicacion) {
+        con_regla.sort_by_key(|x| x.0 != Intencion::Viaje);
+    }
+    // «Vivo en Chone y me gusta el Megane», que ya vio: no se le repite la ficha.
+    if con_regla.len() > 1 && con_regla.iter().any(|x| x.0 == Intencion::Viaje) && let [(v, "nombrado")] = catalogo::que_le_interesa(&textos, None, s.vehiculos)[..] && ya_lo_vio(s, v) {
+        con_regla.retain(|x| x.0 != Intencion::Interes);
+    }
     if let Some(i) = temas.iter().find(|i| de_tema(i).is_none() && (con_regla.is_empty() || !acompana(**i))) {
         return dudar(format!("Pregunta algo sin regla: {}", i.texto()));
     }
@@ -1440,6 +1927,17 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
                 partes.push(sin_exclamar(d.texto, !partes.is_empty()));
                 continue;
             }
+            // Ya dijo qué día viene: «vienes hoy o te queda mejor mañana?» suena a «ya vienes, ya vienes» (dueño, 24-dic). Se le espera, y nada más.
+            let hoy = s.ajustes.local(s.ahora).0;
+            if let Some(dia) = s.cita.map(|(para, _)| s.ajustes.local(para).0).filter(|d| *d >= hoy) {
+                falta_el_dia = false;
+                let datos = [("{trato}", crate::promesas::trato(s.historia).0), ("{dia}", &*decir_dia(dia, hoy))];
+                if let Some((t, g)) = ["te_espero", "agradece"].iter().find_map(|k| frase(k, s, &datos).filter(|x| !ya_escrita(&x.0, s))) {
+                    gancho = gancho.take().or(g);
+                    partes.push(t);
+                }
+                continue;
+            }
             // Dijo que sí, o se le notan muchas ganas: se le dan dos días para elegir, que es más fácil que pensar uno.
             let clave = match hilo::pregunta_pendiente(s.historia) {
                 Some(Pregunta::Venir | Pregunta::Dia) => Some("si_quiere_venir"),
@@ -1498,7 +1996,15 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
                 continue;
             }
             if cuantos > 0 {
-                entrada = entrar_en_tema(pide.contains(&Intencion::Disponible), cuantos == 1, s.turno);
+                entrada = entrar_en_tema(pide.contains(&Intencion::Disponible) && pregunta_si_hay(&textos), cuantos == 1, s.turno);
+                // La moto: «la tengo», «aquí está la motito».
+                if matches!(a, Some(Adjunto::Vehiculo(id)) if s.vehiculos.iter().any(|v| v.id == id && v.moto)) {
+                    entrada = match entrada {
+                        "Sí, todavía lo tengo:\n" => "Sí, todavía la tengo:\n",
+                        "Sí, aquí está el carrito:\n" => "Sí, aquí está la moto:\n",
+                        e => e,
+                    };
+                }
             }
             // Pide fotos de uno solo: van sus fotos, sin el PDF, y el pie dice cuál es y cuánto cuesta.
             adjunto = match a {
@@ -1517,30 +2023,37 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
             // ya tiene, mejor una persona (quizá quiere un video o un detalle).
             let dado = |id: i64| [Adjunto::Vehiculo(id), Adjunto::Fotos(vec![id])].iter().any(|a| s.dichos.contains(&nombre(a, s.vehiculos)));
             adjunto = match adjunto {
-                Some(Adjunto::Fotos(ids)) if ids.len() == 1 && dado(ids[0]) => return dudar("Pide más fotos y ya tiene todas las que hay"),
+                Some(Adjunto::Fotos(ids)) if ids.len() == 1 && dado(ids[0]) => return crate::vendedor::mas_fotos(s, ids[0]),
                 Some(Adjunto::Vehiculo(id)) if dado(id) => None,
                 a => a,
             };
-            partes.push(texto);
+            // Delante de la ficha va su entrada («ahí van los datos:»), aunque antes se conteste otra cosa.
+            partes.push(format!("{FICHA}{texto}"));
             // Sin saber de qué vehículo habla, la frase del negocio podría no venir al caso.
             // Si además pregunta dónde, por los papeles o cuándo puede venir, esa respuesta ya lo invita: dos veces sobra.
-            let ya_invita = con_regla.iter().any(|(i, _)| matches!(i, Intencion::Visita | Intencion::Dia | Intencion::Prueba | Intencion::Ubicacion | Intencion::Papeles | Intencion::Negociable | Intencion::Oferta));
+            let ya_invita = con_regla.iter().any(|(i, _)| matches!(i, Intencion::Visita | Intencion::Dia | Intencion::Prueba | Intencion::Ubicacion | Intencion::Papeles | Intencion::Negociable | Intencion::Oferta | Intencion::Viaje));
             if cuantos > 0 && !ya_invita {
                 let nuestras = s.historia.iter().filter(|l| l.propio).count();
                 // Según las ganas que se le noten: al que está listo, el día; al que solo mira, qué necesita; a los demás, la
                 // invitación de siempre.
-                let clave = if s.interes >= interes::LISTO && nuestras > 0 {
+                // A quien vive lejos no se le pregunta cuándo viene ni cuánto tiene: se le consigue un descuento y se cierra por aquí (dueño, 24-dic).
+                let lejos = viaje::vive_lejos(s);
+                let clave = if lejos {
+                    Some("lejos_ese")
+                } else if s.interes >= interes::LISTO && nuestras > 0 {
                     Some("listo_para_comprar")
                 } else if (pide.contains(&Intencion::Interes) || nuestras > 0) && recomendar::gusto(s.historia).dinero.is_none() && !pide.contains(&Intencion::Fotos) {
-                    // Sabiendo cuánto tiene se le puede ayudar con el precio (dueño, 22-dic).
-                    Some("cuanto_presupuesta")
+                    // Preguntarle cuánto tiene ayuda con el precio (dueño, 22-dic), pero deja callada a la mitad. Se turnan según lo que más deja conversando.
+                    Some(crate::jugadas::cierre(s))
                 } else if s.interes < interes::MIRANDO - 10 && nuestras > 2 {
                     Some("que_necesita")
                 } else {
                     None
                 };
-                let suya = clave.and_then(|c| frase(c, s, &[])).filter(|x| !ya_escrita(&x.0, s));
-                if let Some((t, g)) = suya.or_else(|| r.texto.as_ref().filter(|t| !ya_dicha(t, s)).map(|t| version(t, s))) {
+                let nombre = hilo::el_de_ahora(s.historia, s.vehiculos).map(|v| catalogo::sin_confundir(v, s.vehiculos)).unwrap_or_default();
+                let datos = [("{trato}", crate::promesas::trato(s.historia).0), ("{el_vehiculo}", nombre.as_str())];
+                let suya = clave.filter(|_| !(lejos && nombre.is_empty())).and_then(|c| frase(c, s, &datos)).filter(|x| !ya_escrita(&x.0, s));
+                if let Some((t, g)) = suya.or_else(|| r.texto.as_ref().filter(|_| !lejos).filter(|t| !ya_dicha(t, s)).map(|t| version(t, s))) {
                     gancho = gancho.or(g);
                     partes.push(t);
                 }
@@ -1559,7 +2072,12 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
         }
         match &r.texto {
             Some(t) => {
-                let suya = (adjunto == Some(Adjunto::Todas) && r.adjunto.is_some()).then(|| frase("todas_las_fotos", s, &[])).flatten();
+                // Ya las vio y las pide otra vez: con otras palabras, que las de antes no se repiten.
+                let de_nuevo = textos.iter().any(|t| ["otra vez", "de nuevo", "nuevamente", "vuelv"].iter().any(|x| normalizar(t).contains(x)));
+                let otra_vez = (de_nuevo && matches!(adjunto, Some(Adjunto::Todas | Adjunto::Catalogo)) && r.adjunto.is_some() && s.visto.is_some())
+                    .then(|| frase("todo_otra_vez", s, &[("{trato}", crate::promesas::trato(s.historia).0)]))
+                    .flatten();
+                let suya = otra_vez.or_else(|| (adjunto == Some(Adjunto::Todas) && r.adjunto.is_some()).then(|| frase("todas_las_fotos", s, &[])).flatten());
                 let (t, g) = suya.unwrap_or_else(|| version(t, s));
                 gancho = gancho.or(g);
                 partes.push(t);
@@ -1568,7 +2086,12 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
                 // La placa no son los papeles: se contesta con la del vehículo del que habla.
                 if *i == Intencion::Papeles && textos.iter().any(|t| pregunta_la_placa(&normalizar(t))) {
                     let suyo = catalogo::que_le_interesa(&textos, None, s.vehiculos).first().map(|x| x.0).or_else(|| hilo::el_de_ahora(s.historia, s.vehiculos));
-                    let Some((l, p)) = suyo.and_then(|v| provincia(v.externo.as_deref()?)) else { return dudar("Pregunta por la placa de un vehículo") };
+                    let Some((l, p)) = suyo.and_then(|v| provincia(v.externo.as_deref()?)) else {
+                        return match frase("dato_confirmo", s, &[]).filter(|x| !ya_escrita(&x.0, s)) {
+                            Some((texto, gancho)) => Contestacion { texto: saludando(s, &textos, &texto), gancho, etapa: Some("interesado"), aviso: Some("Pregunta por la placa de un vehículo".into()), pregunta: Some((suyo.map(|v| v.id), textos.join(" · "))), ..Default::default() },
+                            None => dudar("Pregunta por la placa de un vehículo"),
+                        };
+                    };
                     partes.push(format!("Es placa {l}, de {p}."));
                     continue;
                 }
@@ -1588,6 +2111,22 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
                     invitar(con_ubicacion, &mut partes, &mut gancho);
                     continue;
                 }
+                // «Pasa que vivo en Manabí»: cuánto tarda el bus, y que se anime.
+                if *i == Intencion::Viaje
+                    && con_regla.iter().all(|x| matches!(x.0, Intencion::Viaje | Intencion::Interes))
+                    && !ya_pone_dia
+                    && let Some((t, g)) = viaje::animo(s).or_else(|| viaje::pregunta_ciudad(s)).or_else(|| viaje::le_parece_lejos(s))
+                {
+                    gancho = gancho.take().or(g);
+                    partes.push(t);
+                    continue;
+                }
+                // Pidió además otra cosa: cuánto se demora, y ya.
+                if *i == Intencion::Viaje && let Some((t, g)) = viaje::cuanto_tarda(s) {
+                    gancho = gancho.take().or(g);
+                    partes.push(t);
+                    continue;
+                }
                 let v: Vec<_> = s.respuestas.iter().filter(|x| x.tema == i.texto()).collect();
                 if v.is_empty() && r.adjunto.is_none() {
                     return dudar(format!("No hay una respuesta guardada para: {}", i.texto()));
@@ -1602,7 +2141,10 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
             }
         }
     }
-    if let Some(t) = aclarar {
+    // Con el catálogo van todos los precios: «¿de cuál te paso los datos?» sobra.
+    // Ya se le están enseñando los que encajan con lo que busca: «¿de cuál te paso los datos?» sobra, y se llevaba las fotos (séptima tanda del simulacro, 24-dic).
+    let ya_ensena = oferta.as_ref().is_some_and(|o| o.catalogo || !o.opciones.is_empty());
+    if let Some(t) = aclarar.filter(|_| cita.is_none() && !ya_ensena).filter(|_| !(pide.contains(&Intencion::Catalogo) && matches!(adjunto, Some(Adjunto::Catalogo | Adjunto::Todas)))) {
         // Lo que se contesta sin preguntar (horario, dónde, cómo se paga) queda; las preguntas esperan a saber cuál.
         partes.retain(|p| !p.contains('?'));
         partes.push(t);
@@ -1618,7 +2160,7 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
     }
     // «¿Qué modelos tiene?»: con el catálogo basta. Lo mismo dicho de dos formas parece una descarga.
     if pide.contains(&Intencion::Catalogo) && partes.len() > 1 {
-        partes.retain(|p| *p != s.ajustes.disponibles);
+        partes.retain(|p| p.strip_prefix(FICHA).unwrap_or(p) != s.ajustes.disponibles);
     }
     partes.dedup();
     if !s.catalogo_dado {
@@ -1632,11 +2174,11 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
     let de_mas = partes.len() > PARTES + 1;
     partes.truncate(PARTES + 1);
     let regla = con_regla[0].1;
-    let mut c = terminar(s, regla, partes.join("\n\n"), adjunto);
+    let mut c = terminar(s, regla, partes.join("\n\n").replace(FICHA, ""), adjunto);
     if c.omitida.is_none() {
         // Solo fotos: «aquí tienes las fotos:» va por su lado, para que la pregunta salga después de ellas.
-        let entrada = if partes.first().is_some_and(String::is_empty) { format!("{}\n\n", entrada.trim_end()) } else { entrada.to_owned() };
-        c.texto = una_pregunta(&saludando(s, &textos, &format!("{entrada}{}", c.texto)));
+        let con: Vec<String> = partes.iter().map(|p| match p.strip_prefix(FICHA) { Some("") => entrada.trim_end().to_owned(), Some(t) => format!("{entrada}{t}"), None => p.clone() }).filter(|p| !p.trim().is_empty()).collect();
+        c.texto = una_pregunta(&saludando(s, &textos, con.join("\n\n").trim()));
         c.etapa = Some("interesado");
         c.gancho = gancho;
         c.cita = cita;
@@ -1672,7 +2214,32 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
             if s.ajustes.citas_solas { c.aviso = m } else { c.ayuda = m }
         }
     }
+    // «Cuánto?», con los dos recién mandados: lo que cuesta cada uno, no silencio (cuarta tanda del simulacro, 24-dic).
+    if c.omitida.as_deref() == Some("Hoy ya se le dijo lo mismo") && pide.iter().any(|i| matches!(i, Intencion::Precio | Intencion::Disponible | Intencion::Interes | Intencion::Tecnico)) {
+        let vistos: Vec<&Vehiculo> = hilo::mostrados(s.historia, s.vehiculos).into_iter().filter(|v| v.estado == "disponible").collect();
+        if (1..=4).contains(&vistos.len()) {
+            let iguales = |v: &Vehiculo| vistos.iter().filter(|x| catalogo::hablado(x) == catalogo::hablado(v)).count() > 1;
+            let lineas: Vec<String> = vistos
+                .iter()
+                .map(|v| {
+                    let suya = en_una_linea(v);
+                    if iguales(v) { let n = catalogo::conversado(v, &vistos); suya.replacen(&capital(&catalogo::hablado(v)), &capital(&n), 1) } else { suya }
+                })
+                .collect();
+            let texto = lineas.join("\n");
+            if !ya_escrita(&texto, s) {
+                let sigue = frase(if vistos.len() == 1 { "invita_uno" } else { "invita_varios" }, s, &[]).filter(|x| !ya_escrita(&x.0, s)).map(|x| format!("\n\n{}", x.0)).unwrap_or_default();
+                return Contestacion { texto: format!("{texto}{sigue}"), etapa: Some("interesado"), ..Default::default() };
+            }
+        }
+    }
     c
+}
+
+/// Con la primera letra en mayúscula.
+fn capital(t: &str) -> String {
+    let mut l = t.chars();
+    l.next().map(|c| c.to_uppercase().chain(l).collect()).unwrap_or_default()
 }
 
 /// «Claro que sí, aún está disponible» y «¡Claro que sí! Dime el día»: la segunda exclamación sobra.
@@ -1690,7 +2257,7 @@ fn pregunta_el_traspaso(s: &Situacion, textos: &[&str]) -> bool {
     let insiste = || {
         s.historia[hilo::de_ahora(s.historia).len()..].iter().filter(|l| !l.propio).filter_map(|l| l.texto.as_deref()).any(|t| detectar(t).contains(&Intencion::Papeles))
     };
-    tiene(&["notari"]) || (tiene(&["traspas"]) && (tiene(&["cuanto", "cuest", "vale", "valor", "costo", "incluy", "inclui", "precio", "paga", "gasto", "aparte", "adicional", "corre"]) || insiste()))
+    tiene(&["notari", "incluye todo", "incluido todo", "todo incluido", "con todo incluid"]) || (tiene(&["traspas"]) && (tiene(&["cuanto", "cuest", "vale", "valor", "costo", "incluy", "inclui", "precio", "paga", "gasto", "aparte", "adicional", "corre"]) || insiste()))
 }
 
 /// «¿De dónde es la placa?», «¿es placa P?». Recibe el texto normalizado.
@@ -1729,12 +2296,25 @@ fn una_pregunta(texto: &str) -> String {
     parrafos.join("\n\n")
 }
 
+/// «Sí, tengo estos», solo a quien pregunta si hay.
+fn sin_el_si(t: String, textos: &[&str]) -> String {
+    if pregunta_si_hay(textos) { t } else { t.replacen("Sí, tengo estos", "De esos tengo estos", 1) }
+}
+
+/// Pregunta si hay o si sigue ahí. «¿Es de tres puertas?», «en el anuncio decía 1.500»: contestarle «sí» a eso es decir algo que no se sabe (quinta tanda del simulacro, 24-dic).
+fn pregunta_si_hay(textos: &[&str]) -> bool {
+    static HAY: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(tien\w*|tendra\w*|hay|habra|queda\w*|sigue\w*|disponib\w*|todavia|aun|vend\w*|en venta|esta (ahi|alli)|cuenta con)\b"));
+    static OTRA_COSA: LazyLock<Regex> = LazyLock::new(|| patron(r"\btien\w* (los |las |el |la |algun\w* |mucho |buen\w* )?(papeles|matricula|aire|deuda\w*|multas?|fallas?|garantia|motor|llantas|choques?|kilometraje|km|\d+ (km|mil|puertas))\b"));
+    textos.iter().any(|t| { let t = normalizar(t); HAY.is_match(&t) && !OTRA_COSA.is_match(&t) })
+}
+
 /// Nadie contesta con la ficha a secas: primero responde a lo que le preguntaron.
 fn entrar_en_tema(disponible: bool, uno: bool, turno: usize) -> &'static str {
     let v = match (disponible, uno) {
         (true, true) => ["Sí, todavía lo tengo:\n", "Sí, aquí está el carrito:\n", "Sí, sigue disponible:\n"],
         (false, true) => ["Ahí van los datos:\n", "Con gusto, ahí van los datos:\n", "Te cuento:\n"],
-        (_, false) => ["Sí, tengo estos:\n", "Mira, de esos tengo:\n", "Sí, estos tengo ahora:\n"],
+        (true, false) => ["Sí, tengo estos:\n", "Mira, de esos tengo:\n", "Sí, estos tengo ahora:\n"],
+        (false, false) => ["Mira, de esos tengo:\n", "Ahí van los que tengo:\n", "Con gusto, ahí van:\n"],
     };
     v[turno % v.len()]
 }
@@ -1831,6 +2411,18 @@ pub(crate) fn es_fiesta(dia: i64) -> bool {
 #[doc(hidden)]
 pub static SIN_FIESTAS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// «En 40 minutos», «en media hora», «en 2 horas»: cuántos minutos. Recibe el texto normalizado.
+fn dentro_de(t: &str) -> Option<i32> {
+    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\ben (?:unos |unas |como |mas o menos )*(media hora|(?:\d{1,3}|una|un) (?:minut\w*|min|horas?|horitas?))\b"));
+    let que = R.captures(t)?.get(1)?.as_str().to_owned();
+    if que == "media hora" {
+        return Some(30);
+    }
+    let (n, unidad) = que.split_once(' ')?;
+    let n = n.parse::<i32>().unwrap_or(1);
+    Some(if unidad.starts_with("min") { n } else { n * 60 })
+}
+
 /// «Ya estoy afuera», «en 10 minutos llego», «ya bajo», «voy para allá»: viene ahora. Recibe el texto normalizado.
 pub(crate) fn ya_viene(t: &str) -> bool {
     let t = format!(" {} ", orbita_intenciones::sin_trato(&orbita_intenciones::limpiar(t)));
@@ -1876,11 +2468,47 @@ pub(crate) fn habla_del_suyo(s: &Situacion) -> bool {
     s.historia.iter().take(80).filter(de_estos_dias).filter_map(|l| Some((l.propio, l.texto.as_deref()?))).take(24).any(|(propio, t)| {
         if propio {
             let t = normalizar(t);
-            ["mandame unas fotos", "te ayudo a vender", "en parte de pago"].iter().any(|x| t.contains(x)) || crate::lo_suyo::lo_nombra(&t)
+            // «También recibo carros o motos en parte de pago»: lo ofrecemos nosotros, él no ha dicho que tenga uno. A un «muy caro» se le contestaba «tráelo y lo vemos»
+            // (tercera tanda del simulacro, 24-dic).
+            let sondeo = t.contains("tambien recib") || t.contains("que no ocup");
+            !sondeo && ["mandame unas fotos", "te ayudo a vender", "en parte de pago"].iter().any(|x| t.contains(x)) || crate::lo_suyo::lo_nombra(&t)
         } else {
             orbita_intenciones::tiene_uno(t) || detectar(t).iter().any(|i| matches!(i, Intencion::Vende | Intencion::Cambio))
         }
     })
+}
+
+/// Ya tiene la dirección con su mapa y pregunta «¿pero en qué parte exactamente?»: se le guía. Se le contestaba con el descuento (quinta tanda del simulacro, 24-dic).
+fn donde_exactamente(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Contestacion> {
+    static MAS: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(exact\w+|que (parte|sector|calle|esquina|lado)|cual (calle|esquina)|referencia\w*|cerca de que|frente a que|al frente de|mas o menos (por )?donde|no (encuentro|doy|ubico|conozco)|por donde)\b"));
+    if !pide.iter().all(|i| i.es_social() || *i == Intencion::Ubicacion) || !textos.iter().any(|t| MAS.is_match(&normalizar(t))) || !frase("direccion", s, &[]).is_some_and(|d| ya_escrita(&d.0, s)) {
+        return None;
+    }
+    let (texto, gancho) = frase("te_voy_guiando", s, &[("{trato}", crate::promesas::trato(s.historia).0)]).filter(|x| !ya_escrita(&x.0, s))?;
+    Some(Contestacion { texto, gancho, etapa: Some("interesado"), ..Default::default() })
+}
+
+/// «¿El Corsa no lo tiene en rojo?»: de ese color no hay. Se le dice, y en cuáles sí. Se le contestaba «sí, tengo estos» (quinta tanda del simulacro, 24-dic).
+fn en_otro_color(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Contestacion> {
+    use Intencion::{Disponible, Interes, Precio, Tecnico, Tipo};
+    static EN: LazyLock<Regex> = LazyLock::new(|| {
+        patron(r"\b(?:en|de color|color|tiene\w*|hay|(?:tiene|hay|busco|quiero) un[oa]?) (roj[oa]|azul|blanc[oa]|negr[oa]|gris|plom[oa]|platead[oa]|plata|verde|amarill[oa]|dorad[oa]|beige|cafe|vino|celeste|naranja|tomate|crema)\b")
+    });
+    if !pide.iter().all(|i| i.es_social() || matches!(i, Disponible | Interes | Precio | Tecnico | Tipo)) {
+        return None;
+    }
+    let t = normalizar(&textos.join(" "));
+    let color = EN.captures(&t)?.get(1)?.as_str().to_owned();
+    let nuevos: Vec<&str> = textos.iter().rev().copied().collect();
+    let de: Vec<&Vehiculo> = catalogo::que_le_interesa(&nuevos, None, s.vehiculos).into_iter().map(|x| x.0).filter(|v| v.estado == "disponible").collect();
+    if de.is_empty() || de.iter().any(|v| v.color.as_deref().is_none_or(|c| catalogo::de_color(&color, c))) {
+        return None;
+    }
+    let mut colores: Vec<String> = de.iter().filter_map(|v| v.color.as_deref().map(str::to_lowercase)).collect();
+    colores.dedup();
+    let (texto, gancho) = frase("no_en_ese_color", s, &[("{trato}", crate::promesas::trato(s.historia).0), ("{color}", &color), ("{el_vehiculo}", &catalogo::conversado(de[0], &[])), ("{colores}", &colores.join(" y "))]).filter(|x| !ya_escrita(&x.0, s))?;
+    let ids = de.iter().map(|v| v.id).collect();
+    Some(Contestacion { texto: saludando(s, textos, &texto), gancho, adjunto: Some(Adjunto::Opciones(ids)), etapa: Some("interesado"), ..Default::default() })
 }
 
 /// «¿Ustedes podrian venir hasta aca?»: si van o no lo sabe el dueño. Se le pregunta una vez y Órbita lo recuerda.
@@ -1903,16 +2531,27 @@ fn lo_sabe_el_dueno(s: &Situacion, textos: &[&str]) -> Option<Contestacion> {
         (|t| orbita_intenciones::vendedor::pide_envio(t) && !orbita_intenciones::vendedor::cuanto_envio(t), "Pregunta si hacen entregas en otra ciudad"),
         (orbita_intenciones::vendedor::otra_forma_de_pago, "Pregunta si puede pagar de otra forma"),
     ];
-    // «Soy de Loja» … «¿me lo puede enviar?»: de dónde es lo dijo antes.
-    let de_lejos = s.historia.iter().filter(|l| !l.propio).take(12).filter_map(|l| l.texto.as_deref()).any(|t| detectar(t).contains(&Intencion::Viaje));
+    // «Soy de Loja» … «¿me lo puede enviar?»: de dónde es lo dijo antes. «Me lo manda por favor», cuando se le ofreció un video, es el video.
+    let ofrecimos_otra_cosa = || {
+        let mios: String = s.historia.iter().skip_while(|l| !l.propio).take_while(|l| l.propio).filter_map(|l| l.texto.as_deref()).map(|t| format!(" {} ", normalizar(t))).collect();
+        ["video", "foto", "catalogo", "ubicacion", "audio"].iter().any(|x| mios.contains(x)) && !["entrega", "llevamos"].iter().any(|x| mios.contains(x))
+    };
+    let del_carro = |t: &str| { let t = format!(" {} ", limpiar(t)); ["llev", "traig", "traer", "traen", "entreg", "viaj", " aca ", " hasta ", " grua"].iter().any(|x| t.contains(x)) };
+    let de_lejos = (viaje::vive_lejos(s) || s.historia.iter().filter(|l| !l.propio).take(12).filter_map(|l| l.texto.as_deref()).any(|t| detectar(t).contains(&Intencion::Viaje)))
+        && (textos.iter().any(|t| del_carro(t)) || !ofrecimos_otra_cosa());
     let (que, aviso, t) = casos
         .iter()
         .find_map(|(que, aviso)| Some((que, *aviso, textos.iter().find(|t| que(t))?)))
         .or_else(|| Some((&casos[4].0, casos[4].1, textos.iter().find(|t| de_lejos && orbita_intenciones::vendedor::que_se_lo_lleven(t))?)))?;
     if let Some(r) = s.saberes.iter().find(|x| que(&x.pregunta)) {
-        return Some(Contestacion { texto: r.respuesta.clone(), etapa: Some("interesado"), ..Default::default() });
+        let c = Contestacion { texto: r.respuesta.clone(), etapa: Some("interesado"), ..Default::default() };
+        // El que no está operativo va en grúa, y lo que cuesta se dice antes de que se ilusione (guía del live, 24-dic).
+        return Some(if aviso.contains("entregas") || aviso.contains("hasta donde está") || aviso.contains("entrega en otra") { viaje::con_grua(c, s, textos) } else { c });
     }
-    let (texto, gancho) = frase("dato_confirmo", s, &[]).filter(|x| !ya_escrita(&x.0, s))?;
+    // Que sí se lo llevan ya se sabe; falta cuánto. Las dos cosas, en ese orden.
+    let si_llevan = aviso.contains("cuánto cuesta la entrega") && s.saberes.iter().any(|x| orbita_intenciones::vendedor::pide_envio(&x.pregunta));
+    let cuanto_sale = si_llevan.then(|| frase("entrega_cuanto", s, &[("{trato}", crate::promesas::trato(s.historia).0)])).flatten();
+    let (texto, gancho) = cuanto_sale.into_iter().chain(frase("dato_confirmo", s, &[])).find(|x| !ya_escrita(&x.0, s))?;
     Some(Contestacion { texto, gancho, pregunta: Some((None, (*t).to_owned())), aviso: Some(aviso.into()), etapa: Some("interesado"), ..Default::default() })
 }
 
@@ -2003,6 +2642,10 @@ fn del_catalogo(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<(S
                 return Some((frase("todas_las_fotos", s, &[])?.0, Some(Adjunto::Todas), 0));
             }
         }
+        // «Precio», y nada más, sin haber visto ninguno: todos, con su precio. Preguntarle de cuál lo deja callado (medido).
+        if pide.contains(&Intencion::Precio) && !pide.contains(&Intencion::Fotos) && s.visto.is_none() && !s.catalogo_dado && !s.dichos.iter().any(|d| d == TODAS) && todas(s.vehiculos).len() >= POCAS && !s.historia.iter().any(|l| l.propio && l.tipo == "imagen") {
+            return frase("todas_las_fotos", s, &[]).map(|x| (x.0, Some(Adjunto::Todas), 0));
+        }
         if hay && pide.iter().any(|i| matches!(i, Intencion::Fotos | Intencion::Precio | Intencion::Tecnico | Intencion::Deuda)) {
             let que = if pide.contains(&Intencion::Fotos) { "fotos" } else { "los datos" };
             return Some((format!("¿De cuál te paso {que}? Dime el modelo del carrito y te lo mando."), None, 0));
@@ -2024,13 +2667,7 @@ fn del_catalogo(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<(S
             [" el ", " la ", " ese ", " esa ", " del ", " al "].iter().any(|x| t.contains(x))
         });
     // «El corsa plomo»: el color dice cuál, si solo uno de ellos es de ese color.
-    let libres = if libres.len() > 1 {
-        let dice: Vec<String> = nuevos.iter().map(|t| normalizar(t)).collect();
-        let suyo: Vec<&Vehiculo> = libres.iter().copied().filter(|v| v.color.as_deref().is_some_and(|c| dice.iter().any(|t| catalogo::de_color(t, c)))).collect();
-        if suyo.len() == 1 { suyo } else { libres }
-    } else {
-        libres
-    };
+    let libres = if libres.len() > 1 { catalogo::por_senas(&nuevos, libres) } else { libres };
     let v: Vec<(&Vehiculo, &str)> = if libres.len() == 1 && v.len() > 1 { vec![(libres[0], "nombrado")] } else { v };
     // «Fotos de esos corsa»: de todos los que se llaman así, uno tras otro.
     let plural = nuevos.iter().any(|t| {
@@ -2046,7 +2683,7 @@ fn del_catalogo(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<(S
         if libres.iter().all(|v| v.tarjeta.is_some() || !v.fotos.is_empty())
             && let Some((t, _)) = frase("tengo_estos", s, &[])
         {
-            return Some((t, Some(Adjunto::Opciones(libres.iter().map(|v| v.id).collect())), 0));
+            return Some((sin_el_si(t, &nuevos), Some(Adjunto::Opciones(libres.iter().map(|v| v.id).collect())), 0));
         }
         let nombres: Vec<String> = libres.iter().map(|v| format!("al {}", catalogo::distinto(v, &libres))).collect();
         let (ultimo, antes) = nombres.split_last().expect("hay más de uno");
@@ -2056,7 +2693,8 @@ fn del_catalogo(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<(S
         // Al cliente nunca se le dice que se vendió.
         [] => {
             let otros: Vec<i64> = catalogo::similares(v[0].0, s.vehiculos).iter().map(|x| x.id).collect();
-            let a = if otros.is_empty() { hay.then_some(Adjunto::Catalogo) } else { Some(Adjunto::Opciones(otros)) };
+            // El catálogo en PDF es solo de carros: a quien quería una moto no le sirve.
+            let a = if otros.is_empty() { (hay && !v[0].0.moto).then_some(Adjunto::Catalogo) } else { Some(Adjunto::Opciones(otros)) };
             Some((catalogo::reservado(v[0].0, s.vehiculos, &s.ajustes.reservado), a, 0))
         }
         [uno] => Some((catalogo::ficha(uno), Some(Adjunto::Vehiculo(uno.id)), 1)),
@@ -2065,7 +2703,7 @@ fn del_catalogo(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<(S
             Some(("Ahí van las fotos de cada uno:".into(), Some(Adjunto::Fotos(libres.iter().map(|v| v.id).collect())), 0))
         }
         // Con foto se escoge mejor que leyendo una lista.
-        _ if libres.len() <= 6 && libres.iter().all(|v| v.tarjeta.is_some()) => frase("tengo_estos", s, &[]).map(|(t, _)| (t, Some(Adjunto::Opciones(libres.iter().map(|v| v.id).collect())), 0)),
+        _ if libres.len() <= 6 && libres.iter().all(|v| v.tarjeta.is_some()) => frase("tengo_estos", s, &[]).map(|(t, _)| (sin_el_si(t, &nuevos), Some(Adjunto::Opciones(libres.iter().map(|v| v.id).collect())), 0)),
         _ => Some((libres.iter().map(|v| catalogo::linea(v)).collect::<Vec<_>>().join("\n"), None, libres.len())),
     }
 }
@@ -2177,7 +2815,11 @@ pub(crate) async fn negocio(base: &PgPool, empresa: i64) -> sqlx::Result<Negocio
         vehiculos: vehiculos::listar(base, empresa).await?,
         casos: orbita_datos::casos::listar(base, empresa).await?,
         frases: orbita_datos::frases::listar(base, empresa).await?,
-        ganchos: aprender::ganchos(base, empresa).await?,
+        ganchos: {
+            let mut g = aprender::ganchos(base, empresa).await?;
+            g.extend(crate::jugadas::sabidas(base, empresa).await?);
+            g
+        },
         pesos: aprender::pesos(base, empresa).await?,
         saberes: orbita_datos::cerebro::saberes(base, empresa).await?,
         palabras: orbita_datos::cerebro::palabras(base, empresa).await?,
@@ -2208,6 +2850,10 @@ async fn decidir_todos(base: &PgPool, c: &Carpetas, casos: Vec<Caso>) -> sqlx::R
 /// Cuánto se espera por si sigue escribiendo. A una pregunta clara se le contesta pronto, que es cuando más responden; después
 /// de un «hola» casi siempre viene otra línea.
 fn paciencia(historia: &[Linea], espera: i32) -> i64 {
+    // «Ya voy a»: dejó la frase a medias y falta el resto.
+    if hilo::de_ahora(historia).first().is_some_and(|l| l.tipo == "texto" && l.texto.as_deref().is_some_and(hilo::queda_colgando)) {
+        return i64::from(espera.max(10) * 2);
+    }
     let textos: Vec<&str> = hilo::de_ahora(historia).iter().rev().filter_map(|l| l.texto.as_deref()).collect();
     let claro = detectar_juntos(&textos).iter().any(|i| !i.es_social());
     i64::from(if claro { (espera / 2).max(5) } else { espera })
@@ -2221,6 +2867,8 @@ pub(crate) struct Escena {
     pub interes: i32,
     pub cita: Option<(i64, bool)>,
     pub catalogo_dado: bool,
+    /// Lo que llegó después de que lo vio todo.
+    pub visto: Option<Vec<i64>>,
     /// Lo que se puso al día («mañana» dicho ayer es «hoy»), como quedó y como lo escribieron: para citarlo hace falta el original.
     pub al_dia: Vec<(String, String)>,
     pub tratos: Vec<Trato>,
@@ -2231,16 +2879,31 @@ pub(crate) struct Escena {
 
 pub(crate) async fn escena(base: &PgPool, n: &Negocio, conversacion: i64, responde: bool) -> sqlx::Result<Escena> {
     let mut historia = flujos::historia(base, conversacion).await?;
+    let mut imagenes = tratos::imagenes(base, conversacion).await?;
+    crate::fichas_vistas::nombrar(&mut historia, &mut imagenes, &n.vehiculos);
+    let juntas = hilo::de_corrido(&mut historia);
     hilo::sin_lo_reenviado(&mut historia);
     hilo::con_palabras(&mut historia, &n.palabras);
     hilo::con_presupuesto(&mut historia);
+    let mut juntas = juntas;
+    let suyos = hilo::sin_el_suyo(&mut historia).into_iter().map(|(como, era)| { let era = juntas.iter().find(|j| j.0 == era).map_or(era, |j| j.1.clone()); (como, era) }).collect::<Vec<_>>();
+    juntas.extend(suyos);
+    let elegidos = hilo::con_el_elegido(&mut historia, &n.vehiculos).into_iter().map(|(como, era)| { let era = juntas.iter().find(|j| j.0 == era).map_or(era, |j| j.1.clone()); (como, era) }).collect::<Vec<_>>();
+    juntas.extend(elegidos);
     let ahora = ahora();
-    let al_dia = hilo::al_dia(&mut historia, &n.ajustes, ahora);
+    let mut al_dia = hilo::al_dia(&mut historia, &n.ajustes, ahora);
+    // De una frase que llegó en dos mensajes se cita el último.
+    for x in &mut al_dia {
+        if let Some((_, b)) = juntas.iter().find(|j| j.0 == x.1) {
+            x.1.clone_from(b);
+        }
+    }
+    al_dia.extend(juntas);
     let tratos = tratos::de_conversacion(base, conversacion).await?;
     let suyo = |v: &Vehiculo| tratos.iter().any(|t| t.vehiculo == Some(v.id));
     let vehiculos = (!tratos.is_empty()).then(|| n.vehiculos.iter().cloned().map(|v| if suyo(&v) { Vehiculo { estado: "disponible".into(), salio_en: None, ..v } } else { v }).collect());
     Ok(Escena {
-        imagenes: tratos::imagenes(base, conversacion).await?,
+        imagenes,
         tratos,
         vehiculos,
         al_dia,
@@ -2248,6 +2911,7 @@ pub(crate) async fn escena(base: &PgPool, n: &Negocio, conversacion: i64, respon
         dichos: flujos::dichos(base, conversacion, responde).await?,
         cita: orbita_datos::citas::vigente(base, conversacion).await?.map(|z| (z.para, z.estado == "confirmada")),
         catalogo_dado: flujos::catalogo_dado(base, conversacion).await?,
+        visto: flujos::visto_todo(base, conversacion).await?,
         historia,
         ahora,
     })
@@ -2274,6 +2938,7 @@ impl Negocio {
             interes: e.interes,
             cita: e.cita,
             catalogo_dado: e.catalogo_dado,
+            visto: e.visto.as_deref(),
             saberes: &self.saberes,
             leido: None,
             tratos: &e.tratos,
@@ -2333,7 +2998,8 @@ fn que_relevo(s: &Situacion, textos: &[&str]) -> Relevo {
 /// Una persona lo atendía y lo dejó. Según lo que pida el cliente, Órbita ayuda pronto, espera a que esa persona vuelva o solo
 /// mantiene la charla. `None`: todavía no, o no le toca. La tabla completa está en `docs/VISION.md`.
 fn relevo(s: &Situacion, edad: i64, espera: i64) -> Option<Contestacion> {
-    const PRONTO: i64 = 60;
+    // «Entré al chat a propósito sin contestar, y se demoró»: con un pedido claro no se espera un minuto (dueño, 24-dic).
+    const PRONTO: i64 = 25;
     let textos: Vec<&str> = hilo::de_ahora(s.historia).iter().rev().filter_map(|l| l.texto.as_deref()).collect();
     let clase = que_relevo(s, &textos);
     let delicado = |d: &Contestacion| d.omitida.is_some() || (d.ayuda.is_some() && d.cita.is_none() && clase != Relevo::Pronto);
@@ -2385,20 +3051,29 @@ async fn uno(base: &PgPool, c: &Carpetas, caso: &Caso, n: &Negocio) -> sqlx::Res
         let (d, _) = redactar(base, caso.empresa_id, caso.conversacion_id, n, &e, omitir("Se lo dice a Órbita"), vec![]).await?;
         return flujos::decidir(base, caso, &d, &[], &[]).await.map(|_| ());
     }
-    // «Ya compré, gracias»: a ignorados enseguida, lo atienda quien lo atienda, para no volver a escribirle.
+    // «No me escriban más»: nunca más se le molesta. Va antes que «ya compré»: si dice las dos cosas, manda esta.
+    if caso.responde && orbita_intenciones::no_quiere_mas(&hilo::de_ahora(s.historia).iter().rev().filter_map(|l| l.texto.as_deref()).collect::<Vec<_>>()) {
+        return ignorar(base, caso, n, &e, "no_responder", "Pidió que no le escriban más: no se le vuelve a molestar").await;
+    }
+    // «Ya compré, gracias»: se aparta enseguida, lo atienda quien lo atienda. Compró en otro lado, así que no se le molesta más; a quien nos
+    // compró a nosotros sí se le puede ofrecer otro más adelante (dueño, 24-dic).
     if caso.responde && s.tratos.is_empty() && {
         let dice: Vec<&str> = hilo::de_ahora(s.historia).iter().rev().filter_map(|l| l.texto.as_deref()).collect();
         // Lo último manda: preguntó algo y enseguida avisa que ya compró.
         orbita_intenciones::ya_compro(&dice) || dice.last().is_some_and(|t| orbita_intenciones::ya_compro(&[t]))
     } {
-        return ignorar(base, caso, n, &e, "ya_compro", "Ya compró: quedó en ignorados").await;
-    }
-    if caso.responde && orbita_intenciones::no_quiere_mas(&hilo::de_ahora(s.historia).iter().rev().filter_map(|l| l.texto.as_deref()).collect::<Vec<_>>()) {
-        return ignorar(base, caso, n, &e, "otro", "Pidió que no le escriban más: quedó en ignorados").await;
+        let nuestro = orbita_datos::fichas::nos_compro(base, caso.conversacion_id).await?;
+        let (motivo, dicho) = if nuestro { ("ya_compro", "Ya nos compró: se le puede ofrecer otro más adelante") } else { ("no_responder", "Compró en otro lado: no se le vuelve a molestar") };
+        return ignorar(base, caso, n, &e, motivo, dicho).await;
     }
     let d = if caso.atendido && caso.rescate {
         // Todavía no: se vuelve a mirar en la próxima ronda, sin anotar nada.
-        let Some(d) = relevo(&s, caso.edad, i64::from(a.rescate) * 60) else { return Ok(()) };
+        // Quien lleva minutos sin escribir ya no está en ese chat: entró a mirar y lo dejó (dueño, 24-dic).
+        const SE_FUE: i64 = 180;
+        const YA_NO_ESTA: i64 = 45;
+        let espera = i64::from(a.rescate) * 60;
+        let espera = if caso.persona_hace.is_some_and(|h| h > SE_FUE + caso.edad) { espera.min(YA_NO_ESTA) } else { espera };
+        let Some(d) = relevo(&s, caso.edad, espera) else { return Ok(()) };
         d
     } else if caso.atendido {
         // No se le contesta, pero lo del dinero se registra igual.
@@ -2406,11 +3081,19 @@ async fn uno(base: &PgPool, c: &Carpetas, caso: &Caso, n: &Negocio) -> sqlx::Res
         if d.trato.is_some() { Contestacion { trato: d.trato, aviso: d.aviso, ..omitir(ATENDIDO) } } else { omitir(ATENDIDO) }
     } else if caso.hoy >= i64::from(a.tope) {
         dudar("Llegó al máximo de respuestas automáticas de hoy")
-    } else if s.tratos.is_empty() && matches!(caso.etapa.as_deref(), Some("vendido" | "descartado")) {
-        omitir("Su ficha dice que ya se cerró")
+    } else if s.tratos.is_empty() && matches!(caso.etapa.as_deref(), Some("vendido" | "descartado")) && !quiere_otro(&s) && !(caso.etapa.as_deref() == Some("descartado") && vuelve_a_preguntar(&s)) {
+        let textos: Vec<&str> = hilo::de_ahora(s.historia).iter().rev().filter_map(|l| l.texto.as_deref()).collect();
+        // Quien nos compró y pregunta por lo suyo (los papeles, una falla) no se queda sin respuesta: se la da una persona.
+        let pregunta = textos.iter().any(|t| t.contains('?')) || detectar_juntos(&textos).iter().any(|i| !i.es_social() && *i != Intencion::Despues);
+        if caso.etapa.as_deref() == Some("vendido") && pregunta { dudar("Ya nos compró y te pregunta algo: contéstale tú") } else { omitir("Su ficha dice que ya se cerró") }
     } else {
         let d = contestar(&s);
-        if caso.rescate && d.omitida.is_some() && d.ayuda.is_some() { sostener(&s, d) } else { d }
+        let d = if caso.rescate && d.omitida.is_some() && d.ayuda.is_some() { sostener(&s, d) } else { d };
+        // «Financiamiento no manejo, cuando cuentes con el efectivo me escribes» … «tengo 2.500 en efectivo»: escribió, y nadie le contestaba (simulacro del 24-dic).
+        if caso.responde && d.aparta.is_none() {
+            orbita_datos::fichas::vuelve_de_credito(base, caso.conversacion_id).await?;
+        }
+        d
     };
     // Tardó en contestarse (estaba apagada, no supo antes): se le saluda y se le pide disculpas.
     let d = if caso.edad > 90 * 60 && d.omitida.is_none() && !d.texto.is_empty() && !d.texto.contains("isculpa") {
@@ -2432,6 +3115,23 @@ async fn uno(base: &PgPool, c: &Carpetas, caso: &Caso, n: &Negocio) -> sqlx::Res
         orbita_datos::casos::usado(base, caso.empresa_id, id).await?;
     }
     Ok(())
+}
+
+/// Ya se cerró su ficha (nos compró, o no le interesó) y vuelve a preguntar por un vehículo: busca otro. Se le atiende como a cualquiera (dueño, 24-dic).
+/// Se había descartado y pregunta algo: sigue ahí. «¿Y si traigo garante?» se quedaba sin respuesta (tercera tanda del simulacro, 24-dic).
+fn vuelve_a_preguntar(s: &Situacion) -> bool {
+    let textos: Vec<&str> = hilo::de_ahora(s.historia).iter().rev().filter_map(|l| l.texto.as_deref()).collect();
+    textos.iter().any(|t| t.contains('?')) || detectar_juntos(&textos).iter().any(|i| !i.es_social() && !matches!(i, Intencion::Despues | Intencion::Descarte))
+}
+
+fn quiere_otro(s: &Situacion) -> bool {
+    use Intencion::{Cambio, Catalogo, Dia, Disponible, Fotos, Garantia, Interes, Negociable, Oferta, Papeles, Precio, Presupuesto, Queja, Tipo, Vende, Visita};
+    let textos: Vec<&str> = hilo::de_ahora(s.historia).iter().rev().filter_map(|l| l.texto.as_deref()).collect();
+    let pide = detectar_juntos(&textos);
+    let de_otro = pide.iter().any(|i| matches!(i, Cambio | Catalogo | Dia | Disponible | Fotos | Interes | Negociable | Oferta | Precio | Presupuesto | Tipo | Vende | Visita));
+    // «Tengo 1.500 de entrada», «¿y si traigo garante?»: sigue queriendo comprar.
+    let del_dinero = textos.iter().any(|t| presupuesto(&normalizar(t)).is_some() || negociar::monto(&normalizar(t)).is_some()) || (pide.contains(&Intencion::Credito) && s.historia.iter().take(12).filter(|l| l.propio).count() < 6);
+    (de_otro || del_dinero || !catalogo::que_le_interesa(&textos, None, s.vehiculos).is_empty()) && !pide.iter().any(|i| matches!(i, Garantia | Papeles | Queja))
 }
 
 /// Los mensajes de una respuesta, en orden: un texto, o un archivo con su pie.
@@ -2460,7 +3160,8 @@ pub(crate) async fn armar(
             // Sin el PDF van las fotos: sirven igual para elegir.
             Err(m) if *x == Adjunto::Catalogo => match preparar(base, c, empresa, &Adjunto::Todas, v).await {
                 Ok(a) => {
-                    if let Some((t, g)) = frase("todas_las_fotos", &n.situacion(e, false, 0), &[]) {
+                    // «No te preocupes, ya te envío nuevamente todos los carritos» sirve igual con las fotos.
+                    if !["nuevamente", "otra vez"].iter().any(|x| normalizar(&d.texto).contains(x)) && let Some((t, g)) = frase("todas_las_fotos", &n.situacion(e, false, 0), &[]) {
                         let saluda = if d.texto.starts_with("{saludo}{presentacion}.") { "{saludo}{presentacion}. " } else { "" };
                         (d.texto, d.gancho) = (format!("{saluda}{ya}{t}"), g);
                     }
@@ -2595,7 +3296,7 @@ pub(crate) async fn completar(
             texto = texto.replace(nombre.as_str(), marca);
         }
     }
-    let dicho = historia.iter().any(|l| l.propio && l.texto.as_deref().is_some_and(|t| t.contains(&asesor) || crate::promesas::en_el_patio(t)));
+    let dicho = historia.iter().any(|l| l.propio && l.texto.as_deref().is_some_and(|t| t.contains(&asesor) || crate::promesas::en_el_patio(t))) || crate::sabido::ya_conversaron(historia);
     texto = texto.replace("{presentacion}", if dicho { "" } else { ", te saluda {asesor} de {negocio}" });
     if trato::de_usted(historia, trato::de_entrada(&orbita_datos::frases::listar(base, empresa).await?)) {
         texto = trato::usted(&texto);
@@ -2635,32 +3336,44 @@ pub(crate) fn en_piezas(texto: &str, archivos: Vec<(Archivo, Option<String>)>) -
 fn con_medida(mut p: Piezas, historia: &[Linea]) -> Piezas {
     let suyos = hilo::de_ahora(historia).len();
     let antes = &historia[suyos.min(historia.len())..];
-    let presentado = antes.iter().any(|l| l.propio) && antes.iter().any(|l| !l.propio);
-    if !presentado || suyos == 0 {
+    if suyos == 0 {
         return p;
     }
-    let tope = 3 + (suyos - 1).min(2);
+    // La primera vez hay uno más: quién le escribe. Sin tope, a «¿puedo ir el sábado a ver el azul?» le llegaban siete mensajes seguidos (simulacro del 24-dic).
+    let presentado = antes.iter().any(|l| l.propio) && antes.iter().any(|l| !l.propio);
+    let tope = if presentado { 3 + (suyos - 1).min(2) } else { 4 };
     // La cuenta va sola y tal cual, como la ubicación: ni cuenta en el tope ni se junta con nada.
     let texto = |x: &(String, Option<Archivo>)| x.1.is_none() && !natural::es_cuenta(&x.0);
     let textos = |p: &Piezas| p.iter().filter(|x| texto(x)).count();
-    // Primero sobra lo que adorna; lo que contesta se queda.
-    for adorno in ["descuent", "pregunta por", "pregunte por"] {
-        if textos(&p) > tope
-            // «Son $300 que se descuentan…» no adorna: es lo que cuesta.
-            && let Some(n) = p.iter().rposition(|x| x.1.is_none() && !x.0.contains(['?', '$']) && normalizar(&x.0).contains(adorno)).filter(|n| *n > 0)
-        {
-            p.remove(n);
+    // Primero sobra lo que adorna; lo que contesta se queda. Quién lo espera es lo último que se quita.
+    let quitar = |p: &mut Piezas, adornos: &[&str]| {
+        for adorno in adornos {
+            if textos(p) > tope
+                // «Son $300 que se descuentan…» no adorna: es lo que cuesta.
+                && let Some(n) = p.iter().rposition(|x| x.1.is_none() && !x.0.contains(['?', '$']) && normalizar(&x.0).contains(adorno)).filter(|n| *n > 0)
+            {
+                p.remove(n);
+            }
         }
-    }
+    };
     // Si todo contesta algo, dos frases cortas van juntas.
-    while textos(&p) > tope {
-        let juntas = (1..p.len()).filter(|n| texto(&p[n - 1]) && texto(&p[*n]) && !p[n - 1].0.contains('?')).min_by_key(|n| p[n - 1].0.len() + p[*n].0.len());
-        let Some(n) = juntas else { break };
-        let (otra, _) = p.remove(n);
-        let una = p[n - 1].0.trim_end_matches('.');
-        // «Tengo estos:» sigue en el renglón de abajo, sin un punto que lo corte.
-        p[n - 1].0 = if una.ends_with(':') { format!("{una}\n{otra}") } else { format!("{una}. {otra}") };
-    }
+    let juntar = |p: &mut Piezas, hasta: usize| {
+        while textos(p) > tope {
+            let largo = |n: usize| p[n - 1].0.chars().count() + p[n].0.chars().count();
+            // Una ficha se lee mejor sola: se junta solo si no queda otra.
+            let ficha = |n: usize| [n - 1, n].iter().any(|i| p[*i].0.contains(['·', '\n']));
+            let juntas = (1..p.len()).filter(|n| texto(&p[n - 1]) && texto(&p[*n]) && !p[n - 1].0.contains('?') && largo(*n) <= hasta).min_by_key(|n| (ficha(*n), largo(*n)));
+            let Some(n) = juntas else { break };
+            let (otra, _) = p.remove(n);
+            let una = p[n - 1].0.trim_end_matches('.');
+            // «Tengo estos:» sigue en el renglón de abajo, sin un punto que lo corte.
+            p[n - 1].0 = if una.ends_with(':') { format!("{una}\n{otra}") } else { format!("{una}. {otra}") };
+        }
+    };
+    quitar(&mut p, &["asegurarlo", "descuent"]);
+    juntar(&mut p, 125);
+    quitar(&mut p, &["pregunta por", "pregunte por"]);
+    juntar(&mut p, usize::MAX);
     p
 }
 
@@ -2699,7 +3412,7 @@ pub fn externo(semilla: &str) -> String {
 
 /// Lo que dice una regla de seguimiento. A quién y cuándo lo decidió `seguimiento.rs`.
 pub(crate) fn insistir(s: &Situacion, r: &Regla) -> Contestacion {
-    Contestacion { calma: r.cuando == "retomar", ..de_momento(s, r) }
+    crate::sabido::revisar(Contestacion { calma: r.cuando == "retomar", ..de_momento(s, r) }, s)
 }
 
 /// Los archivos de la respuesta y el pie de cada uno.
@@ -3037,6 +3750,7 @@ pub(crate) async fn ensayar(State(e): State<Estado>, yo: Yo, Json(d): Json<Ensay
     if !d.primero && !d.antes.iter().any(|p| p.propio) {
         historia.push(Linea { texto: None, propio: true, tipo: "texto".into(), fecha: 0 });
     }
+    hilo::de_corrido(&mut historia);
     hilo::sin_lo_reenviado(&mut historia);
     hilo::con_palabras(&mut historia, &n.palabras);
     hilo::con_presupuesto(&mut historia);
@@ -3065,6 +3779,7 @@ pub(crate) async fn ensayar(State(e): State<Estado>, yo: Yo, Json(d): Json<Ensay
         interes: ganas.puntos,
         cita: None,
         catalogo_dado: d.ya_catalogo,
+        visto: d.ya_catalogo.then_some(&[]),
         saberes: &n.saberes,
         leido: None,
         tratos: &[],
@@ -3073,7 +3788,7 @@ pub(crate) async fn ensayar(State(e): State<Estado>, yo: Yo, Json(d): Json<Ensay
     let mut c = contestar(&s);
     if d.mandar {
         let (chat, _) = orbita_datos::prueba::cual(b, empresa).await?.ok_or(Fallo::Invalido("Primero marca cuál es tu chat de prueba"))?;
-        let escena = Escena { historia: historia.clone(), dichos: vec![], tratos: vec![], imagenes: vec![], vehiculos: None, ahora, interes: ganas.puntos, cita: None, catalogo_dado: d.ya_catalogo, al_dia: vec![] };
+        let escena = Escena { historia: historia.clone(), dichos: vec![], tratos: vec![], imagenes: vec![], vehiculos: None, ahora, interes: ganas.puntos, cita: None, catalogo_dado: d.ya_catalogo, visto: None, al_dia: vec![] };
         let (_, piezas) = armar(b, &e.0.carpetas, &n, empresa, chat, &escena, c.clone(), true).await?;
         if piezas.is_empty() {
             return Err(Fallo::Invalido("A eso no le contestaría nada"));
@@ -3250,7 +3965,7 @@ mod pruebas {
         let ver = |l: &[(bool, &str, i64)]| {
             let mut h = h(l);
             hilo::con_presupuesto(&mut h);
-            contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: TARDE, frases: &suyas, ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
+            contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: TARDE, frases: &suyas, ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
         };
         // Un cliente real preguntó dónde verlo y recibió «dime el día»; y por los papeles nadie le contestó.
         let c = ver(&[(false, "Buen día", 1), (false, "Estoy interesado en el kia rio", 2), (false, "El que está en venta", 3), (false, "En dónde se puede ver ese vehículo?", 4)]);
@@ -3293,7 +4008,7 @@ mod pruebas {
         // Un audio oído a medias: si lo que quiere está claro, se le contesta; si no, se le pide que lo escriba.
         let audio = |t: &str| {
             let l = [Linea { texto: Some(t.into()), propio: false, tipo: "audio".into(), fecha: 0 }];
-            contestar(&Situacion { historia: &l, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: TARDE, frases: &suyas, ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
+            contestar(&Situacion { historia: &l, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: TARDE, frases: &suyas, ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
         };
         let c = audio("Ya listo mi estimado, estoy trabajando. El viernes, el sábado sube, el sábado más seguro hace que suba");
         assert!(c.texto.contains("Sin problema") && c.cita.is_some(), "{c:?}");
@@ -3322,17 +4037,17 @@ mod pruebas {
             baratos.push(v(i, "Marca Baja", 2000, precio, "disponible"));
         }
         let l = h(&[(false, "busco algo económico", 1)]);
-        let c = contestar(&Situacion { historia: &l, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &baratos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: TARDE, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, saberes: &[], leido: None, tratos: &[], imagenes: &[] });
+        let c = contestar(&Situacion { historia: &l, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &baratos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: TARDE, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] });
         assert!(c.adjunto == Some(Adjunto::Economicos(5000)) && c.texto.contains("de $5.000 para abajo") && c.texto.contains("pensado"), "{c:?}");
         // Señala dos (devolviendo sus fotos, que llegan aquí como su nombre).
         vehiculos[0].matricula = Some("Matrícula pagada hasta 2025. Debe $119, que se pagan aparte".into());
         let l = h(&[(true, "Cuánto estás presupuestando?", 1), (false, "Kia Rio 2018", 2), (false, "Este kiero", 3), (false, "Renault Logan 2013", 4), (false, "En tres esos dos kiero", 5)]);
-        let c = contestar(&Situacion { historia: &l, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: TARDE, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, saberes: &[], leido: None, tratos: &[], imagenes: &[] });
+        let c = contestar(&Situacion { historia: &l, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: TARDE, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] });
         assert!(c.texto.contains("Kia Rio 2018 está en $12.900 y debe $119 de matrícula") && c.texto.contains("Renault Logan 2013 está en $7.200") && c.texto.contains("Vienes a verlos"), "{c:?}");
         let ver = |l: &[(bool, &str, i64)]| {
             let mut h = h(l);
             hilo::con_presupuesto(&mut h);
-            contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: TARDE, frases: &suyas, ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
+            contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: TARDE, frases: &suyas, ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
         };
         // Tiene uno: se le ayuda a venderlo o se le recibe; sus fotos no se toman por una duda.
         for t in ["quiero vender mi carro", "me ayuda a vender mi moto?", "reciben carros a comision?", "vendo una camioneta 2010", "cuanto cobran por vender?"] {
@@ -3347,11 +4062,11 @@ mod pruebas {
         }
         let mut l = h(&[(false, "quiero vender mi moto", 1), (true, "Mándame unas fotos", 2)]);
         l.insert(0, Linea { texto: None, propio: false, tipo: "imagen".into(), fecha: 3 });
-        let c = contestar(&Situacion { historia: &l, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: TARDE, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, saberes: &[], leido: None, tratos: &[], imagenes: &[] });
+        let c = contestar(&Situacion { historia: &l, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: TARDE, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] });
         assert!(c.texto.contains("ya recibí las fotos") && c.ayuda.is_some(), "{c:?}");
         // Le interesa uno: se le pregunta cuánto tiene; si está cerca se conversa en persona, y si no, lo que le alcanza.
         let c = ver(&[(false, "hola", 1), (true, "¿Qué vehículo buscas?", 2), (false, "me interesa el logan", 3)]);
-        assert!(c.adjunto == Some(Adjunto::Vehiculo(4)) && c.texto.contains("invertir"), "{c:?}");
+        assert!(c.adjunto == Some(Adjunto::Vehiculo(4)) && c.texto.contains("e ayudo con"), "{c:?}");
         let sigue = |t: &str| ver(&[(false, "me interesa el logan", 1), (true, "Renault Logan 2013 · $7.200", 2), (true, "Cuánto estás presupuestando?", 3), (true, "Veo si te ayudo con un descuento para que te animes a venir", 4), (false, t, 5)]);
         let c = sigue("6000");
         assert!(c.texto.contains("un poquito") && c.texto.contains("¿Qué día") && c.adjunto.is_none() && c.aviso.is_some(), "{c:?}");
@@ -3366,11 +4081,11 @@ mod pruebas {
         }
         let ver = |t: &str| {
             let h = h(&[(false, "catalogo", 1), (true, "¿Cuál te llama la atención?", 2), (false, t, 3)]);
-            contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: TARDE, frases: &suyas, ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: true, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
+            contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: TARDE, frases: &suyas, ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: true, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
         };
         assert_eq!(ver("me interesa la dmax").adjunto, Some(Adjunto::Vehiculo(2)));
         let l = h(&[(false, "Spark", 1), (true, "Por ahora no tengo Spark", 2), (true, "Hasta cuánto quieres invertir?", 3), (false, "4000", 4), (true, "Mira, estos son los que mejor te quedan:", 5), (false, "En si yo busco spark", 6)]);
-        let c = contestar(&Situacion { historia: &l, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: TARDE, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: true, saberes: &[], leido: None, tratos: &[], imagenes: &[] });
+        let c = contestar(&Situacion { historia: &l, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: TARDE, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: true, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] });
         assert!(c.texto.contains("apenas me llegue un Spark") && !c.texto.contains("reservado"), "{c:?}");
         assert_eq!(ver("el lada niva cuanto").adjunto, Some(Adjunto::Vehiculo(9)));
         assert_eq!(ver("cual es el mas barato").adjunto, Some(Adjunto::Opciones(vec![9, 4, 2])));
@@ -3418,7 +4133,7 @@ mod pruebas {
         let ajustes = Ajustes::default();
         let ver = |t: &str| {
             let h = h(&[(false, t, 20)]);
-            contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &ajustes, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 0, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
+            contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &ajustes, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 0, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
         };
         let c = ver("precio del kia rio");
         assert!(c.texto.contains("tengo estos") && c.adjunto == Some(Adjunto::Opciones(vec![1, 7])), "{c:?}");
@@ -3449,11 +4164,12 @@ mod pruebas {
         let ajustes = Ajustes::default();
         let ver = |t: &str, edad| {
             let h = h(&[(false, "precio del kia rio", 10), (true, "Está en 12.900, a toda prueba", 20), (false, t, 100)]);
-            relevo(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &ajustes, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 0, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, saberes: &[], leido: None, tratos: &[], imagenes: &[] }, edad, 600)
+            relevo(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &ajustes, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 0, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] }, edad, 600)
         };
-        // Algo nuevo que sabe seguro, al minuto: otro carro, el catálogo, dónde queda, o que ya viene.
+        // Algo nuevo que sabe seguro, casi enseguida (dueño, 24-dic): otro carro, el catálogo, dónde queda, o que ya viene.
         for t in ["y tiene el logan?", "qué más tiene? me pasa el catálogo", "dónde están ubicados?", "busco algo de 8000", "ya estoy afuera"] {
-            assert!(ver(t, 40).is_none(), "muy pronto: {t}");
+            assert!(ver(t, 15).is_none(), "muy pronto: {t}");
+            assert!(ver(t, 30).is_some(), "se demora: {t}");
             assert!(ver(t, 200).is_some_and(|d| !d.texto.is_empty()), "{t}: {:?}", ver(t, 200));
         }
         // Lo mismo de antes, un día o volver a saludar: se le da a la persona el tiempo del ajuste.
@@ -3553,7 +4269,7 @@ mod pruebas {
                         Persona => d.ayuda.is_some() || d.aviso.is_some(),
                         // Con un saludo delante, contestar el saludo también vale.
                         // A unas gracias, una cortesía corta y nada más.
-                        Callar => t.is_empty() || (t.starts_with("con gusto") && !t.contains('?')) || (v.len() > 1 || v[0].starts_with("Buenas")),
+                        Callar => t.is_empty() || t.contains("gracias por escribirme") || (t.starts_with("con gusto") && !t.contains('?')) || (v.len() > 1 || v[0].starts_with("Buenas")),
                     };
                     let como = || format!("{debe:?} · {n} · {v:?} → «{}» ayuda {:?} omitida {:?}", d.texto.replace('\n', " / "), d.ayuda, d.omitida);
                     if !pasa {
@@ -3581,7 +4297,7 @@ mod pruebas {
         let (reglas, respuestas, vehiculos) = negocio();
         let ajustes = Ajustes::default();
         let h = h(&[(false, "precio del kia rio", 10)]);
-        let s = Situacion { historia: &h, primero: false, abierto: true, ajustes: &ajustes, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 100, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, saberes: &[], leido: None, tratos: &[], imagenes: &[] };
+        let s = Situacion { historia: &h, primero: false, abierto: true, ajustes: &ajustes, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 100, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] };
         let c = crate::continuidad::ensayar(&s, &["Kia Rio 2018 · $12.900".into(), "¿Te gustaría venir a verlo?".into()]);
         assert!(c.de >= 12 && c.sabe >= 8, "{c:?}");
         // Sin reglas no sabe nada, y lo dice.
@@ -3626,7 +4342,7 @@ mod pruebas {
         let (reglas, respuestas, vehiculos) = negocio();
         let ajustes = Ajustes::default();
         let h = h(&[(false, "eres un robot?", 10)]);
-        let s = Situacion { historia: &h, primero: false, abierto: true, ajustes: &ajustes, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 0, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, saberes: &[], leido: None, tratos: &[], imagenes: &[] };
+        let s = Situacion { historia: &h, primero: false, abierto: true, ajustes: &ajustes, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 0, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] };
         let c = sostener(&s, contestar(&s));
         assert!(c.texto.contains("asistente") && c.texto.contains("{asesor}") && c.ayuda.is_some(), "{c:?}");
     }
@@ -3639,7 +4355,7 @@ mod pruebas {
         let ajustes = Ajustes::default();
         let ver = |l: &[(bool, &str, i64)]| {
             let h = h(l);
-            contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &ajustes, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 0, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
+            contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &ajustes, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 0, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
         };
         // Por el color.
         let antes = [(false, "qué corsa tiene?", 10), (true, "Tengo dos Corsa 2002", 11)];
@@ -3675,14 +4391,15 @@ mod pruebas {
         for t in ["ya estoy afuera", "Aya jefe en 1 horita estoy por ahí", "Vea en 10 minutos llego", "ya bajo y hablamos", "voy para allá"] {
             let c = con(&h(&[(false, "precio del kia rio", 10), (true, "Kia Rio 2018 · $12.900", 11), (false, t, 20)]), false, true, &[]);
             // Si ya llegó, que pase; si viene en camino, que se le espera.
-            let dice = if t.contains("afuera") { "pasa y pregunta" } else { "aquí te espero" };
-            assert!(c.texto.contains(dice) && c.texto.contains("{asesor}") && c.entrega && c.ayuda.is_some(), "{t}: {c:?}");
+            // «Ya bajo» no dice a qué hora: eso se le pregunta (dueño, 24-dic).
+            let dice = if t.contains("afuera") { "sigue nomás y pregunta" } else if t.contains("hor") || t.contains("minut") { "aquí te espero" } else { "a qué hora estarías aquí" };
+            assert!(c.texto.contains(dice) && c.entrega && c.ayuda.is_some(), "{t}: {c:?}");
         }
         // Fuera del horario de visitas: que no llegue y encuentre cerrado. Se le dice desde qué hora, y el dueño se entera enseguida.
         let (reglas, respuestas, vehiculos) = negocio();
         let ajustes = Ajustes::default();
         let h = h(&[(false, "ya estoy afuera", 20)]);
-        let c = contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &ajustes, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: false, ahora: 0, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, saberes: &[], leido: None, tratos: &[], imagenes: &[] });
+        let c = contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &ajustes, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: false, ahora: 0, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] });
         assert!(c.texto.contains("Atiendo desde las 8:30") && !c.texto.contains("Perfecto") && c.ayuda.is_none(), "{c:?}");
         assert_eq!(negociar::nivel(c.aviso.as_deref().unwrap_or_default()), 3);
         // Lo que no es venir ya.
@@ -3714,7 +4431,7 @@ mod pruebas {
     fn con(historia: &[Linea], primero: bool, abierto: bool, dichos: &[String]) -> Contestacion {
         let (reglas, respuestas, vehiculos) = negocio();
         let ajustes = Ajustes::default();
-        contestar(&Situacion { historia, primero, abierto, ajustes: &ajustes, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos, turno: 0, casos: &[], citas: true, ahora: 0, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
+        contestar(&Situacion { historia, primero, abierto, ajustes: &ajustes, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos, turno: 0, casos: &[], citas: true, ahora: 0, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
     }
 
     fn dice(t: &str) -> Contestacion {
@@ -3734,7 +4451,9 @@ mod pruebas {
     fn no_saluda_a_quien_pregunta_algo_que_no_entiende() {
         // Lo que no es del negocio se dice; lo que nadie entiende lo ve una persona.
         assert!(dice("me arreglan la llanta?").texto.contains("carritos que tengo en venta"));
-        assert!(dice("y lo de la tutuma esa del otro lado que?").ayuda.is_some());
+        // Se le pregunta enseguida, y el dueño se entera. Callar cuatro minutos era perderlo (24-dic).
+        let c = dice("y lo de la tutuma esa del otro lado que?");
+        assert!(c.texto.contains("No te entendí bien") && c.aviso.as_deref().is_some_and(|a| a.contains("No queda claro")), "{c:?}");
         assert!(dice("hola").texto.starts_with("{saludo}{presentacion}."));
     }
 
@@ -3755,7 +4474,7 @@ mod pruebas {
         let (reglas, respuestas, mut vehiculos) = negocio();
         vehiculos.iter_mut().for_each(|v| v.fotos.clear());
         let ajustes = Ajustes::default();
-        let sin = contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &ajustes, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 0, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, saberes: &[], leido: None, tratos: &[], imagenes: &[] });
+        let sin = contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &ajustes, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 0, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] });
         assert!(sin.texto == c.texto && sin.adjunto == Some(Adjunto::Vehiculo(1)), "{}", sin.texto);
         // La misma ficha con otra entrada también es repetirse.
         assert!(con(&h, false, true, &[c.texto.replacen("Claro, te paso los datos", "Te cuento", 1)]).ayuda.is_some());
@@ -3833,7 +4552,7 @@ mod pruebas {
             .rev()
             .map(|(i, (propio, t))| Linea { texto: Some((*t).into()), propio: *propio, tipo: "texto".into(), fecha: TARDE - (n - i as i64) * 60 })
             .collect();
-        contestar(&Situacion { historia: &historia, primero: false, abierto: true, ajustes: a, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: TARDE, frases: &[], ganchos: &SIN_GANCHOS, interes, cita: None, catalogo_dado: false, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
+        contestar(&Situacion { historia: &historia, primero: false, abierto: true, ajustes: a, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: TARDE, frases: &[], ganchos: &SIN_GANCHOS, interes, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
     }
 
     #[test]
@@ -3895,7 +4614,8 @@ mod pruebas {
         let l = [(false, "hola"), (true, "Hola"), (true, "¿Qué buscas?"), (true, "Te ayudo"), (false, "precio del kia rio")];
         assert!(sigue(&l, 80, &a).texto.contains("Te lo muestro hoy"), "{:?}", sigue(&l, 80, &a));
         // Sin saber cuánto tiene, eso va primero: con el monto se le puede ayudar.
-        assert!(sigue(&l, 10, &a).texto.contains("invertir") && sigue(&l, 50, &a).texto.contains("invertir"), "{:?}", sigue(&l, 50, &a));
+        // Lo que más deja conversando, medido: invitarlo. Preguntarle cuánto tiene deja callada a la mitad (24-dic).
+        assert!(sigue(&l, 10, &a).texto.contains("e ayudo con") && !sigue(&l, 50, &a).texto.contains("invertir"), "{:?}", sigue(&l, 50, &a));
         let l = [(false, "tengo hasta 13000"), (true, "Hola"), (true, "¿Qué buscas?"), (true, "Te ayudo"), (false, "precio del kia rio")];
         assert!(sigue(&l, 10, &a).texto.contains("¿Lo necesitas para ya"), "{:?}", sigue(&l, 10, &a));
         assert!(sigue(&l, 50, &a).texto.contains("¿Lo vienes a ver"));
@@ -3911,7 +4631,7 @@ mod pruebas {
         }
         let h = [Linea { texto: Some("me pasa el catálogo".into()), propio: false, tipo: "texto".into(), fecha: 0 }];
         let a = Ajustes::default();
-        let c = contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 0, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, saberes: &[], leido: None, tratos: &[], imagenes: &[] });
+        let c = contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 0, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] });
         assert!(c.adjunto == Some(Adjunto::Catalogo) && c.texto.contains("¿Cuál te interesa?"), "{c:?}");
     }
 
@@ -3922,7 +4642,7 @@ mod pruebas {
         let s = |t: &str, tipo: &str, mios: &[&str], duda: &str, cita: Option<(i64, bool)>| {
             let mut h = vec![Linea { texto: Some(t.into()), propio: false, tipo: tipo.into(), fecha: TARDE }];
             h.extend(mios.iter().map(|m| Linea { texto: Some((*m).into()), propio: true, tipo: "texto".into(), fecha: TARDE - 60 }));
-            sostener(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: TARDE, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita, catalogo_dado: false, saberes: &[], leido: None, tratos: &[], imagenes: &[] }, dudar(duda))
+            sostener(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: TARDE, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] }, dudar(duda))
         };
         assert!(s("", "audio", &[], "Mandó un audio que no se entiende bien", None).texto.contains("se me cortó el audio"));
         assert!(s("le doy 5000", "texto", &[], "Quiere rebaja", None).texto.contains("viéndolo"));
@@ -3986,14 +4706,17 @@ mod pruebas {
         assert!(dice("y el kia rio").texto.contains("Kia Rio"));
         assert!(dice("luego le aviso").ayuda.is_none());
         assert!(dice("recibe mi moto?").ayuda.is_some());
-        assert!(dice("pésima atención, nadie me contesta").ayuda.is_some_and(|a| a.starts_with("Molesto")), "molesto: a una persona");
+        // Se queja de la atención: se le piden disculpas enseguida y el dueño se entera. Un reclamo de verdad lo atiende una persona.
+        let c = dice("pésima atención, nadie me contesta");
+        assert!(c.texto.contains("disculpas") && c.aviso.is_some_and(|a| a.contains("molesto")));
+        assert!(dice("esto es un engaño, voy a denunciarlos").ayuda.is_some_and(|a| a.starts_with("Molesto")), "molesto: a una persona");
         let (reglas, respuestas, mut vehiculos) = negocio();
         for v in &mut vehiculos {
             v.matricula = Some("Matrícula pagada hasta 2024. Debe $90, que se pagan aparte".into());
         }
         let h = [Linea { texto: Some("el kia rio está al día?".into()), propio: false, tipo: "texto".into(), fecha: 0 }];
         let ajustes = Ajustes::default();
-        let c = contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &ajustes, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 0, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, saberes: &[], leido: None, tratos: &[], imagenes: &[] });
+        let c = contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &ajustes, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 0, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] });
         assert!(c.texto.contains("Matrícula pagada hasta 2024, debe $90") && !c.texto.contains("Logan"), "{c:?}");
     }
 
@@ -4021,7 +4744,7 @@ mod pruebas {
         let ajustes = Ajustes::default();
         let toque = |t: &str| {
             let h = [Linea { texto: Some("ahí le mandé".into()), propio: true, tipo: "texto".into(), fecha: 0 }, Linea { texto: Some(t.into()), propio: false, tipo: "texto".into(), fecha: 0 }];
-            insistir(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &ajustes, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 0, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, saberes: &[], leido: None, tratos: &[], imagenes: &[] }, reglas.iter().find(|r| r.cuando == "silencio").unwrap()).texto
+            insistir(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &ajustes, reglas: &reglas, respuestas: &respuestas, vehiculos: &vehiculos, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 0, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] }, reglas.iter().find(|r| r.cuando == "silencio").unwrap()).texto
         };
         assert!(toque("cuánto cuesta el kia rio?").contains("interesando el Kia Rio"));
         // El Aveo ya no está: no se le pregunta por él, ni por «un vehículo».

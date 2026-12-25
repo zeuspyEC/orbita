@@ -25,7 +25,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::flujos::{self as motor, Negocio};
-use crate::{Carpetas, Estado, Fallo, Yo, casos, catalogo, directo, frases, hilo, lectura, natural, perfiles, promesas, trato, tratos};
+use crate::{Carpetas, Estado, Fallo, Yo, casos, catalogo, directo, frases, hilo, lectura, medicion, natural, perfiles, promesas, trato, tratos};
 
 const RONDA: Duration = Duration::from_secs(45);
 /// De madrugada se estudia lo del día, cuando nadie escribe.
@@ -79,7 +79,11 @@ pub async fn vuelta(base: &PgPool, c: &Carpetas, arranque: i64) -> sqlx::Result<
         v.retomados += retomar(base, &n, empresa, arranque).await?;
         v.notas += revisar_catalogo(base, &n, empresa).await?;
         reclamar(base, &n, empresa).await?;
+        visitas_sin_su_carro(base, &n, empresa).await?;
         noche(base, c, &n, empresa).await?;
+        if let Some(d) = carpeta(c) {
+            medicion::contar(base, &d, &n, empresa, motor::ahora()).await?;
+        }
     }
     Ok(v)
 }
@@ -282,6 +286,9 @@ fn fallas(t: &Tanda, antes: Option<&Tanda>, ahora: i64) -> Vec<&'static str> {
     let motivo = t.motivo.as_deref().unwrap_or_default();
     if ["No queda claro", "Pregunta algo sin regla", "No hay una respuesta"].iter().any(|m| motivo.starts_with(m)) {
         v.push("no_entendio");
+    } else if t.solo == Some(true) && t.hizo.as_deref().is_some_and(|h| normalizar(&trato::usted(h)).contains("no le entendi bien")) {
+        // Se le preguntó de otra forma enseguida, en vez de callar: igual hay que aprenderlo.
+        v.push("no_entendio");
     } else if motivo.starts_with("No sonaba natural") {
         v.push("no_contesto_eso");
     }
@@ -419,9 +426,12 @@ async fn reclamar(base: &PgPool, n: &Negocio, empresa: i64) -> sqlx::Result<()> 
         return Ok(());
     }
     for p in orbita_datos::avisos::sin_cumplir(base, empresa).await? {
-        let video = p.texto.strip_prefix("Quiere un video de ").map(|x| x.split(':').next().unwrap_or(x));
+        let de = |x: &'static str| p.texto.strip_prefix(x).map(|x| x.split(':').next().unwrap_or(x));
+        let video = de("Quiere un video de ");
+        let fotos = de("Quiere fotos de cómo está por dentro ").or_else(|| de("Quiere más fotos de "));
+        let llamo = p.texto.starts_with("Te llamó y no");
         // Los mismos plazos que se le dijeron al cliente (`vendedor.rs`).
-        let (desde, hasta) = if video.is_some() { (n.ajustes.citas_desde, n.ajustes.citas_hasta) } else { (8 * 60, 20 * 60) };
+        let (desde, hasta) = if video.is_some() || fotos.is_some() { (n.ajustes.citas_desde, n.ajustes.citas_hasta) } else { (8 * 60, 20 * 60) };
         if hoy < cuando_toca(n.ajustes.local(p.creado), desde, hasta) {
             continue;
         }
@@ -433,10 +443,32 @@ async fn reclamar(base: &PgPool, n: &Negocio, empresa: i64) -> sqlx::Result<()> 
             _ => "ayer".into(),
         };
         let texto = match video {
+            _ if llamo => format!("{quien} te llamó {hace} y no alcanzaste a contestar. Le escribí, pero quien llama es porque quiere comprar: devuélvele la llamada."),
+            None if fotos.is_some() => format!("{quien} te pidió más fotos {} {hace}, le dije que ya se las tomabas y todavía no se las mandas. Está esperando.", format!("de {}", fotos.unwrap_or_default()).replace("de el ", "del ")),
             Some(v) => format!("{quien} te pidió un video {} {hace}, le dije que sí y todavía no se lo mandas. Está esperando.", format!("de {v}").replace("de el ", "del ")),
             None => format!("{quien} te pidió que lo llames {hace} y le dije que sí. Si ya hablaron no me hagas caso; si no, llámalo ahora que está interesado."),
         };
         cerebro::decir_al_dueno(base, empresa, &texto, &motor::externo(&format!("reclamo:{empresa}:{}", p.aviso))).await?;
+    }
+    Ok(())
+}
+
+/// Viene por un carro que se vendió después de poner el día. Al cliente no se le dice, para que venga; al dueño sí, una vez, con el que más se le parece, para que se lo tenga
+/// listo (dueño, 24-dic: «que venga y se lleve el otro»).
+async fn visitas_sin_su_carro(base: &PgPool, n: &Negocio, empresa: i64) -> sqlx::Result<()> {
+    let ahora = motor::ahora();
+    if n.vehiculos.iter().all(|v| !crate::salio::recien(v, ahora)) {
+        return Ok(());
+    }
+    let (hoy, _) = n.ajustes.local(ahora);
+    for z in orbita_datos::citas::por_delante(base, empresa).await? {
+        let historia = flujos::historia(base, z.conversacion).await?;
+        let salio = crate::salio::el_que_salio(&historia, &n.vehiculos, ahora).or_else(|| crate::salio::el_de_su_visita(&historia, &n.vehiculos, ahora, z.vehiculo));
+        let Some((v, true)) = salio.filter(|(v, _)| !crate::salio::quiza_es_suyo(&historia, v.salio_en.unwrap_or(ahora))) else { continue };
+        let quien = z.cliente.as_deref().map(|c| perfiles::completo(c).unwrap_or_else(|| c.to_owned())).unwrap_or_else(|| "Un cliente".into());
+        let otro = catalogo::similares(v, &n.vehiculos).first().map(|x| format!(" Tenle listo {}, que está en ${}.", catalogo::sin_confundir(x, &n.vehiculos), catalogo::miles(x.precio.unwrap_or_default()))).unwrap_or_default();
+        let texto = format!("{quien} viene {} por {}, que ya no está. No le dije nada, para que venga.{otro}", orbita_intenciones::cuando::decir_dia(n.ajustes.local(z.para).0, hoy), catalogo::sin_confundir(v, &n.vehiculos));
+        cerebro::decir_al_dueno(base, empresa, &texto, &motor::externo(&format!("sin-su-carro:{empresa}:{}:{}", z.id, v.id))).await?;
     }
     Ok(())
 }
@@ -501,6 +533,9 @@ async fn noche(base: &PgPool, c: &Carpetas, n: &Negocio, empresa: i64) -> sqlx::
     {
         let (a, m, dd) = fecha(ayer);
         let _ = std::fs::write(d.join(format!("informe-{a}-{m:02}-{dd:02}.txt")), en_palabras(&datos, ayer));
+        medicion::cerrar(base, &d, n, empresa, informes(&d).last().map(|x| x.0), ayer).await?;
+        // Qué los dejó callados y qué los mantuvo conversando: con eso escoge desde hoy cómo cerrar cada respuesta.
+        crate::jugadas::estudiar(base, empresa, ahora).await?;
         estudiar_aparte(empresa).await;
         usar_la_propia(c);
     }
@@ -526,9 +561,20 @@ fn mediana(mut v: Vec<i64>) -> Option<i64> {
     v.get(v.len() / 2).copied()
 }
 
+/// Mide los días que terminaron `ayer` y se lo cuenta al dueño, como lo hace sola cada cinco. `d`: dónde queda escrito.
+pub async fn medicion(base: &PgPool, d: &Ruta, empresa: i64, primero: Option<i64>, ayer: i64, ahora: i64) -> sqlx::Result<(bool, bool)> {
+    let n = motor::negocio(base, empresa).await?;
+    Ok((medicion::cerrar(base, d, &n, empresa, primero, ayer).await?, medicion::contar(base, d, &n, empresa, ahora).await?))
+}
+
 /// Los números de un día, siempre las mismas cuentas para poder comparar.
 pub(crate) async fn medir(base: &PgPool, n: &Negocio, empresa: i64, dia: i64) -> sqlx::Result<Value> {
-    let (desde, hasta) = (n.ajustes.instante(dia, 0), n.ajustes.instante(dia + 1, 0));
+    medir_dias(base, n, empresa, dia, 1).await
+}
+
+/// Los de varios días juntos, desde `dia`. Quien escribió dos días cuenta como un solo cliente.
+pub(crate) async fn medir_dias(base: &PgPool, n: &Negocio, empresa: i64, dia: i64, cuantos: i64) -> sqlx::Result<Value> {
+    let (desde, hasta) = (n.ajustes.instante(dia, 0), n.ajustes.instante(dia + cuantos, 0));
     let primero = cerebro::primero_desde(base, empresa, desde).await?;
     let v: Vec<Tanda> = cerebro::tandas(base, empresa, primero, 3000).await?.into_iter().filter(|t| (desde..hasta).contains(&t.fecha)).collect();
     let clientes: std::collections::HashSet<i64> = v.iter().map(|t| t.conversacion).collect();
@@ -543,7 +589,11 @@ pub(crate) async fn medir(base: &PgPool, n: &Negocio, empresa: i64, dia: i64) ->
         })
     };
     let cuenta = |c: &str| piden.iter().filter(|t| fallas(t, None, hasta).contains(&c)).count();
-    let (acordadas, vinieron, faltaron) = cerebro::citas_del_dia(base, empresa, desde).await?;
+    let (mut acordadas, mut vinieron, mut faltaron) = (0, 0, 0);
+    for d in dia..dia + cuantos {
+        let (a, v, f) = cerebro::citas_del_dia(base, empresa, n.ajustes.instante(d, 0)).await?;
+        (acordadas, vinieron, faltaron) = (acordadas + a, vinieron + v, faltaron + f);
+    }
     Ok(json!({
         "clientes": clientes.len(), "piden": piden.len(), "orbita": de(true), "personas": de(false),
         "sin_respuesta": piden.iter().filter(|t| t.hizo.is_none()).count(),
@@ -580,6 +630,7 @@ pub async fn informe(base: &PgPool, empresa: i64) -> sqlx::Result<String> {
     let fallos = cerebro::sin_arreglar(base, empresa, 7).await?;
     fallos.iter().for_each(|f| *clases.entry(f.clase.as_str()).or_default() += 1);
     t += &format!("\nEn la semana, por revisar: {}\n", clases.iter().map(|(c, n)| format!("{} {n}", c.replace('_', " "))).collect::<Vec<_>>().join(", "));
+    t += &crate::jugadas::en_palabras(&n.ganchos).map(|x| format!("{x}\n")).unwrap_or_default();
     t += &format!("Sabe {} frases, {} datos que contestaste y espera {} respuestas tuyas.\n", n.casos.len(), n.saberes.len(), cerebro::abiertas(base, empresa).await?.len());
     for (_, x) in notas(&n) {
         t += &format!("{x}\n");

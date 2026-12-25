@@ -1,6 +1,7 @@
 # Plan
 
-Una línea está «Hecha» solo si se comprobó funcionando. «Con datos inventados» significa que falta verla con un teléfono real.
+Una línea está «Hecha» solo si se comprobó funcionando. «Con datos inventados» significa que falta verla con un teléfono real. «En uso»: la
+usan clientes de verdad en un negocio, desde el 22-dic-2026. Puesto al día el 24-dic-2026.
 
 ## 1. Núcleo
 
@@ -26,15 +27,16 @@ Una línea está «Hecha» solo si se comprobó funcionando. «Con datos inventa
 | Fotos, audios y documentos: lo reciente baja solo, lo demás al pedirlo | Hecha con un teléfono real. Lo que WhatsApp ya borró se le pide solo al teléfono (H-34) |
 | Adjuntar desde la PC una foto, un video, un audio o un documento (hasta 16 MB) | Hecha; se reconoce por lo que contiene. Un audio Opus sale como nota de voz |
 | Respuestas rápidas: «/» y unas letras en la caja de escribir | Hecha |
-| Cliente que pregunta por un vehículo: su ficha en PDF (fecha, datos, deuda y fotos), la foto con precio con la ficha de pie y sus demás fotos, una vez al día | Hecha con datos de prueba; falta la prueba real |
-| Cliente que pide fotos: solo las fotos, la primera con precio, sin el PDF | Hecha con datos de prueba |
-| Foto con precio de la publicación «General» del catálogo conectado | Órbita lista para leerla; falta que el catálogo la sirva desde su servidor |
-| Ritmo de envíos: lo de un cliente va junto; entre clientes, 8 s | Hecha |
-| Escribir a números nuevos con «{saludo}» según la hora, y que Órbita siga sola | Hecha (Escribir a varios, opción «que siga») |
+| Cliente que pregunta por un vehículo: su ficha en PDF (fecha, datos, deuda y fotos), la foto con precio con la ficha de pie y sus demás fotos, una vez al día | En uso |
+| Cliente que pide fotos: solo las fotos, la primera con precio, sin el PDF | En uso |
+| Foto con precio de la publicación «General» del catálogo conectado | En uso |
+| Catálogo general en PDF, el del catálogo conectado | En uso. Lo arma ese sistema al abrirlo; falta que se rehaga solo |
+| Ritmo de envíos: una sola cola por número, y minutos entre una persona y otra cuando se escribe primero | En uso |
+| Escribir a números nuevos con «{saludo}» según la hora, y que Órbita siga sola | En uso (Escribir a varios, opción «que siga») |
 | Escribirse en el chat del propio número, para probar sin molestar a nadie | Hecha |
 | Importar un chat exportado | Con datos inventados |
 | Entrar desde la pantalla con QR o código, y varios números | Hecha por QR con un teléfono real, y reconecta sin pedir otro. El código, con datos inventados |
-| Enviar, siempre a mano | Con datos inventados. Apagado; falta el primer envío real, que autoriza el dueño |
+| Enviar: a mano y sola | En uso. De fábrica viene apagado; lo enciende el dueño |
 
 ## 3. Interfaz
 
@@ -51,13 +53,17 @@ Una línea está «Hecha» solo si se comprobó funcionando. «Con datos inventa
 |---|---|
 | Entender qué pide el cliente y mostrarlo | Hecha. Incluye avalúo, forma de pago y cliente molesto, que pasa a una persona |
 | Proponer una respuesta para que una persona la edite y la envíe | Hecha |
-| Responder sola por regla, para todos o por chat, y pedir ayuda cuando no sabe | Hecha. Falta un envío real |
-| Seguimiento de quien no contesta y retomar a los días | Hecha. Falta un envío real |
-| Entender notas de voz y contestar a lo que dicen | Hecha. Cómo se eligió el modelo: [VOZ.md](VOZ.md) |
-| Recomendar por presupuesto, caja, combustible, tipo y año | Hecha |
-| Avisar a un cliente cuando llegue lo que buscaba | Idea |
-| Agenda de citas con recordatorio | Idea. Hoy la cita se anota en la ficha, como seguimiento con fecha |
-| Panel con tiempos de respuesta y ventas por origen | Idea |
+| Responder sola, para todos o por chat, y preguntarle al dueño lo que no sabe | En uso |
+| Seguimiento de quien no contesta y retomar a los días | En uso: [SEGUIMIENTO.md](SEGUIMIENTO.md) |
+| Entender notas de voz y contestar a lo que dicen | En uso. Cómo se eligió el modelo: [VOZ.md](VOZ.md) |
+| Recomendar por presupuesto, caja, combustible, tipo, tracción y año | En uso |
+| Avisar a un cliente cuando llegue lo que buscaba | En uso |
+| Agenda de citas: acuerda el día, lo confirma, lo recuerda y avisa si ese día no se atiende | En uso |
+| Lo que el dueño ordena en su propio chat, escrito o en audio | En uso: [CEREBRO.md](CEREBRO.md) |
+| Reservas, abonos y papeles de cada venta | Con datos inventados y con una copia de la base; falta el primer trato real: [TRATOS.md](TRATOS.md) |
+| Que lo reservado o vendido quede igual en el catálogo conectado | Con datos inventados |
+| Tiempos de respuesta, cómo trabajó y qué aprendió, en «Citas y avance» | En uso |
+| Ventas por origen, y predecir quién va a venir | Idea |
 | Aviso de Windows con la ventana cerrada | Idea |
 | Aviso cuando alguien escribe y recordatorio diario de seguimiento, con la ventana abierta | Hecha |
 
@@ -76,21 +82,22 @@ Requisitos, límites y fuentes: [INTEGRACIONES.md](INTEGRACIONES.md).
 
 ## 6. Campañas
 
-Escribir a varios, con límite de ritmo, tope diario y botón de parar: hecha. Falta un envío real.
+Escribir a varios, con límite de ritmo, tope diario y botón de parar: en uso. La del 22-dic retomó a más de cien clientes de uno en uno.
 
-## 7. Respuestas inteligentes y naturales (siguiente etapa; ver VISION.md)
+## 7. Respuestas inteligentes y naturales (ver VISION.md)
 
 | Qué | Estado |
 |---|---|
-| Base de conocimiento editable (tabla + CSV) sacada de los chats reales | Pendiente |
-| Entender con faltas de ortografía: reglas + parecido de texto | Parcial (reglas y normalización) |
-| Averiguar vehículo, presupuesto, forma de pago y si tiene vehículo para parte de pago, venta o compra | Pendiente |
-| Decir una sola vez por quién preguntar al llegar | Pendiente |
-| Apagarse sola en el chat cuando el cliente ya está caliente y avisar al dueño | Pendiente |
-| Si el cliente insiste y el dueño no contesta: mantener sin prometer y volver a avisar | Pendiente |
-| Redacción natural con varias formas y tono del dueño | Parcial |
-| Prueba en vivo: el dueño hace de cliente desde su número y critica | Pendiente |
-| Auditorías periódicas de los chats nuevos para ampliar la base | Pendiente |
+| Recordar lo que el dueño contesta de un vehículo o del negocio, y usarlo con el siguiente | En uso |
+| Entender con faltas de ortografía: reglas, cómo suena y una red propia ([RED.md](RED.md)) | En uso |
+| Averiguar vehículo, presupuesto, forma de pago y si tiene vehículo para parte de pago, venta o compra | En uso |
+| Decir una sola vez por quién preguntar al llegar | En uso |
+| Con el cliente decidido: sigue atendiendo y le avisa al dueño. Antes se callaba; lo cambió el dueño el 22-dic | En uso |
+| Si el cliente insiste y el dueño no contesta: mantener sin prometer y volver a avisar | En uso |
+| Redacción natural con varias formas y tono del dueño | En uso; se afina con cada caso |
+| Prueba en vivo: el dueño hace de cliente desde su número y critica | Hecha el 21-dic |
+| Examen con chats reales, siempre en esta PC, para saber si un cambio mejora o empeora | En uso; se corre antes de instalar |
+| Una nota de 0 a 100 cada cinco días, con la lista de lo que falló | Con datos inventados; la primera de verdad sale el 26-dic |
 
 ## 8. Llegar a la cita (etapa del 21-dic-2026)
 
@@ -103,7 +110,7 @@ Escribir a varios, con límite de ritmo, tope diario y botón de parar: hecha. F
   si el dueño lo dijo).
 - **R3.** Se saluda por el nombre si lo escribió el dueño, o si el que da WhatsApp suena a nombre de persona.
 - **R0. Jamás a varias personas al mismo tiempo.** Es la regla principal del negocio, también en las pruebas. Todo pasa por una
-  cola por número: se termina con una persona antes de empezar con otra, y entre contactos nuevos pasan de 4 a 9 minutos.
+  cola por número: se termina con una persona antes de empezar con otra, y entre contactos nuevos pasan de 2 a 4 minutos (hasta el 22-dic, de 4 a 9).
 - **R4.** El primer contacto es corto: saludo con lo que se sabe, hasta 3 fotos, la ficha y **una** pregunta. Las demás
   fotos van cuando conteste. WhatsApp cuenta cada mensaje a quien no ha respondido. El PDF **nunca va solo**: medido, lo
   contesta 1 de 83; un texto, 10 de 16.
@@ -127,7 +134,7 @@ Escribir a varios, con límite de ritmo, tope diario y botón de parar: hecha. F
 
 **Aprender**
 - **R15.** Cada dato nuevo mejora el motor, y los chats se estudian en esta PC. Lo aprendido manda solo si acierta más con
-  clientes que no vio. A GitHub sube el código; fuera de la PC, nunca un dato personal.
+  clientes que no vio. A GitHub suben el código y los resultados, nunca un chat. Para entrenar, los chats reales pueden ir al Colab del dueño (24-dic).
 - **R16.** Se mide la **intención de compra**, no la cantidad de mensajes: con quien está listo se va directo a la cita; a quien
   solo mira se le pregunta qué necesita y no se le insiste.
 
@@ -139,17 +146,63 @@ Escribir a varios, con límite de ritmo, tope diario y botón de parar: hecha. F
 
 | # | Qué | Estado |
 |---|---|---|
-| 8.1 | Iniciar conversaciones: número, nombre, contexto, vista previa y piloto | En curso |
-| 8.2 | Puntaje de naturalidad y freno (R7, R8) | En curso |
-| 8.3 | Retomar cuando nadie interviene (R9 a R12) | En curso |
-| 8.4 | Medición (R13, R14) | En curso |
-| 8.4b | Seguimiento centralizado, con su propio plan: [SEGUIMIENTO.md](SEGUIMIENTO.md) | En curso |
-| 8.5 | Agenda de citas: entender el día y la hora, confirmar con un toque y recordar | Pendiente |
-| 8.6 | Entrar desde el teléfono por la red privada (Tailscale) | Pendiente |
+| 8.1 | Iniciar conversaciones: número, nombre, contexto, vista previa y piloto | En uso |
+| 8.2 | Puntaje de naturalidad y freno (R7, R8) | En uso |
+| 8.3 | Retomar cuando nadie interviene (R9 a R12) | En uso |
+| 8.4 | Medición (R13, R14) | En uso |
+| 8.4b | Seguimiento centralizado, con su propio plan: [SEGUIMIENTO.md](SEGUIMIENTO.md) | En uso |
+| 8.5 | Agenda de citas: entender el día y la hora, confirmar y recordar | En uso |
+| 8.6 | Entrar desde el teléfono por la red privada (Tailscale), con aplicación propia: [MOVIL.md](MOVIL.md) | Hecha; falta probarla en un teléfono real |
 | 8.7 | Que la galaxia no se coma el procesador (medido: 1,7 núcleos de 2 sin que nadie la mire) | Pendiente |
-| 8.8 | Versión funcional instalada y probada por el dueño | Pendiente |
+| 8.8 | Versión funcional instalada y probada por el dueño | Hecha: contesta sola desde el 22-dic |
 | 8.9 | Rediseño de la capa visual, con teléfono de verdad | Pendiente; no empieza antes de 8.8 |
 | 8.10 | Conectores de Meta (Messenger, Instagram) en Rust, listos para cuando exista la aplicación | Pendiente |
-| 8.11 | Comprensión con red neuronal propia: un modelo de lenguaje entrenado en Colab con los chats **sin datos personales**, que corre en la PC con el mismo motor del oído (`rten`) y mejora con cada mensaje | Pendiente |
-| 8.12 | Que el oído acierte las marcas y modelos con ayuda del catálogo (hoy, 10 de 18) | Pendiente |
-| 8.13 | «Responde todos los mensajes», con vigilancia en vivo (`orbita-servidor vigilar`) | Pendiente; lo decide el dueño |
+| 8.11 | Comprensión con red neuronal propia: un modelo de lenguaje entrenado en Colab con los chats reales (autorizado por el dueño el 24-dic), que corre en la PC con el mismo motor del oído (`rten`) y mejora con cada mensaje | Pendiente: 9.9 a 9.14. Mientras tanto, una [red propia](RED.md) de 1,7 MB que se entrena aquí, en uso |
+| 8.12 | Que el oído acierte las marcas y modelos con ayuda del catálogo | En parte: se buscan también por cómo suenan y se corrigen las que más se oyen mal |
+| 8.13 | «Responde todos los mensajes» | En uso, por decisión del dueño del 22-dic. Quedan fuera los ignorados |
+
+## 9. Enseñarle a actuar sola (etapa del 24-dic-2026)
+
+El dueño fue claro: Órbita acierta porque los casos se repiten, y ante algo nuevo le falta mucho. La meta es que resuelva sola lo que hoy resuelve una persona con
+un poco de contexto.
+
+| # | Qué | Estado |
+|---|---|---|
+| 9.1 | Mirar toda la conversación antes de contestar: no preguntar lo que ya dijo ni repetir lo que se acaba de preguntar | Hecha, con datos inventados |
+| 9.2 | Lecciones con rodeos y variaciones, y un examen ciego que nunca se estudia: [RED.md](RED.md) | Hecha; se sigue ampliando |
+| 9.3 | Conocer el Ecuador: provincias, cantones, parroquias, tiempos y terminales | Hecha, con datos inventados |
+| 9.4 | Leer las capturas de las fichas propias | Hecha, con datos inventados |
+| 9.5 | Simulacro: clientes inventados que conversan de principio a fin con una copia, revisados turno por turno | En curso |
+| 9.6 | Aprender de lo que contesta el dueño: comparar cada respuesta suya con la que habría dado Órbita y proponerle lo que se puede repetir | Pendiente |
+| 9.7 | Elegir qué hacer con lo aprendido de conversaciones enteras (qué funcionó y qué no), no solo entender el mensaje | Pendiente |
+| 9.8 | Instalar solo si el examen independiente pasa del 90 % en **cada** tipo de caso | Regla del dueño |
+
+### Entender y redactar con modelos propios (aprobado por el dueño el 24-dic-2026)
+
+Medido ese día, solo textos: los del dueño desde el teléfono tienen 4 palabras (mediana) y el 80 % son distintos; los de Órbita, 11 palabras y 46 %.
+Pero lo que más falla con conversaciones nuevas es entender, no redactar. Por eso va en este orden.
+
+| # | Qué | Con qué | Estado |
+|---|---|---|---|
+| 9.9 | Dataset de los chats reales, repartido por conversación: ninguna está a la vez en estudio y en examen | Rust (`crates/dataset`) | Hecho el 24-dic |
+| 9.10 | Ajustar un modelo de significado y unirlo a la red de hoy | Python en Colab; en la PC, Rust (`rten`) | Cuaderno listo y ensayado; falta entrenar en Colab |
+| 9.11 | Banco de frases con el estilo del dueño, elegidas sin repetir | Python en Colab; Rust | Pendiente |
+| 9.12 | Verificador: ningún precio, vehículo, día ni promesa que no estuviera en lo decidido | Rust | Pendiente |
+| 9.13 | Redactor en vivo, solo si le gana al banco y ocupa como mucho 1,2 GB | `llama.cpp`, en un proceso aparte | Pendiente |
+| 9.14 | Prueba a ciegas: 60 pares, la respuesta del dueño y la de Órbita | El dueño | Pendiente |
+
+## 10. Lo que se trajo de XChat (revisado el 24-dic-2026)
+
+XChat fue el sistema anterior. Se revisó su código buscando qué servía aquí antes de dejarlo guardado. Lo que ya hace Órbita (etiquetas, respuestas rápidas, varios
+números, catálogo, envíos uno por uno, transcribir audios) no se repite.
+
+| Función | Para qué serviría | Decisión |
+|---|---|---|
+| Programar un mensaje para un día y una hora | «El domingo en la noche te escribo»: que lo pueda dejar listo una persona, no solo Órbita con las visitas | Se adopta |
+| Borrar un mensaje ya enviado | Corregir una respuesta equivocada antes de que confunda al cliente | Se adopta |
+| Nota de 1 a 5 después de atender | Saber qué piensa el cliente, no solo si contestó. Una vez y solo a quien compró o vino | Se adopta, más adelante |
+| Motivo al cerrar una conversación | Aprender por qué no se vendió | Se adopta: alimenta 9.7 |
+| Historial de llamadas | Devolver una llamada perdida con un mensaje | Se estudia |
+| Varias personas atendiendo, por áreas | Un negocio con más de un asesor | Cuando entre el segundo negocio |
+| Tablero por etapas, tareas, avisos internos, cumpleaños, facturación, revendedores | Son de un programa que se alquila a muchas empresas | No se adopta |
+| Constructor de flujos con cajas y flechas, robots de terceros | Órbita decide con reglas, casos y su propia red | No se adopta |

@@ -34,7 +34,7 @@ No hay palabras fijas. Se entiende también por nota de voz.
 
 | Se le dice | Qué hace |
 |---|---|
-| «Ana depositó los 200 de la moto» | Lo da por recibido. Si hay un comprobante esperando, es ese, y al cliente se le confirma |
+| «Ana depositó los 200 de la moto» | Lo da por recibido. Si hay un comprobante esperando, es ese, y al cliente se le confirma. Con el primer pago el vehículo queda reservado también en AutoPublicador |
 | «Ana me dio 400 en efectivo» | Lo registra aparte, sin comprobante |
 | «Ana quedó en 1100 con papeles incluidos por la moto. Dio 300 en transferencia y 400 en efectivo» | Abre el trato que no existía, con su precio y cada pago por su lado. A la transferencia le busca su foto en el chat, aunque sea de hace días |
 | «El comprobante de Ana no sirve» | Lo marca, el trato vuelve a donde estaba y al cliente se le pide otra vez |
@@ -42,9 +42,12 @@ No hay palabras fijas. Se entiende también por nota de voz.
 | «Ana ya firmó el contrato de la reserva», «firmó el de la compra total» | Queda escrito cuál tiene. Con todo pagado, si falta el de la compra, se lo recuerda |
 | «Dile a Ana que la moto aún la están arreglando», «ya está lista la moto de Ana» | No la invita a venir por ella hasta que esté. Al estar lista, se lo avisa |
 | «A Ana le di los papeles» | Queda escrito, y cómo se los dio. No cambia el precio ni entrega el vehículo |
-| «Ya le entregué la moto a Ana» | Entregado, solo si no debe nada. Con los papeles aparte, también tienen que estar pagados. Si no, dice qué falta |
+| «Ya le entregué la moto a Ana» | Entregado, solo si no debe nada. Con los papeles aparte, también tienen que estar pagados. Si no, dice qué falta. En AutoPublicador queda vendido |
 | «Se cayó la venta de la moto», «cancela lo de Ana porque se arrepintió» | El vehículo vuelve a ofrecerse, también en AutoPublicador, y los comprobantes y el historial se conservan |
 | Citar el aviso y contestar «sí» o «no» | Es de ese comprobante |
+
+Lo mismo sin trato: con «se vendió el Sail» o «me reservaron el Corsa» deja de ofrecerse aquí y allá, y «del Sail di que se vendió» marca su
+casillero. Un vehículo reservado ya no se puede vender a nadie más: no se ofrece, no se anuncia y a quien pregunta se le muestran otros.
 
 Aquí «cancelar» es pagar: «Ana ya canceló la reserva» suma un pago, no anula nada. Para anular, «cancela lo de Ana» o «se cayó el trato de Ana».
 

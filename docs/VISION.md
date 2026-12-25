@@ -2,6 +2,9 @@
 
 Lo que el dueño quiere lograr con Órbita (20-dic-2026). Todo lo demás se mide contra esto.
 
+**Cómo leerlo:** se conserva lo que se pidió cada día. Lo que él cambió después está en
+[Lo que fue cambiando](#lo-que-fue-cambiando), y eso manda.
+
 ## El objetivo
 
 Que Órbita converse con cada cliente de WhatsApp de forma **natural, amable y genuina**, nunca robótica, y lo lleve a
@@ -14,6 +17,18 @@ Que Órbita converse con cada cliente de WhatsApp de forma **natural, amable y g
   para que lo haga efectivo o, si está en muy buen estado, que **el patio se lo compre**. Esto es real: así funciona el negocio.
 
 Cuando el cliente ya viene, basta decirle **una vez** por quién preguntar al llegar. No se repite.
+
+## Hacia dónde va (dueño, 24-dic-2026)
+
+Órbita es un **ecosistema para cualquier rubro**. Hoy se alimenta y se perfecciona en la venta de vehículos, con clientes de verdad. Más adelante sale una versión
+para el público: se le pone el rubro y el cerebro ya sabe conversar, negociar, iniciar una charla y llevarla a una cita como se le está enseñando aquí.
+
+- **Lo principal es el cerebro.** Conectar otros programas, el catálogo o la galaxia son partes que lo acompañan.
+- **Pero la base tiene que ser sólida**: si lo que se usa todos los días no está bien, lo demás no se sostiene. Se perfecciona sobre la marcha.
+- **La base es ecuatoriana, a propósito**: cómo se habla aquí, los lugares, los buses, cómo se negocia. A quien la use en otro país se le explica así. No se recorta
+  nada por querer que sirva a todos desde ya.
+- **Todo aprende y se guarda en la PC del negocio.** Cuando sea otro rubro, se separa lo que es de todos (cómo se conversa) de lo que es de cada uno (qué vende).
+- **También se perfecciona la forma de perfeccionar**: exámenes, simulacros y auditorías cambian con cada caso.
 
 ## Misión (propuesta, 21-dic-2026; la aprueba el dueño)
 
@@ -82,7 +97,7 @@ Por etapas, siempre con el dueño en control:
   | Está molesto | Nada: es de una persona | — |
 
   Si el dueño vuelve a escribir, Órbita se aparta. Con «Apagadas aquí» no se mete nunca. Cuando ya ayudó, sigue la conversación.
-- **Se aprende y se actualiza** con cada conversación. En esta PC, con los chats completos; fuera de ella, nada personal.
+- **Se aprende y se actualiza** con cada conversación. Con los chats reales, en esta PC y en el Colab del dueño (24-dic); al repositorio, solo código y resultados.
 
 ## Lo que no cambia
 
@@ -104,6 +119,26 @@ Por etapas, siempre con el dueño en control:
 - Trato de «tú» en todo; nunca prometer lo que no hay (un video que no existe).
 - Los datos reales de las conversaciones se analizan en esta PC y no entran al repositorio. La base de conocimiento
   en Git lleva frases de ejemplo anónimas, nunca mensajes de clientes con sus datos.
+
+## Lo que fue cambiando
+
+| Antes | Ahora | Desde |
+|---|---|---|
+| Trato de «tú» en todo | De **usted** por defecto. Si el cliente tutea, de tú, y no se vuelve atrás | 23-dic |
+| Con el cliente decidido se apagaba sola y esperaba al dueño | Sigue atendiendo hasta la cita y le avisa. Él entra cuando quiere, y ella se aparta | 22-dic |
+| El dueño confirmaba cada cita | La confirma sola, la recuerda la víspera y ese día, y avisa si ese día no se atiende | 22-dic |
+| Al cliente, nunca «vendido» | «Reservado», salvo que el dueño marque en ese carro que se puede decir | 23-dic |
+| Nunca prometer un video | Se le dice que sí, se le recuerda al dueño a los veinte minutos, y no se cumple con otra cosa | 23 y 24-dic |
+| No se hablaba de dinero ni de cuentas | Pasa la cuenta y lleva reservas, abonos y papeles. Que el pago llegó lo dice siempre el dueño ([TRATOS.md](TRATOS.md)) | 23-dic |
+| Un reservado se podía seguir mostrando | No se ofrece ni se comparte: ya no se le vende a nadie más | 24-dic |
+| A quien insistía en el precio se le terminaba diciendo el mínimo | Una sola rebaja por chat. Después, «hagamos un valor final acá en el patio» | 24-dic |
+| «Ya compró» era un solo motivo, y apartaba para siempre | Quien compró en otro lado no se molesta más. Quien nos compró es cliente: se le puede ofrecer otro | 24-dic |
+| A quien se callaba se le insistía hasta tres veces | Dos seguidas como mucho, y ninguna si fuimos nosotros los que volvimos a escribirle | 24-dic |
+| Se probaba la frase tal como llegó | La frase y sus parientes: mal escrita, con otras palabras, con «mijo», como sale de un audio | 24-dic |
+
+**Lo que pidió el 24-dic.** Que se perfeccione sola con los chats que llegan, sin dañar lo que ya estaba bien: cada caso aprobado conserva su
+prueba. Y que el ejemplo sea él: cada vez que contesta a mano, eso es un caso completo —qué pasaba, qué dijo el cliente y qué le respondió— para
+comparar con lo que habría dicho Órbita.
 
 ## Base de casos: la memoria del asistente (pedido del dueño, 21-dic-2026)
 
@@ -129,5 +164,5 @@ con datos del catálogo y la cuenta. Sin caso claro → no inventa: llama al due
 **Cómo crece:** la primera carga sale de los 145 chats reales analizados; cada prueba del dueño, cada auditoría y cada
 corrección agrega o ajusta casos. Lo que el dueño contesta a mano en un caso por resolver se propone como caso nuevo.
 
-**Cierre:** cuando el cliente ya está listo para la cita (eligió vehículo, sabe cómo paga y quiere ir), el chat se apaga
-solo, se avisa al dueño y él confirma la cita.
+**Cierre** (como se pensó el 21-dic; desde el 22 sigue sola, ver arriba)**:** cuando el cliente ya está listo para la cita (eligió vehículo, sabe
+cómo paga y quiere ir), el chat se apaga solo, se avisa al dueño y él confirma la cita.
