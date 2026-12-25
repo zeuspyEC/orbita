@@ -67,6 +67,7 @@ Intel HD 620, se detiene cuando no se ve y respeta «reducir movimiento».
 | `crates/whatsapp` | Traduce WhatsApp al modelo común |
 | `crates/intenciones` | Qué pide un cliente, por reglas. Solo lee texto |
 | `crates/red` | La red neuronal que entiende lo mal escrito |
+| `crates/significado` | Lee por lo que significa, con un modelo ajustado a los chats del negocio. El modelo es privado y opcional |
 | `crates/dataset` | Arma, con las charlas del negocio, lo que se estudia y lo que se examina. El resultado es privado |
 | `crates/vista` | Lee capturas de pantalla con el lector de Windows |
 | `crates/voz` | Notas de voz a texto. Un programa aparte, que solo ocupa memoria mientras escucha |

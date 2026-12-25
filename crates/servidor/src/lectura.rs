@@ -3,11 +3,12 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use orbita_intenciones::cuando::cuando;
 use orbita_intenciones::{Intencion, detectar, normalizar};
 use orbita_red::{Red, con_lecciones, en_uso};
+use orbita_significado::Lector;
 
 use crate::flujos::{Contestacion, Situacion, dudar, frase, omitir, ya_escrita};
 use crate::promesas;
@@ -22,7 +23,10 @@ const LECCIONES: f32 = 0.7;
 /// Lo más probable de un mensaje. Si nombra un día, «viene», «ese día» y «sí» contestan lo mismo, y su certeza se suma: repartida entre las
 /// tres, un «ya mi bro mañana estare por ahi» se quedó sin entender (un cliente real, 22-dic).
 fn leer_entero(red: &Red, t: &str) -> Option<(String, f32)> {
-    let v = red.leer(t);
+    lo_mas(&red.leer(t), t)
+}
+
+fn lo_mas(v: &[(&str, f32)], t: &str) -> Option<(String, f32)> {
     let mas = v.first().map(|x| (x.0.to_owned(), x.1))?;
     if cuando(&normalizar(t), 0).is_some_and(|c| c.dia.is_some()) {
         let viene: f32 = v.iter().filter(|x| matches!(x.0, "visita" | "dia" | "si")).map(|x| x.1).sum();
@@ -62,6 +66,78 @@ fn lo_que_mas(red: &Arc<Red>, t: &str) -> Option<(String, f32)> {
     })
 }
 
+/// Cuánto pesa cada lector: la red de siempre, la de las lecciones y el modelo de significado. Elegido con 386 mensajes reales de estudio, contestados por
+/// modelos que no los habían visto; el examen se miró después (`docs/RED.md`).
+const PESOS: [f32; 3] = [1.0, 1.0, 2.0];
+/// Desde qué certeza de los tres juntos se afirma, y desde cuál se pregunta. No se comparan con las de una red sola: tres lectores que discrepan se
+/// restan certeza, y por eso juntos se equivocan menos con números más bajos.
+const JUNTOS_SEGURA: f32 = 0.55;
+const JUNTOS_QUIZA: f32 = 0.4;
+
+/// La certeza de los tres juntos, dicha en la escala de siempre (`QUIZA` y `SEGURA`).
+fn en_la_escala(p: f32) -> f32 {
+    if p < JUNTOS_QUIZA {
+        p / JUNTOS_QUIZA * QUIZA
+    } else if p < JUNTOS_SEGURA {
+        QUIZA + (p - JUNTOS_QUIZA) / (JUNTOS_SEGURA - JUNTOS_QUIZA) * (SEGURA - QUIZA)
+    } else {
+        SEGURA + (p - JUNTOS_SEGURA) / (1.0 - JUNTOS_SEGURA) * (1.0 - SEGURA)
+    }
+}
+
+/// Los tres juntos, del tema más al menos probable. Cada uno se equivoca en cosas distintas: las redes miran cómo está escrito; el modelo, qué significa.
+fn unir<'a>(tres: [&[(&'a str, f32)]; 3]) -> Vec<(&'a str, f32)> {
+    let mut suma: HashMap<&str, f32> = HashMap::new();
+    for (v, peso) in tres.iter().zip(PESOS) {
+        for (tema, p) in *v {
+            *suma.entry(*tema).or_default() += p * peso / PESOS.iter().sum::<f32>();
+        }
+    }
+    let mut v: Vec<(&str, f32)> = suma.into_iter().collect();
+    v.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(b.0)));
+    v
+}
+
+fn leer_juntos(l: &Lector, una: &Red, t: &str) -> Option<(String, f32)> {
+    let de_siempre = una.leer(t);
+    let sola = lo_mas(&de_siempre, t);
+    // Segura la red de siempre, manda ella: así lo nuevo no daña lo que ya se hacía bien, y no hace falta leer dos veces más.
+    if sola.as_ref().is_some_and(|x| x.1 >= SEGURA) {
+        return sola;
+    }
+    match l.leer(t) {
+        Ok(significa) => lo_mas(&unir([&de_siempre, &con_lecciones().leer(t), &significa]), t).map(|x| (x.0, en_la_escala(x.1.min(1.0)))),
+        // Contesta la red de siempre: peor que los tres, pero nunca callada.
+        Err(e) => {
+            eprintln!("lectura: el modelo de significado falló: {e}");
+            sola
+        }
+    }
+}
+
+/// Con qué lectores se leyó, y lo leído.
+type Juntos = Option<(Arc<Lector>, Arc<Red>, HashMap<String, Option<(String, f32)>>)>;
+
+/// Lo mismo, sin leer dos veces y para todos los hilos: el modelo tarda unas treinta milésimas.
+fn juntos(l: &Arc<Lector>, t: &str) -> Option<(String, f32)> {
+    const MENSAJES: usize = 2000;
+    static LEIDOS: Mutex<Juntos> = Mutex::new(None);
+    let una = en_uso();
+    let mismos = |x: &(Arc<Lector>, Arc<Red>, HashMap<_, _>)| Arc::ptr_eq(&x.0, l) && Arc::ptr_eq(&x.1, &una);
+    if let Some(x) = LEIDOS.lock().unwrap_or_else(PoisonError::into_inner).as_ref().filter(|x| mismos(x)).and_then(|x| x.2.get(t)) {
+        return x.clone();
+    }
+    let x = leer_juntos(l, &una, t);
+    let mut leidos = LEIDOS.lock().unwrap_or_else(PoisonError::into_inner);
+    if !leidos.as_ref().is_some_and(|x| mismos(x) && x.2.len() < MENSAJES) {
+        *leidos = Some((l.clone(), una, HashMap::new()));
+    }
+    if let Some(v) = leidos.as_mut() {
+        v.2.insert(t.to_owned(), x.clone());
+    }
+    x
+}
+
 /// Puede que diga que viene. Solo alcanza si se le acaba de invitar.
 pub(crate) fn quiza_viene(textos: &[&str]) -> bool {
     tema(textos).is_some_and(|x| matches!(x.0.as_str(), "visita" | "dia") && x.1 >= QUIZA)
@@ -79,21 +155,30 @@ const DE_LECCIONES: [&str; 29] = [
 /// El tema y qué tan segura está. La red de siempre manda; la de las lecciones solo llena lo que aquella no entiende, para no dañar lo que ya hacía bien
 /// (dueño, 24-dic).
 pub(crate) fn tema(textos: &[&str]) -> Option<(String, f32)> {
-    let antes = segun(&en_uso(), textos);
+    if let Some(l) = orbita_significado::en_uso() {
+        return segun(|t| juntos(&l, t), textos);
+    }
+    let red = en_uso();
+    let antes = segun(|t| lo_que_mas(&red, t), textos);
     if antes.as_ref().is_some_and(|x| x.1 >= QUIZA) {
         return antes;
     }
-    segun(&con_lecciones(), textos).filter(|x| x.1 >= LECCIONES && !DE_LECCIONES.contains(&x.0.as_str())).or(antes)
+    de_las_lecciones(textos).filter(|x| x.1 >= LECCIONES && !DE_LECCIONES.contains(&x.0.as_str())).or(antes)
 }
 
-/// Lo que entiende esa red. Varios mensajes seguidos se leen juntos y por separado: manda el más claro.
-fn segun(red: &Arc<Red>, textos: &[&str]) -> Option<(String, f32)> {
+fn de_las_lecciones(textos: &[&str]) -> Option<(String, f32)> {
+    let red = con_lecciones();
+    segun(|t| lo_que_mas(&red, t), textos)
+}
+
+/// Lo que entiende quien lee. Varios mensajes seguidos se leen juntos y por separado: manda el más claro.
+fn segun(lee_uno: impl Fn(&str) -> Option<(String, f32)>, textos: &[&str]) -> Option<(String, f32)> {
     // El saludo que lo acompaña no dice qué pide.
     let textos: Vec<&str> = textos.iter().copied().filter(|t| detectar(t).is_empty() || detectar(t).iter().any(|i| !i.es_social())).collect();
     let junto = textos.join(" ");
     let mut lee: Vec<&str> = if textos.len() > 1 { textos.clone() } else { vec![] };
     lee.push(&junto);
-    let leidos = lee.iter().filter(|t| t.chars().filter(|c| c.is_alphanumeric()).count() >= 3).filter_map(|t| lo_que_mas(red, t));
+    let leidos = lee.iter().filter(|t| t.chars().filter(|c| c.is_alphanumeric()).count() >= 3).filter_map(|t| lee_uno(t));
     // «Nada» en uno de ellos no tapa lo que pide el otro.
     let v: Vec<(String, f32)> = leidos.collect();
     let pide = v.iter().filter(|x| x.0 != "nada").max_by(|a, b| a.1.total_cmp(&b.1)).filter(|x| x.1 >= QUIZA);
@@ -111,8 +196,8 @@ pub(crate) fn intencion(textos: &[&str]) -> Option<Intencion> {
 
 /// Está segura de que dice eso, que no es una intención de las reglas: «aplaza», «avisa», «reserva».
 pub(crate) fn dice(textos: &[&str], que: &str) -> bool {
-    if DE_LECCIONES.contains(&que) {
-        return segun(&con_lecciones(), textos).is_some_and(|x| x.0 == que && x.1 >= SEGURA);
+    if DE_LECCIONES.contains(&que) && orbita_significado::en_uso().is_none() {
+        return de_las_lecciones(textos).is_some_and(|x| x.0 == que && x.1 >= SEGURA);
     }
     segura(textos).as_deref() == Some(que)
 }
@@ -165,6 +250,24 @@ mod pruebas {
             assert!(v.0 == es && v.1 >= QUIZA, "{t}: {v:?}");
         }
         assert_eq!(tema(&["?"]), None);
+    }
+
+    #[test]
+    fn la_escala_respeta_el_orden_y_los_limites() {
+        assert_eq!((en_la_escala(0.0), en_la_escala(1.0)), (0.0, 1.0));
+        assert!((en_la_escala(JUNTOS_QUIZA) - QUIZA).abs() < 1e-6 && (en_la_escala(JUNTOS_SEGURA) - SEGURA).abs() < 1e-6);
+        assert!(en_la_escala(JUNTOS_QUIZA - 0.001) < QUIZA && en_la_escala(JUNTOS_SEGURA - 0.001) < SEGURA);
+        assert!((0..100).all(|i| en_la_escala(i as f32 / 100.0) < en_la_escala((i + 1) as f32 / 100.0)));
+    }
+
+    #[test]
+    fn juntos_gana_lo_que_ven_varios_y_pesa_mas_el_significado() {
+        let v = unir([&[("precio", 0.5), ("fotos", 0.3)], &[("fotos", 0.4)], &[("fotos", 0.6), ("visita", 0.4)]]);
+        assert_eq!(v[0].0, "fotos");
+        assert!((v[0].1 - (0.3 + 0.4 + 2.0 * 0.6) / 4.0).abs() < 1e-6);
+        // Un tema que solo conoce uno de los tres también cuenta.
+        assert!(v.iter().any(|x| x.0 == "visita" && (x.1 - 0.2).abs() < 1e-6));
+        assert!(unir([&[], &[], &[]]).is_empty());
     }
 
     #[test]

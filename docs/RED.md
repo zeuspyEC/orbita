@@ -84,10 +84,58 @@ bash compilar.sh run -p orbita-dataset -- CARPETA --nunca EXAMEN.json
 
 `entrenamiento/entender.ipynb` ajusta un modelo de significado (`multilingual-e5-small`) y devuelve el modelo en 8 bits y sus notas. Lo escribe
 `cuaderno.py`; `empacar_entender.py` arma el zip que se le sube, con 386 mensajes reales para estudiar y 201 para examinar, de charlas distintas.
-Compara entrenar con y sin los mensajes reales, tres veces cada uno, y dice también cuánto sacaría **quien contesta siempre el mismo tema sin leer**: 25 %
-en los reales y 46 % en los difíciles. Una nota que no supere eso con holgura no vale.
+Dice también cuánto sacaría **quien contesta siempre el mismo tema sin leer**: 25 % en los reales y 46 % en los difíciles. Una nota que no supere eso con
+holgura no vale.
 
-Ensayado entero en esta PC con un modelo diminuto, que solo prueba que el cuaderno funciona. El entrenamiento de verdad está por hacerse.
+## Tres lectores juntos (25-dic-2026)
+
+Se entrenó de verdad en Colab, con una GPU T4 y los chats reales. Dos rondas.
+
+**Lo que enseñan los chats reales.** La misma receta, tres veces con ellos y tres sin ellos (primera opción acertada, promedio):
+
+| | 201 mensajes reales que nunca vio | 199 difíciles que nunca vio |
+|---|---:|---:|
+| Solo con las frases escritas a mano | 56,0 % | 59,5 % |
+| **Con 386 mensajes reales además** | **67,5 %** | **61,6 %** |
+
+**Estudiar más no lo mejora.** Con 6, 12 y 24 vueltas acierta 71,2 %, 70,7 % y 71,0 % de los mensajes de estudio, contestados por modelos que no los habían
+visto, y con más vueltas se cree seguro de lo que no sabe. El límite son los ejemplos, no el tiempo.
+
+**Solo, pierde contra la red de siempre; juntos, ganan los dos.** Se equivocan en cosas distintas: las redes miran cómo está escrito, el modelo, qué significa.
+La red de siempre manda si está segura (0,8). Si no, se promedian los tres, con el modelo pesando doble; se afirma desde 0,55 y se pregunta desde 0,4.
+Todo eso se eligió con los mensajes de estudio:
+
+| 386 mensajes de estudio | Afirma bien | Afirma mal | Afirma o pregunta bien | Afirma o pregunta mal |
+|---|---:|---:|---:|---:|
+| Las dos redes de hoy | 136 | 6 | 209 | 34 |
+| **Con el modelo de significado** | **174** | 7 | **216** | **14** |
+
+Y en los exámenes, que se miraron después de escoger cuánto pesa cada uno, primera opción acertada:
+
+| | Las dos redes | El modelo solo | **Los tres** |
+|---|---:|---:|---:|
+| Mensajes reales (201) | 155 | 129 | **163** |
+| Difíciles (199) | 123 | 124 | **158** |
+| Temas que casi nadie pregunta (51) | 6 | 22 | **19** |
+
+Que mande la red segura, y preguntar desde 0,4 y no desde 0,35, se decidió después de ver fallar tres casos del examen de Órbita completa; los números para
+escogerlo salieron otra vez de los mensajes de estudio. Lo que cambia en Órbita completa está en [RESULTADOS.md](RESULTADOS.md): menos que aquí, porque las
+reglas ya resuelven lo común.
+
+**En la PC** lo lee `crates/significado`, en Rust y sin Python: parte las palabras y corre el modelo con `rten`. `entrenamiento/preparar.py` le quita las piezas de
+otros alfabetos (de 250.002 quedan 90.281) y pasa de 113 a 54 MB. Un mensaje, unas 30 milésimas con la PC ocupada, y se lee una sola vez. Vive en
+`cerebro/significado`, al lado de los archivos. **No está en el repositorio porque aprendió de chats reales.** Si falta o falla, se lee con las redes de siempre.
+
+**Lo que no hace bien todavía.** Préstamos, pagos atrasados y otras cosas que debe ver una persona: solo hay ocho ejemplos reales. El modelo empieza a
+reconocerlos, pero sin la certeza necesaria. Es lo primero que hay que enseñarle en la ronda siguiente.
+
+### Una ronda nueva, cuando haya más chats
+
+1. `orbita-dataset` y `empacar_entender.py` arman `entender.zip`. Las conversaciones de examen siguen siendo las mismas: ninguna se estudia.
+2. En Colab, `entender.ipynb` con GPU T4. Devuelve `entender-listo.zip`.
+3. `preparar.py entender-listo.zip CARPETA`, fuera del repositorio.
+4. Órbita con `ORBITA_SIGNIFICADO=CARPETA` contra una copia de la base: el examen real y el simulacro, comparados caso por caso.
+5. Solo si no daña ninguno, la carpeta pasa a `cerebro/significado`.
 
 ## Cómo aprende en cada negocio
 

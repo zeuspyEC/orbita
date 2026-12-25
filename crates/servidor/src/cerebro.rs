@@ -52,6 +52,7 @@ pub struct Vuelta {
 pub async fn mantener(base: PgPool, c: Carpetas) {
     let arranque = motor::ahora();
     usar_la_propia(&c);
+    usar_significado(&c);
     tokio::time::sleep(Duration::from_secs(20)).await;
     if let Err(e) = lo_de_antes(&base).await {
         eprintln!("cerebro: {e}");
@@ -508,6 +509,19 @@ fn usar_la_propia(c: &Carpetas) {
     if let Some(r) = propia {
         println!("cerebro: uso la red que aprendió aquí");
         orbita_red::usar(Some(Arc::new(r)));
+    }
+}
+
+/// El modelo que entiende por significado, si en esta PC hay uno: `cerebro/significado`, al lado de los archivos. Sin él, o si está a medias, se lee como siempre.
+pub fn usar_significado(c: &Carpetas) {
+    let d = std::env::var_os("ORBITA_SIGNIFICADO").map(PathBuf::from).or_else(|| carpeta(c).map(|d| d.join("significado")));
+    let Some(d) = d.filter(|d| d.is_dir()) else { return };
+    match orbita_significado::Lector::abrir(&d) {
+        Ok(l) => {
+            println!("cerebro: leo también con el modelo de significado");
+            orbita_significado::usar(Some(Arc::new(l)));
+        }
+        Err(e) => eprintln!("cerebro: el modelo de significado no abre: {e}"),
     }
 }
 

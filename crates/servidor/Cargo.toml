@@ -11,6 +11,7 @@ description = "Servidor de Órbita: sesiones, bandeja y tiempo real"
 orbita-datos = { path = "../datos" }
 orbita-intenciones = { path = "../intenciones" }
 orbita-red = { path = "../red" }
+orbita-significado = { path = "../significado" }
 orbita-vista = { path = "../vista" }
 argon2 = "0.6"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }

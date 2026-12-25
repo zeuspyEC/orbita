@@ -11,14 +11,14 @@ Ajusta un modelo pequeño de significado con las frases del repositorio y con me
 2. Entorno de ejecución → **Ejecutar todas**. Cuando lo pida, sube `entender.zip`.
 3. Al final se descarga `entender-listo.zip`. Los mensajes no salen de este Colab: ese archivo lleva el modelo y los números.'''),
 (C, '''!pip -q install onnx onnxruntime onnxscript
-import collections, io, json, random, re, time, unicodedata, zipfile
+import collections, io, json, os, random, re, time, unicodedata, zipfile, zlib
 import numpy as np, torch
 from google.colab import files
 assert torch.cuda.is_available(), 'Falta la GPU: Entorno de ejecución → Cambiar tipo → GPU T4'
-z = zipfile.ZipFile(io.BytesIO(next(iter(files.upload().values()))))
+z = zipfile.ZipFile('entender.zip' if os.path.exists('entender.zip') else io.BytesIO(next(iter(files.upload().values()))))
 print(z.namelist())'''),
 (C, '''MODELO = 'intfloat/multilingual-e5-small'
-VUELTAS, LOTE, LARGO, SEMILLAS = 6, 32, 64, (1, 2, 3)   # Fijados antes de ver el examen.
+VUELTAS, LOTE, LARGO, SEMILLAS = (6, 12, 24), 32, 64, (1, 2, 3)   # Cuántas vueltas, se elige más abajo sin mirar el examen.
 
 def secciones(texto):
     tema = None
@@ -53,14 +53,13 @@ def descuidada(t, a):
     if len(p) > 4 and a.random() < .1: p.pop(a.randrange(len(p)))
     return ' '.join(p)
 
-def ejemplos(con_reales, a):
+def ejemplos(reales, a):
     v = []
     for t, l in frases:
         for _ in range(2 if '{' in l else 1):
             s = re.sub(r'\\{(\\w+)\\}', lambda m: a.choice(LLENA.get(m[1], ['ese'])), l)
             v += [(s, [t]), (descuidada(s, a), [t])]
-    if con_reales:
-        for x in estudio: v += [(x['t'], x['e'])] + [(descuidada(x['t'], a), x['e']) for _ in range(3)]
+    for x in reales: v += [(x['t'], x['e'])] + [(descuidada(x['t'], a), x['e']) for _ in range(3)]
     a.shuffle(v)
     return v'''),
 (C, '''from transformers import AutoModel, AutoTokenizer, get_linear_schedule_with_warmup
@@ -80,17 +79,18 @@ def fichas(v):
     e = tok(['query: ' + t.lower() for t in v], padding=True, truncation=True, max_length=LARGO, return_tensors='pt')
     return e['input_ids'], e['attention_mask']
 
-def entrenar(con_reales, semilla):
+def entrenar(reales, semilla, vueltas):
     random.seed(semilla); torch.manual_seed(semilla)
-    v, m = ejemplos(con_reales, random.Random(semilla)), Lector().cuda()
+    a = random.Random(semilla); v, m = ejemplos(reales, a), Lector().cuda()
     cuantos = collections.Counter(e for _, es in v for e in es)
     peso = torch.tensor([1 / max(cuantos[t], 1) ** .5 for t in temas]).cuda(); peso /= peso.mean()
     o = torch.optim.AdamW([{'params': m.base.parameters(), 'lr': 3e-5}, {'params': m.sale.parameters(), 'lr': 1e-3}], weight_decay=.01)
-    pasos = VUELTAS * -(-len(v) // LOTE)
+    pasos = vueltas * -(-len(v) // LOTE)
     s = get_linear_schedule_with_warmup(o, pasos // 10, pasos)
     m.train()
-    for vuelta in range(VUELTAS):
-        random.shuffle(v); suma = 0.
+    for vuelta in range(vueltas):
+        if vuelta: v = ejemplos(reales, a)   # Cada vuelta, con otras faltas de ortografía y otros carros.
+        suma = 0.
         for i in range(0, len(v), LOTE):
             lote = v[i:i + LOTE]; ids, mas = fichas([t for t, _ in lote])
             y = torch.zeros(len(lote), len(temas)).cuda()
@@ -101,7 +101,7 @@ def entrenar(con_reales, semilla):
             w = (y * peso).sum(-1) / y.sum(-1); perdida = (falta * w).sum() / w.sum()
             escala.scale(perdida).backward(); escala.unscale_(o); torch.nn.utils.clip_grad_norm_(m.parameters(), 1.)
             escala.step(o); escala.update(); o.zero_grad(); s.step(); suma += perdida.item() * len(lote)
-        print(f'   vuelta {vuelta + 1}: {suma / len(v):.3f}')
+    print(f'   {vueltas} vueltas, pérdida final {suma / len(v):.3f}')
     return m.eval()
 
 escala = torch.amp.GradScaler('cuda')
@@ -125,26 +125,35 @@ EXAMENES = {'reales': examen, 'reales-dificiles': [x for x in examen if x['dific
 # Lo que sacaría quien contesta siempre el mismo tema, sin leer: por debajo de esto una nota no vale nada.
 sin_leer = {n: max(round(100 * float(np.mean([any(vale(e, t) for e in x['e']) for x in v])), 1) for t in temas) for n, v in EXAMENES.items()}
 print('sin leer:', sin_leer)'''),
-(C, '''# Con y sin los mensajes reales: así se ve cuánto enseñan. La prueba se repite con tres semillas para no creerle a la suerte.
+(C, '''# Cuántas vueltas conviene estudiar se decide aquí, partiendo en tres los mensajes de estudio: cada parte la contesta un modelo que no la vio. El examen no se toca.
+def parte(x): return zlib.crc32(limpio(x['t']).encode()) % 3
+apartados = {}
+for vueltas in VUELTAS:
+    p = np.zeros((len(estudio), len(temas)))
+    for k in range(3):
+        t0 = time.time(); m = entrenar([x for x in estudio if parte(x) != k], 10 + k, vueltas)
+        suyos = [i for i, x in enumerate(estudio) if parte(x) == k]
+        p[suyos] = leer_con(m, [estudio[i]['t'] for i in suyos]); del m; torch.cuda.empty_cache()
+    apartados[vueltas] = p; print(vueltas, 'vueltas:', nota(p, estudio), round(time.time() - t0), 's')
+mejor = max(VUELTAS, key=lambda n: nota(apartados[n], estudio)['bien'])
+print('se estudia', mejor, 'vueltas')'''),
+(C, '''# Ahora sí: con todos los mensajes de estudio, tres veces para no creerle a la suerte, y recién entonces el examen.
 notas, elegido = [], None
-for con_reales in (False, True):
-    for semilla in SEMILLAS:
-        t0 = time.time(); print('con reales' if con_reales else 'solo frases', '· semilla', semilla)
-        m = entrenar(con_reales, semilla)
-        r = {n: nota(leer_con(m, [x['t'] for x in v]), v) for n, v in EXAMENES.items()}
-        notas.append({'con_reales': con_reales, 'semilla': semilla, 'segundos': round(time.time() - t0), 'notas': r})
-        print('  ', {n: x['por_ciento'] for n, x in r.items()})
-        # Se guarda siempre el de la primera semilla con reales, no el que mejor salió en el examen.
-        if con_reales and semilla == SEMILLAS[0]: elegido = m.cpu()
-        del m; torch.cuda.empty_cache()
-for c in (False, True):
-    print('con reales ' if c else 'solo frases', {n: round(float(np.mean([x['notas'][n]['por_ciento'] for x in notas if x['con_reales'] == c])), 1) for n in EXAMENES})'''),
+for semilla in SEMILLAS:
+    m = entrenar(estudio, semilla, mejor)
+    r = {n: nota(leer_con(m, [x['t'] for x in v]), v) for n, v in EXAMENES.items()}
+    notas.append({'semilla': semilla, 'notas': r}); print(semilla, {n: x['por_ciento'] for n, x in r.items()})
+    # Se guarda siempre el de la primera semilla, no el que mejor salió en el examen.
+    if elegido is None: elegido = m.cpu()
+    del m; torch.cuda.empty_cache()
+print({n: round(float(np.mean([x['notas'][n]['por_ciento'] for x in notas])), 1) for n in EXAMENES})'''),
 (C, '''from onnxruntime.quantization import QuantType, quantize_dynamic
 import onnxruntime as ort
 ids, mas = fichas(['tiene el sail', 'dónde están ubicados?'])
 eje = {0: 'n', 1: 'largo'}
 torch.onnx.export(elegido.float(), (ids, mas), 'entero.onnx', input_names=['input_ids', 'attention_mask'], output_names=['temas'], dynamic_axes={'input_ids': eje, 'attention_mask': eje, 'temas': {0: 'n'}}, opset_version=17, dynamo=False)
-quantize_dynamic('entero.onnx', 'entender.onnx', weight_type=QuantType.QInt8)
+# «reduce_range»: el procesador de la PC no tiene VNNI, y sin esto los 8 bits se desbordan.
+quantize_dynamic('entero.onnx', 'entender.onnx', weight_type=QuantType.QInt8, per_channel=True, reduce_range=True)
 
 def con_onnx(ruta, v):
     s, p = ort.InferenceSession(ruta, providers=['CPUExecutionProvider']), []
@@ -159,7 +168,9 @@ for r, x in exportado.items(): print(r, {n: y['por_ciento'] for n, y in x.items(
 with zipfile.ZipFile('entender-listo.zip', 'w', zipfile.ZIP_DEFLATED) as s:
     s.write('entender.onnx'); s.write('fichas/tokenizer.json', 'tokenizer.json')
     s.writestr('temas.json', json.dumps(temas, ensure_ascii=False))
-    s.writestr('notas.json', json.dumps({'modelo': MODELO, 'vueltas': VUELTAS, 'sin_leer': sin_leer, 'entrenamientos': notas, 'exportado': exportado}, ensure_ascii=False, indent=1))
+    # Lo que contestó de cada mensaje de estudio sin haberlo visto, solo en números: para decidir en la PC cómo se une a la red de siempre.
+    s.writestr('apartados.json', json.dumps({n: np.round(p, 4).tolist() for n, p in apartados.items()}))
+    s.writestr('notas.json', json.dumps({'modelo': MODELO, 'vueltas': mejor, 'apartados': {n: nota(p, estudio) for n, p in apartados.items()}, 'sin_leer': sin_leer, 'entrenamientos': notas, 'exportado': exportado}, ensure_ascii=False, indent=1))
 files.download('entender-listo.zip')'''),
 ]
 for tipo, t in CELDAS:

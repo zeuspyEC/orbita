@@ -37,6 +37,7 @@ Configuración (variables de entorno):
   ORBITA_ARCHIVOS  Carpeta de fotos, audios y documentos, la misma del conector
   ORBITA_SECRETOS  Carpeta de las claves de otros servicios
   ORBITA_VOZ       Carpeta del modelo que escucha las notas de voz (se descarga desde la pantalla)
+  ORBITA_SIGNIFICADO  Carpeta del modelo que entiende por significado (si no se indica, `cerebro/significado` al lado de los archivos)
   ORBITA_HTTPS     1 si se publica detrás de HTTPS";
 
 #[tokio::main]

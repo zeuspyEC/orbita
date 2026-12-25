@@ -185,7 +185,7 @@ Pero lo que más falla con conversaciones nuevas es entender, no redactar. Por e
 | # | Qué | Con qué | Estado |
 |---|---|---|---|
 | 9.9 | Dataset de los chats reales, repartido por conversación: ninguna está a la vez en estudio y en examen | Rust (`crates/dataset`) | Hecho el 24-dic |
-| 9.10 | Ajustar un modelo de significado y unirlo a la red de hoy | Python en Colab; en la PC, Rust (`rten`) | Cuaderno listo y ensayado; falta entrenar en Colab |
+| 9.10 | Ajustar un modelo de significado y unirlo a la red de hoy | Python en Colab; en la PC, Rust (`rten`) | Hecho el 25-dic: entrenado con los chats reales y unido a la red ([RED.md](RED.md)). Sin instalar: un caso real salió peor |
 | 9.11 | Banco de frases con el estilo del dueño, elegidas sin repetir | Python en Colab; Rust | Pendiente |
 | 9.12 | Verificador: ningún precio, vehículo, día ni promesa que no estuviera en lo decidido | Rust | Pendiente |
 | 9.13 | Redactor en vivo, solo si le gana al banco y ocupa como mucho 1,2 GB | `llama.cpp`, en un proceso aparte | Pendiente |

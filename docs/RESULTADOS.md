@@ -25,6 +25,13 @@ caso que estaba bien sale mal:** se comparan uno por uno, no solo el total.
 | 23-dic, 19:03 | 207 (94 %) | 115 (91 %) | 8 | 92 % |
 | 24-dic, 9:52 (0.2.0) | 207 (94 %) | 115 (91 %) | 8 | 92 % |
 
+| 25-dic, 7:40 (0.2.0, las redes de siempre) | 205 (93 %) | 114 (90 %) | 11 | 92 % |
+| 25-dic (0.2.0, con el modelo de significado) | 204 (93 %) | **115 (91 %)** | 12 | 92 % |
+
+El 25-dic se corrieron las dos con la misma copia de la base. El total es igual, 319 de 346: el modelo gana un caso (un cobro ajeno que ahora pasa a una persona)
+y pierde otro (una pregunta de frenos sin decir de qué carro: pregunta cuál, y el examen esperaba a una persona). **Con la regla de no dañar ninguno, todavía no se
+instala.** De los tres que se perdieron desde el 24-dic, al menos uno es una falla real: a quien avisa que no puede pagar hasta fin de mes le pregunta qué carro busca.
+
 Las dos caídas del 23-dic son reglas nuevas que hacían contestar donde tocaba callar o llamar a una persona. El examen las vio en minutos y se
 corrigieron. Del 209 al 207 hay dos casos en que ahora contesta ella y el examen esperaba a una persona: el dueño decidió el 22-dic que siguiera
 atendiendo.
@@ -64,6 +71,17 @@ El revisor daba por buena una respuesta que contestaba otra cosa. Desde entonces
 | H, como un en vivo de verdad | 35 | 57 % |
 
 **La 0.2.0 no llega todavía al 90 % que se le pide para instalarse.** Lo que ya vio lo contesta bien; con lo nuevo falla una de cada tres, o más. Corregir una tanda no asegura la siguiente.
+
+### Con y sin el modelo de significado (25-dic)
+
+Tandas que ya se habían corrido antes: sirven para comparar las dos formas, no como nota de primera vez.
+
+| Tanda | Las redes de siempre | Con el modelo |
+|---|---|---|
+| F, rara (30) | 25 | **26** |
+| H, como un en vivo de verdad (35) | 21 | **23** |
+
+Ninguna conversación que estaba bien salió mal en estas dos. Suma, pero poco: lo que falta aquí es sobre todo qué contestar, no entender.
 
 ## 2. Las pruebas automáticas
 
@@ -112,6 +130,8 @@ de 77,3 a **90,7**, y las palabras escritas en inglés, de 122 a **1**.
 ## 6. La red que entiende lo mal escrito
 
 Contra modelos ya hechos y cómo aprende, en [RED.md](RED.md): 1,7 MB, 81 % de lo que las reglas no entendían, y 51 de 51 cuando está segura.
+
+Desde el 25-dic, con el modelo de significado al lado: en 199 mensajes difíciles que nunca vio, la primera opción pasa de 123 a **158**; en 201 reales, de 155 a **163**.
 
 ## Cómo se repite
 

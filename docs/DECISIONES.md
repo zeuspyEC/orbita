@@ -44,6 +44,10 @@ que daña uno solo de los anteriores no se instala, aunque mejore el total.
 
 **Cansar a un cliente cuesta más que perder un mensaje (24-dic).** Ante la duda de si escribirle otra vez, no se le escribe.
 
+**Entender, entre tres (25-dic).** El modelo de significado entrenado en Colab no reemplaza a la red propia: se suma. La red segura manda, y en lo demás votan los
+tres. Así lo nuevo entra solo donde lo de antes dudaba. Se lee en Rust, dentro del servidor, porque ocupa poco; Python queda solo en Colab. El modelo entrenado
+se guarda en cada PC y nunca en GitHub: aprendió de conversaciones reales, y el repositorio es público.
+
 **El oído, en un programa aparte.** Entender un audio ocupa 1 GB. Dentro del servidor lo ocuparía siempre, y quedarse sin memoria
 tumbaría la bandeja. Aparte, se abre cuando hace falta y se cierra después.
 

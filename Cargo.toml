@@ -44,6 +44,8 @@ opt-level = 3
 # Sin optimizar, entender una nota de voz tardaría minutos.
 [profile.dev.package.orbita-voz]
 opt-level = 3
+[profile.dev.package.orbita-significado]
+opt-level = 3
 [profile.dev.package.num-complex]
 opt-level = 3
 [profile.dev.package.opus-decoder]

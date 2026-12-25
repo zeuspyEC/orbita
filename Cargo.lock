@@ -1806,6 +1806,7 @@ dependencies = [
  "orbita-datos",
  "orbita-intenciones",
  "orbita-red",
+ "orbita-significado",
  "orbita-vista",
  "qrcode",
  "rustls",
@@ -1816,6 +1817,15 @@ dependencies = [
  "tokio-tungstenite",
  "tower",
  "ureq",
+]
+
+[[package]]
+name = "orbita-significado"
+version = "0.2.0"
+dependencies = [
+ "rten",
+ "rten-tensor",
+ "unicode-normalization",
 ]
 
 [[package]]
