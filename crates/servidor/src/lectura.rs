@@ -1,6 +1,10 @@
 //! Lo que la red neuronal (`orbita-red`) entiende de un mensaje que las reglas no reconocieron. Segura, se contesta; si solo le parece,
 //! se le pregunta al cliente con naturalidad; si no, nadie adivina.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use orbita_intenciones::cuando::cuando;
 use orbita_intenciones::{Intencion, detectar, normalizar};
 use orbita_red::{Red, con_lecciones, en_uso};
@@ -17,7 +21,7 @@ const LECCIONES: f32 = 0.7;
 
 /// Lo más probable de un mensaje. Si nombra un día, «viene», «ese día» y «sí» contestan lo mismo, y su certeza se suma: repartida entre las
 /// tres, un «ya mi bro mañana estare por ahi» se quedó sin entender (un cliente real, 22-dic).
-fn lo_que_mas(red: &Red, t: &str) -> Option<(String, f32)> {
+fn leer_entero(red: &Red, t: &str) -> Option<(String, f32)> {
     let v = red.leer(t);
     let mas = v.first().map(|x| (x.0.to_owned(), x.1))?;
     if cuando(&normalizar(t), 0).is_some_and(|c| c.dia.is_some()) {
@@ -27,6 +31,35 @@ fn lo_que_mas(red: &Red, t: &str) -> Option<(String, f32)> {
         }
     }
     Some(mas)
+}
+
+type Leido = (Arc<Red>, HashMap<String, Option<(String, f32)>>);
+
+/// Lo mismo, sin leer dos veces. Para una sola respuesta se le pregunta decenas de veces por el mismo mensaje, y cada lectura cuesta casi dos milésimas:
+/// «Ponerse al día» tardaba veinte segundos con 33 clientes (24-dic). Cada red recuerda lo suyo: si se cambia por otra, se lee de nuevo.
+fn lo_que_mas(red: &Arc<Red>, t: &str) -> Option<(String, f32)> {
+    const REDES: usize = 2;
+    const MENSAJES: usize = 500;
+    thread_local!(static LEIDOS: RefCell<Vec<Leido>> = const { RefCell::new(vec![]) });
+    LEIDOS.with_borrow_mut(|v| {
+        let i = v.iter().position(|x| Arc::ptr_eq(&x.0, red)).unwrap_or_else(|| {
+            if v.len() >= REDES {
+                v.remove(0);
+            }
+            v.push((red.clone(), HashMap::new()));
+            v.len() - 1
+        });
+        let leidos = &mut v[i].1;
+        if let Some(x) = leidos.get(t) {
+            return x.clone();
+        }
+        if leidos.len() >= MENSAJES {
+            leidos.clear();
+        }
+        let x = leer_entero(red, t);
+        leidos.insert(t.to_owned(), x.clone());
+        x
+    })
 }
 
 /// Puede que diga que viene. Solo alcanza si se le acaba de invitar.
@@ -54,7 +87,7 @@ pub(crate) fn tema(textos: &[&str]) -> Option<(String, f32)> {
 }
 
 /// Lo que entiende esa red. Varios mensajes seguidos se leen juntos y por separado: manda el más claro.
-fn segun(red: &Red, textos: &[&str]) -> Option<(String, f32)> {
+fn segun(red: &Arc<Red>, textos: &[&str]) -> Option<(String, f32)> {
     // El saludo que lo acompaña no dice qué pide.
     let textos: Vec<&str> = textos.iter().copied().filter(|t| detectar(t).is_empty() || detectar(t).iter().any(|i| !i.es_social())).collect();
     let junto = textos.join(" ");
@@ -132,5 +165,18 @@ mod pruebas {
             assert!(v.0 == es && v.1 >= QUIZA, "{t}: {v:?}");
         }
         assert_eq!(tema(&["?"]), None);
+    }
+
+    #[test]
+    fn recordar_lo_leido_no_cambia_lo_que_entiende_ni_mezcla_redes() {
+        let vacia = Arc::new(Red::default());
+        let redes = [en_uso(), con_lecciones(), vacia];
+        for _ in 0..3 {
+            for r in &redes {
+                for t in ["mandm fotitoss porfis", "en q sector esq qdan", "yo mñana travajo no me da tienpo"] {
+                    assert_eq!(lo_que_mas(r, t), leer_entero(r, t), "{t}");
+                }
+            }
+        }
     }
 }

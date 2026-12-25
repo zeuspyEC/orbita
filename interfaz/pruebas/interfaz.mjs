@@ -1169,6 +1169,7 @@ try {
     await once(spawn(process.env.DEMO, ["trato", String(conversacion)], { stdio: "inherit" }), "exit");
     await p.click("[aria-label='Citas y avance']");
     await hasta(() => /Carla Ortiz/.test(document.querySelector("dialog[open] .cita")?.textContent));
+    await p.waitForSelector("dialog[open] .espera"); // Los pagos llegan en otra petición, a veces después de las citas.
     const trato = await p.$eval("dialog[open] .espera", (e) => e.textContent.replace(/\s+/g, " "));
     for (const dice of ["Carla Ortiz · Marca Lucero 2012", "Por verificar", "Precio $4.100", "lleva $500", "faltan $3.600", "papeles incluidos", "«Carla depositó los 300»"]) assert(trato.includes(dice), `${dice}: ${trato}`);
     await enDialogo("Historial");
@@ -1184,7 +1185,8 @@ try {
     await enDialogo("Quitar");
     await hasta(() => !document.querySelector("dialog[open] .cerrado") && /Hoy no atiendo/.test(document.querySelector("dialog[open]").textContent));
     await enDialogo("Ponerse al día");
-    await hasta(() => document.querySelector("dialog[open] li input"));
+    // Ensaya catorce respuestas por cliente, y aquí el servidor va sin optimizar.
+    await p.waitForFunction(() => document.querySelector("dialog[open] li input"), { timeout: 30_000 });
     assert.equal(await p.$$eval("dialog[open] li input", (v) => v.filter((e) => e.checked).length), 0, "nadie viene elegido");
     await p.click("dialog[open] li input");
     await dialogoBien("al-dia");

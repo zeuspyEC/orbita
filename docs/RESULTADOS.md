@@ -77,6 +77,7 @@ Con datos inventados y una base que se crea y se borra. Corren aquí y en GitHub
 | 23-dic, 20:49 | 409 |
 | 24-dic, 9:50 | 419 |
 | 24-dic, 22:54 | 482 |
+| 24-dic, medianoche | 483, y los 43 casos en Chrome |
 
 Además, el recorrido de 43 pantallas en Chrome, en cuatro tamaños y tres ambientes.
 
