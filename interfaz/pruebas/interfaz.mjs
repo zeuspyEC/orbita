@@ -974,6 +974,11 @@ try {
     await p.$eval("dialog[open] textarea", (e) => { e.value = "me puedes explicar la filosofía de Kant"; e.dispatchEvent(new Event("input", { bubbles: true })); });
     await p.click("dialog[open] .si input"); // ya había escrito antes
     await enDialogo("¿Qué contestaría?");
+    // Si no entiende, pregunta: no se queda callada.
+    await diceDialogo("No te entendí bien");
+    // Le cuenta algo suyo y no pide nada: eso lo ve una persona.
+    await p.$eval("dialog[open] textarea", (e) => { e.value = "mi hijo está enfermo"; e.dispatchEvent(new Event("input", { bubbles: true })); });
+    await enDialogo("¿Qué contestaría?");
     await diceDialogo("No contestaría nada");
     await enDialogo("Cómo trabaja");
     // Sin el modelo, ofrece descargarlo y dice cuánto pesa; no baja nada solo.
@@ -1017,7 +1022,7 @@ try {
     await pausa(7000);
     assert.equal(await solos(), n, "no vuelve a contestar lo mismo");
     await p.screenshot({ path: `${capturas}/automatica.png` });
-    await cliente.recibir("me puedes explicar la filosofía de Kant");
+    await cliente.recibir("mi hijo está enfermo"); // No pide nada: lo ve una persona.
     await p.waitForFunction(() => document.querySelector(".pide-ayuda")?.textContent.includes("Necesita tu ayuda"), { timeout: 30_000 });
     assert.equal(await solos(), n, "no inventa una respuesta");
     await hasta(() => /1 te necesita/.test(document.querySelector(".solas").textContent));
@@ -1055,15 +1060,15 @@ try {
     await p.click("[aria-label='Ficha del cliente']");
     await enDialogo("Ignorar a este cliente");
     await dialogoBien("ignorar");
-    await enDialogo("Ya compró");
-    await hasta(() => document.querySelector(".sola")?.textContent.includes("Lo ignoras: ya compró"));
+    await enDialogo("Nos compró a nosotros");
+    await hasta(() => document.querySelector(".sola")?.textContent.includes("Lo ignoras: nos compró a nosotros"));
     await p.setViewport({ width: 1366, height: 768 });
     await vista("Esperando");
     await hasta(() => document.querySelector(".fila") && ![...document.querySelectorAll(".fila .nombre")].some((e) => e.textContent === "Iván Rojas"));
     await vista("Resueltos");
     await p.waitForSelector(".turnos button:nth-child(2)");
     await p.click(".turnos button:nth-child(2)");
-    await hasta(() => document.querySelectorAll(".fila").length === 1 && document.querySelector(".fila").textContent.includes("Ignorado: ya compró"));
+    await hasta(() => document.querySelectorAll(".fila").length === 1 && document.querySelector(".fila").textContent.includes("Ignorado: nos compró a nosotros"));
     await p.screenshot({ path: `${capturas}/ignorados.png` });
     await abrir("Iván Rojas");
     await boton("Dejar de ignorarlo");
