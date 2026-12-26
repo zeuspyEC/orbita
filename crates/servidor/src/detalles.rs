@@ -20,13 +20,119 @@ pub(crate) fn contestar(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> O
     if t.split_whitespace().count() > 25 {
         return None;
     }
-    no_pudo_ir(s, textos, &t).or_else(|| consume(s, textos, &t)).or_else(|| otra_foto(s, &t)).or_else(|| por_que_tanto(s, textos, &t)).or_else(|| juntos_serian(s, textos, &t)).or_else(|| primer_carro(s, textos, &t)).or_else(|| en_partes(s, textos, &t)).or_else(|| llevarlo_a_su_mecanico(s, textos, &t)).or_else(|| que_incluye(s, textos, &t)).or_else(|| crate::seguido::algo_mas_grande(s, textos).map(|c| Contestacion { texto: saludando(s, textos, &c.texto), ..c })).or_else(|| tambien_ese_dia(s, textos, &t)).or_else(|| en_vano(s, textos, &t)).or_else(|| si_o_no(s, textos, &t)).or_else(|| es_viejito(s, textos, &t)).or_else(|| vende_primero(s, textos, &t)).or_else(|| foto_de_la_persona(s, textos, &t)).or_else(|| mas_barato_que_ese(s, textos, &t)).or_else(|| senala_como_es(s, textos, &t, pide))
+    no_pudo_ir(s, textos, &t).or_else(|| por_video(s, textos, &t)).or_else(|| donde_entren(s, textos, &t)).or_else(|| si_sale_malo(s, textos, &t)).or_else(|| viene_con(s, textos, &t)).or_else(|| de_repuestos(s, textos, &t)).or_else(|| consume(s, textos, &t)).or_else(|| otra_foto(s, &t)).or_else(|| por_que_tanto(s, textos, &t)).or_else(|| juntos_serian(s, textos, &t)).or_else(|| primer_carro(s, textos, &t)).or_else(|| en_partes(s, textos, &t)).or_else(|| llevarlo_a_su_mecanico(s, textos, &t)).or_else(|| que_incluye(s, textos, &t)).or_else(|| crate::seguido::algo_mas_grande(s, textos).map(|c| Contestacion { texto: saludando(s, textos, &c.texto), ..c })).or_else(|| tambien_ese_dia(s, textos, &t)).or_else(|| en_vano(s, textos, &t)).or_else(|| si_o_no(s, textos, &t)).or_else(|| es_viejito(s, textos, &t)).or_else(|| vende_primero(s, textos, &t)).or_else(|| foto_de_la_persona(s, textos, &t)).or_else(|| mas_barato_que_ese(s, textos, &t)).or_else(|| senala_como_es(s, textos, &t, pide))
 }
 
 /// «Primero lo quiero revisar». Recibe el texto normalizado.
 pub(crate) fn quiere_revisarlo(t: &str) -> bool {
     static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\b((quiero|quisiera|tengo que|tendria que|debo|necesito|hay que|me gustaria) (primero )?(\w+ )?(revisar|probar|chequear|manejar)(l[oa]s?)?|(l[oa] )(quiero|quisiera|tengo que|necesito) (revisar|probar|chequear|manejar)|primero (l[oa] )?(reviso|pruebo|revisar|probar|revisarl[oa]|probarl[oa]|verl[oa]))\b"));
     R.is_match(t)
+}
+
+/// «Primero quisiera verlo por videollamada»: se le contestaba «dígame qué día viene» (tanda W, 26-dic).
+fn por_video(s: &Situacion, textos: &[&str], t: &str) -> Option<Contestacion> {
+    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(por|en|una|hacer|hacemos) (una )?(video ?llamada|videoconferencia)\b|\bver(lo|la|los)? por (video|camara)\b"));
+    if !R.is_match(t) {
+        return None;
+    }
+    Some(Contestacion { ayuda: Some("Quiere verlo por videollamada: dile a qué hora".into()), ..di(s, textos, "por_videollamada", &[])? })
+}
+
+/// «¿Y si después le sale algo malo?»: por el «después» se le contestaba «cualquier duda me escribes» (tanda W, 26-dic).
+fn si_sale_malo(s: &Situacion, textos: &[&str], t: &str) -> Option<Contestacion> {
+    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\bsi (\w+ ){0,3}(se (me )?(dana|descompone|funde|arruina)|(le |me )?(sale|falla|pasa) (algo|mal[oa]?|con algo|una falla|un dano|fallando)|resulta mal[oa]?)\b"));
+    if !R.is_match(t) || !textos.iter().any(|x| x.contains('?')) {
+        return None;
+    }
+    Some(Contestacion { aviso: Some("Pregunta qué pasa si el carro sale con una falla".into()), ..di(s, textos, "si_sale_malo", &[])? })
+}
+
+/// «Llevo a mi esposa para que lo maneje», con la visita puesta.
+fn viene_con(s: &Situacion, textos: &[&str], t: &str) -> Option<Contestacion> {
+    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(llevo|voy con|vamos con|ire con|llevare|voy a llevar|me acompana|va conmigo|viene conmigo) (a )?(mi|un|una|unos|el|la) (espos[oa]|mujer|marido|novi[oa]|papa|mama|padre|madre|hij[oa]s?|herman[oa]|prim[oa]|ti[oa]|suegr[oa]|cunad[oa]|yerno|amig[oa]|vecin[oa]|familia)\b"));
+    if s.cita.is_none() || !R.is_match(t) || textos.iter().any(|x| x.contains('?')) || !orbita_intenciones::cuando::dias_que_nombra(t, 0).is_empty() {
+        return None;
+    }
+    di(s, textos, "ven_acompanado", &[])
+}
+
+/// «Y de repuestos, ¿cuál es más barato?»: no pregunta el precio del carro. Eso lo sabe el dueño (tanda W, 26-dic).
+fn de_repuestos(s: &Situacion, textos: &[&str], t: &str) -> Option<Contestacion> {
+    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\brepuestos? .{0,20}\b(cual|barat\w+|economic\w+|car[oa]s?)\b|\bcual .{0,25}\brepuestos?\b"));
+    if !R.is_match(t) || hilo::mostrados(s.historia, s.vehiculos).is_empty() && hilo::el_de_ahora(s.historia, s.vehiculos).is_none() || t.contains("conviene") {
+        return None;
+    }
+    crate::seguido::lo_confirma(s, None, textos, format!("Falta un dato de repuestos: «{}»", textos.join(" · ")))
+}
+
+/// Lo que otra regla entendería a medias: «quería ir hoy, pero me salió un trabajo» se anotaba como visita para hoy (tanda X, 26-dic).
+pub(crate) fn antes_que_nada(s: &Situacion, textos: &[&str]) -> Option<Contestacion> {
+    let t = normalizar(&textos.join(" "));
+    queria_ir(s, textos, &t).or_else(|| cuanto_demora(s, textos, &t)).or_else(|| queda_esperando(s, textos, &t)).or_else(|| en_cuantos_meses(s, textos, &t)).or_else(|| y_si_otro_lo_quiere(s, textos, &t)).or_else(|| el_suyo_no_camina(s, textos, &t))
+}
+
+fn queria_ir(s: &Situacion, textos: &[&str], t: &str) -> Option<Contestacion> {
+    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(queria|queriamos|iba a|ibamos a|pensaba|quise|tenia pensado) (ir|pasar|llegar|visitar\w*|caer\w*)\b.{0,60}\b(pero|y|lastima que)\b.{0,12}\b(me (salio|toco|toca|cayo|llamaron|surgio)|se me|no (puedo|pude|voy a poder|alcanzo|podre)|tengo que|ya no)\b"));
+    if !R.is_match(t) || t.contains(" mejor ") {
+        return None;
+    }
+    di(s, textos, "reagendar", &[])
+}
+
+/// «¿Cuántos días se demora eso?», recién hablando del traspaso.
+fn cuanto_demora(s: &Situacion, textos: &[&str], t: &str) -> Option<Contestacion> {
+    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"^ ?(y |mas o menos |como )*(en )?(cuant[oa]s? (dias |tiempo |semanas )?|que tiempo )(se |me |les )?(demora\w*|tarda\w*|dura|sale|toma|lleva)( (eso|en salir|el tramite|en hacer\w*|todo eso|todo))?[ ?.!]*$"));
+    let mio = s.historia.iter().skip_while(|l| !l.propio).take_while(|l| l.propio).filter_map(|l| l.texto.as_deref()).any(|x| ["traspaso", "papeles", "matricula", "notari"].iter().any(|p| normalizar(x).contains(p)));
+    if !mio || !R.is_match(t) {
+        return None;
+    }
+    crate::seguido::lo_confirma(s, None, textos, "Pregunta cuánto se demora el traspaso".into())
+}
+
+/// «Gracias, espero»: queda pendiente de lo que se le ofreció. No es algo que no se entienda.
+fn queda_esperando(s: &Situacion, textos: &[&str], t: &str) -> Option<Contestacion> {
+    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"^ ?((ya|ok|listo|bueno|dale|perfecto|muchas|gracias|muy amable|entonces|aqui)[ ,.]*)*(quedo (en |a la )?esper\w*|espero|le espero|estare (pendiente|esperando|atent[oa])|quedo (atent[oa]|pendiente))( (su|el|la|sus) \w+)?[ ,.!]*(gracias)?[ .!]*$"));
+    if s.primero || s.cita.is_some() || !R.is_match(t) {
+        return None;
+    }
+    Some(Contestacion { calma: true, ..di(s, textos, "apenas_lo_tenga", &[])? })
+}
+
+/// «¿A cuántos meses se puede diferir?»: depende de su banco, y se le repetía que sí se acepta tarjeta.
+fn en_cuantos_meses(s: &Situacion, textos: &[&str], t: &str) -> Option<Contestacion> {
+    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(cuant[oa]s|que) (meses|cuotas|plazo)\b"));
+    let de_tarjeta = t.contains("difer") || t.contains("tarjeta") || s.historia.iter().skip_while(|l| !l.propio).take_while(|l| l.propio).filter_map(|l| l.texto.as_deref()).any(|x| normalizar(x).contains("tarjeta") && normalizar(x).contains("difiere"));
+    if !de_tarjeta || !R.is_match(t) || s.saberes.iter().any(|x| x.vehiculo.is_none() && orbita_intenciones::vendedor::difiere(&x.pregunta)) {
+        return None;
+    }
+    crate::seguido::lo_confirma(s, None, textos, "Pregunta a cuántos meses se difiere con la tarjeta".into())
+}
+
+/// «¿Y si alguien más lo quiere antes?»
+fn y_si_otro_lo_quiere(s: &Situacion, textos: &[&str], t: &str) -> Option<Contestacion> {
+    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\bsi (alguien( mas)?|otra persona|otro( cliente)?|viene (otro|alguien)|me lo (gana|ganan)) ?(mas )?(lo |la |se lo |se la )?(quiere|compra|lleva|gana|viene|llega|separa|reserva|ofrece|da)?\b.{0,20}\b(antes|primero|quiere|compra|lleva|gana)\b"));
+    if !R.is_match(t) || !textos.iter().any(|x| x.contains('?')) {
+        return None;
+    }
+    di(s, textos, "el_que_reserva", &[])
+}
+
+/// «No camina, habría que llevarlo en plataforma», hablando del suyo: se le contestaba «venga, le ayudo con su descuento».
+fn el_suyo_no_camina(s: &Situacion, textos: &[&str], t: &str) -> Option<Contestacion> {
+    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\bno (camina|prende|anda|enciende|se mueve|rueda|esta operativ[oa]|esta caminando)\b|\b(en|una|con) (plataforma|grua|wincha)\b"));
+    if !crate::flujos::habla_del_suyo(s) || !R.is_match(t) || !catalogo::que_le_interesa(textos, None, s.vehiculos).is_empty() {
+        return None;
+    }
+    Some(Contestacion { aviso: Some("El suyo no camina: hay que ver la grúa con él".into()), ..di(s, textos, "la_grua_para_el_suyo", &[])? })
+}
+
+/// «¿Tiene uno donde entren tres guaguas atrás?»
+fn donde_entren(s: &Situacion, textos: &[&str], t: &str) -> Option<Contestacion> {
+    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(entr[ae]n?|quep[ao]n?|caben?|quepamos|entremos|alcanc\w+) (\w+ ){0,3}(tres|3|cuatro|4|cinco|5|ninos|guaguas|hijos|familia|todos|bebes|silla)\b"));
+    if !R.is_match(t) {
+        return None;
+    }
+    crate::seguido::de_tamano(s, "algo mas grande", &["algo mas grande"], &[]).or_else(|| crate::seguido::lo_confirma(s, None, textos, format!("Falta un dato: «{}»", textos.join(" · "))))
 }
 
 /// «¿Consume mucho?», del que se está hablando: con su motor, y sin pintarlo mejor de lo que es (tanda V, 26-dic).

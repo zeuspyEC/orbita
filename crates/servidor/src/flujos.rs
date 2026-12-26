@@ -197,6 +197,7 @@ pub fn contestar(s: &Situacion) -> Contestacion {
     if c.omitida.is_some() {
         c = lo_que_si_se_sabe(s, c);
         c = crate::maestro::lo_averiguo(s, c);
+        c = siempre_algo(s, c);
     }
     if lo_suyo::es_ella(s) {
         c.texto = lo_suyo::en_femenino(&c.texto);
@@ -1084,7 +1085,14 @@ fn de_varios(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Conte
         v.sort_by_key(|x| std::cmp::Reverse(x.anio));
         ("los_mas_nuevos", v.iter().take(3).map(|v| v.id).collect())
     } else if pide.contains(&Intencion::Deuda) && hay(&[" cual ", " cuales ", " todos ", " alguno ", " algun "]) {
-        ("los_al_dia", libres.iter().filter(|v| v.matricula.as_deref().is_some_and(|m| m.contains("No tiene valores pendientes"))).take(4).map(|v| v.id).collect())
+        // Con lo que dijo tener: a quien tiene $2.500 no se le muestra uno de $15.900. Si ninguno le alcanza, los de menor precio (tanda W, 26-dic).
+        let mut v: Vec<&&Vehiculo> = libres.iter().filter(|v| v.matricula.as_deref().is_some_and(|m| m.contains("No tiene valores pendientes"))).collect();
+        if let Some(tiene) = crate::recomendar::gusto(s.historia).dinero.and_then(|d| d.max) {
+            v.sort_by_key(|x| x.precio);
+            let alcanza = v.iter().filter(|x| x.precio.is_some_and(|p| p <= i64::from(tiene) * 11 / 10)).count();
+            v = v.into_iter().take(if alcanza > 0 { alcanza } else { 2 }).collect();
+        }
+        ("los_al_dia", v.iter().take(4).map(|v| v.id).collect())
     } else if let Some(t) = textos.iter().rev().map(|t| limpiar(t)).find(|t| (t.split_whitespace().count() <= 5 || t.split_whitespace().count() <= 16 && [" cual ", " carrito ", " carro ", " auto ", " uno ", " cuanto el ", " cuanto la ", " precio del ", " precio de la ", " vale el ", " cuesta el "].iter().any(|x| format!(" {t} ").contains(x))) && t.split_whitespace().any(|p| p.len() > 3 && libres.iter().any(|v| v.color.as_deref().is_some_and(|c| catalogo::de_color(p, c)))))
         && pide.iter().all(|i| i.es_social() || matches!(i, Intencion::Interes | Intencion::Precio))
         && por_color(s, textos).is_none()
@@ -1504,6 +1512,21 @@ fn no_te_entendi(s: &Situacion, textos: &[&str]) -> Contestacion {
         return Contestacion { texto, gancho, etapa: Some("interesado"), ..Default::default() };
     }
     let pide_algo = textos.iter().any(|t| t.contains('?') || PIDE.is_match(&normalizar(t))) || textos.iter().map(|t| t.split_whitespace().count()).sum::<usize>() <= 2;
+    // «¿Con casco viene?», del que se le acaba de mostrar: es un dato que falta, no algo que no se entiende (tanda W, 26-dic).
+    if !mios
+        && s.cita.is_none()
+        && s.tratos.is_empty()
+        && !s.primero
+        && textos.len() == 1
+        && textos[0].contains('?')
+        && (2..=12).contains(&textos[0].split_whitespace().count())
+        && !lo_suyo::lo_ve_una_persona(s)
+        && !hilo::queda_en_avisar(s.historia)
+        && let Some(v) = hilo::el_de_ahora(s.historia, s.vehiculos).filter(|v| v.estado == "disponible")
+        && let Some(c) = crate::seguido::lo_confirma(s, Some(v.id), textos, format!("Falta un dato: «{}»", textos[0]))
+    {
+        return c;
+    }
     if !pide_algo {
         // Es lo primero que escribe: callar es perderlo. Se le saluda y se le pregunta en qué se le ayuda, y el dueño se entera (tandas U y V, 26-dic).
         let primera = || s.primero.then(|| frase("cuentame", s, &[("{trato}", crate::promesas::trato(s.historia).0)])).flatten();
@@ -1533,6 +1556,23 @@ fn no_te_entendi(s: &Situacion, textos: &[&str]) -> Contestacion {
         Some((texto, gancho)) => Contestacion { texto: saludando(s, textos, &texto), gancho, aviso: Some(format!("{M}: «{}»", textos.join(" · "))), etapa: Some("interesado"), ..Default::default() },
         None => dudar(M),
     }
+}
+
+/// Órbita le preguntó algo, o ya tiene su visita, y lo que contesta no se entiende: es una respuesta, y callar la deja en el aire. Va lo que siempre viene al caso, una vez.
+/// «Llevo a mi esposa para que lo maneje», con la cita puesta, se quedaba sin nada (tanda W, 26-dic).
+fn siempre_algo(s: &Situacion, c: Contestacion) -> Contestacion {
+    let motivo = c.omitida.as_deref().unwrap_or_default();
+    if !(motivo.starts_with("No queda claro qué pide") || motivo.starts_with("Conversa sin pedir nada")) || !s.abierto || s.primero || !s.tratos.is_empty() {
+        return c;
+    }
+    let ahora = hilo::de_ahora(s.historia);
+    let textos: Vec<&str> = ahora.iter().rev().filter_map(|l| l.texto.as_deref()).collect();
+    let le_pregunto = s.historia[ahora.len()..].iter().take_while(|l| l.propio).take(3).filter_map(|l| l.texto.as_deref()).any(|t| t.contains('?'));
+    let palabras = textos.iter().map(|t| t.split_whitespace().count()).sum::<usize>();
+    if !(s.cita.is_some() || le_pregunto) || !(3..=20).contains(&palabras) || crate::seguido::es_personal(&normalizar(&textos.join(" "))) || lo_suyo::lo_ve_una_persona(s) || hilo::queda_en_avisar(s.historia) {
+        return c;
+    }
+    sostener(s, c)
 }
 
 /// Nadie intervino y el cliente espera: algo que mantiene la conversación sin prometer nada, una vez por asunto.
@@ -1685,7 +1725,7 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
     if hilo::queda_en_avisar(s.historia) && !pide.is_empty() && pide.iter().all(|i| matches!(i, Intencion::Si | Intencion::Cortesia)) && !textos.iter().any(|t| t.contains('?')) {
         return omitir("Queda esperando lo que se le dijo que se le avisa");
     }
-    if let Some(c) = crate::detalles::con_sinceridad(s, &textos).filter(|_| s.abierto).or_else(|| crate::detalles::agradece_de_entrada(s, &textos)).or_else(|| crate::maestro::primero(s, &textos, &pide)) {
+    if let Some(c) = crate::detalles::con_sinceridad(s, &textos).filter(|_| s.abierto).or_else(|| crate::detalles::agradece_de_entrada(s, &textos)).or_else(|| crate::detalles::antes_que_nada(s, &textos).filter(|_| s.abierto)).or_else(|| crate::maestro::primero(s, &textos, &pide)) {
         return c;
     }
     // Reserva, abona, pregunta cuánto le falta o se quiere llevar lo suyo.
@@ -1737,8 +1777,16 @@ pub(crate) fn responder(s: &Situacion) -> Contestacion {
         return crate::vendedor::llamada(s, &textos).filter(|_| s.abierto).unwrap_or_else(|| dudar("Quiere hablar con una persona"));
     }
     if pide.contains(&Intencion::Descarte) {
+        // «Ya no me interesa el Golf. Mejor muéstreme algo más alto»: lo último es lo que quiere (tanda W, 26-dic).
+        if let Some(ultimo) = sin_responder.iter().find_map(|l| l.texto.as_deref()).filter(|_| sin_responder.len() > 1) {
+            let quiere = detectar(ultimo);
+            if !quiere.contains(&Intencion::Descarte) && quiere.iter().any(|i| !i.es_social()) {
+                let quedan: Vec<Linea> = s.historia.iter().enumerate().filter(|(n, _)| *n == 0 || *n >= sin_responder.len()).map(|x| x.1.clone()).collect();
+                return responder(&Situacion { historia: &quedan, ..*s });
+            }
+        }
         // Callar es dejarlo hablando solo: se le agradece, una vez, y ya.
-        let conversaban = s.historia.iter().any(|l| l.propio) && textos.iter().all(|t| !t.contains('?'));
+        let conversaban = (s.historia.iter().any(|l| l.propio) || textos.iter().any(|t| t.split_whitespace().count() > 6)) && textos.iter().all(|t| !t.contains('?'));
         return match frase("ya_no_le_interesa", s, &[("{trato}", crate::promesas::trato(s.historia).0)]).filter(|x| s.abierto && conversaban && !ya_escrita(&x.0, s)) {
             Some((texto, gancho)) => Contestacion { texto, gancho, calma: true, etapa: Some("descartado"), ..Default::default() },
             None => Contestacion { etapa: Some("descartado"), ..omitir("Dice que ya no le interesa") },
@@ -2725,7 +2773,7 @@ pub(crate) fn ya_viene(t: &str) -> bool {
         " ya estamos por ", " vamos llegando", " vamos en camino", " vamos para alla",
     ];
     // «Ya mismo le caigo», «ahorita voy»: no «ahorita voy a ver las fotos».
-    static AHORITA: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(ya mismo|ahorita( mismo)?|ahora mismo|enseguida|al toque|de una) (yo )?(le |les |te )?((caigo|llego|salgo|bajo|paso)\b|voy( (para|saliendo)\b| *$))"));
+    static AHORITA: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(salgo|salimos|saliendo|arranco) (en este (mismo )?(momento|instante|rato)|ahora mismo|ahorita|enseguida|de una)\b|\b(ya mismo|ahorita( mismo)?|ahora mismo|enseguida|al toque|de una) (yo )?(le |les |te )?((caigo|llego|salgo|bajo|paso)\b|voy( (para|saliendo)\b| *$))"));
     if AHORITA.is_match(&t) {
         return true;
     }
@@ -3472,7 +3520,7 @@ async fn nadie_contesto(base: &PgPool, c: &Carpetas, caso: &Caso, n: &Negocio, e
 fn vuelve_a_preguntar(s: &Situacion) -> bool {
     let textos: Vec<&str> = hilo::de_ahora(s.historia).iter().rev().filter_map(|l| l.texto.as_deref()).collect();
     // «Ah ya, y cuál es el más barato que tiene», sin el signo: también pregunta (octava tanda del simulacro, 25-dic).
-    static PREGUNTA: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(cual(es)?|cuant[oa]s?|donde|como|a que hora|que (otr[oa]s?|mas|carr\w+|autos?|tiene\w*|precio|valor))\b|^(y |pero |a ver |mejor )?(algo|algun\w*|un[oa]) \w+|\ben adelante\b|\b(busco|busca|quiero|necesito)\b|\btienen? algo\b|\b(junto|reuno|completo) (todo|el dinero|la plata|lo que falta)\b"));
+    static PREGUNTA: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(muestr|ensen|mand[ae]|pas[ae]|envi[ae])\w*(me|nos|eme)\b|^mejor (el|la|un|uno|una|algo|ese|esa|otro|otra)\b|\b(cual(es)?|cuant[oa]s?|donde|como|a que hora|que (otr[oa]s?|mas|carr\w+|autos?|tiene\w*|precio|valor))\b|^(y |pero |a ver |mejor )?(algo|algun\w*|un[oa]) \w+|\ben adelante\b|\b(busco|busca|quiero|necesito)\b|\btienen? algo\b|\b(junto|reuno|completo) (todo|el dinero|la plata|lo que falta)\b"));
     textos.iter().any(|t| t.contains('?') || PREGUNTA.is_match(&normalizar(t))) || detectar_juntos(&textos).iter().any(|i| !i.es_social() && !matches!(i, Intencion::Despues | Intencion::Descarte))
 }
 

@@ -17,7 +17,8 @@ Mediciones usadas:
 | **Con «Ponerme al día» (b43)** | **546 pasan, 0 fallan, 1 apartada** | 26-dic, 0:48 |
 | **Corregidas las tandas S, T, U y V (b62)** | **550 pasan, 0 fallan**; clippy sin avisos | 26-dic, 6:54 |
 | Examen con chats reales | 202 de 220 y 115 de 126, ninguno dañado | 26-dic, 6:37 |
-| Tandas selladas S, T, U, V y W, leídas a mano | 10, 12, 12, 12 y 12 de 20; todas con alguna falla grave | 26-dic, de 2:39 a 6:56 |
+| Corregidas la W y la X (b66) | 550 pasan, 0 fallan; clippy sin avisos; examen 202 y 115 | 26-dic, 8:04 |
+| Tandas selladas S a Y, leídas a mano | 10, 12, 12, 12, 12, 11 y 10 de 20; con fallas graves todas menos la Y | 26-dic, de 2:39 a 8:05 |
 | Conversaciones enteras nuevas, a la primera | lo simple 86 a 90 %; lo enredado 20 a 50 % | 25-dic, antes de los últimos cambios |
 
 ## Matriz
@@ -39,7 +40,7 @@ Mediciones usadas:
 | 13 | 24/7, pausa por chat, de uno en uno | Parcial | `horario.rs`; `de_noche_tambien_se_contesta_y_se_puede_apagar`, `aunque_escriban_varios_a_la_vez_se_le_habla_a_uno_por_vez` | Pasa en b62 |
 | 14 | Capturas de Messenger | Parcial | `vista/src/captura.rs`, `capturas.rs`; 5 pruebas con texto inventado | No hay nota con capturas reales, y una vez tomó el título del anuncio como nombre |
 | 15 | Audios en español | Parcial | `crates/voz`; 19 de 210 notas salían con palabras en inglés | Contar cuántas quedan después del arreglo |
-| 16 | No repetir, no callar | Parcial | `sabido.rs`; `a_ninguno_lo_deja_sin_respuesta` | La tanda W encontró tres silencios más: es lo que impide instalar |
+| 16 | No repetir, no callar | Parcial | `sabido.rs`; `a_ninguno_lo_deja_sin_respuesta` | La W encontró tres silencios, corregidos con una regla general (H-305); en la X y la Y no hubo ninguno |
 | 17 | Aprender de chats nuevos | Parcial | `aprender.rs`, `cerebro.rs`; tres rondas en Colab, de 66,7 a 71,3 % | La ronda 4 se midió dentro de Órbita el 26-dic y no se puso: dañaba cuatro casos. Entrenar lo lanza una persona |
 | 18 | Señales junto al nombre | Parcial | `Principal.svelte` | Volver a correr el recorrido de pantallas |
 | 19 | Todo sincronizado | No verificado | Pruebas por partes con catálogo y WhatsApp de mentira | Solo se comprueba instalando |

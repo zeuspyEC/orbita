@@ -1,8 +1,10 @@
 //! El último paso de cada respuesta: se mira toda la conversación y lo que el cliente ya contestó no se le vuelve a preguntar. «Es coger toda la conversación, en
 //! base a todo lo que han hablado, y luego ver qué dices ahora» (dueño, 24-dic). Vale para cualquier respuesta, la escriba la regla que la escriba.
 
+use std::sync::LazyLock;
+
 use orbita_intenciones::cuando::{decir_dia, dias_que_nombra};
-use orbita_intenciones::{Intencion, detectar_juntos, normalizar};
+use orbita_intenciones::{Intencion, Regex, detectar_juntos, normalizar, patron};
 
 use crate::flujos::{Adjunto, Contestacion, Situacion, frase, omitir, ya_escrita};
 use crate::{hilo, natural, promesas, recomendar};
@@ -79,13 +81,24 @@ fn solo_si_lo_pide(c: Contestacion, s: &Situacion) -> Contestacion {
     let suyos: Vec<&str> = hilo::de_ahora(s.historia).iter().rev().filter_map(|l| l.texto.as_deref()).collect();
     let pide = detectar_juntos(&suyos);
     let revisa = suyos.iter().any(|t| crate::detalles::quiere_revisarlo(&normalizar(t)));
-    if suyos.is_empty() || (!revisa && pide.iter().any(|i| matches!(i, Catalogo | Contado | Disponible | Fotos | Interes | Negociable | Precio | Presupuesto | Tipo))) {
+    if suyos.is_empty() || (!revisa && !(vio_el_anuncio(&suyos) && pide.iter().all(|i| i.es_social() || *i == Interes)) && pide.iter().any(|i| matches!(i, Catalogo | Contado | Disponible | Fotos | Interes | Negociable | Precio | Presupuesto | Tipo))) {
         return c;
     }
+    c_o_pregunta(c, s, &suyos, revisa)
+}
+
+/// Dice de dónde viene, y nada más: falta saber cuál vio.
+fn vio_el_anuncio(suyos: &[&str]) -> bool {
+    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(vi|vimos|vengo|escribo|llego|miraba|estaba viendo) (de |del |por |en )?(su|sus|tu|la|el|un|una|unas|unos|los|las)? ?(publicacion(es)?|anuncios?|post|facebook|marketplace|pagina)\b"));
+    let t = normalizar(&suyos.join(" "));
+    R.is_match(&t) && t.split_whitespace().count() <= 12 && !t.contains("carr") && !t.contains("todo")
+}
+
+fn c_o_pregunta(c: Contestacion, s: &Situacion, suyos: &[&str], revisa: bool) -> Contestacion {
     let (trato, _) = promesas::trato(s.historia);
-    let claves = if revisa { ["primero_lo_revisas", "te_paso_todo"] } else { ["te_paso_todo", "ya_vio_todo"] };
+    let claves = if vio_el_anuncio(suyos) { ["cual_viste", "te_paso_todo"] } else if revisa { ["primero_lo_revisas", "te_paso_todo"] } else { ["te_paso_todo", "ya_vio_todo"] };
     match claves.iter().find_map(|k| frase(k, s, &[("{trato}", trato)]).filter(|x| !ya_escrita(&x.0, s))) {
-        Some((texto, gancho)) => Contestacion { texto: crate::flujos::saludando(s, &suyos, &texto), gancho, adjunto: None, citas: vec![], ..c },
+        Some((texto, gancho)) => Contestacion { texto: crate::flujos::saludando(s, suyos, &texto), gancho, adjunto: None, citas: vec![], ..c },
         None => c,
     }
 }

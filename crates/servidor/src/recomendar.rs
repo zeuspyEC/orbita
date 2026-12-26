@@ -169,7 +169,7 @@ fn palabras(t: &str) -> Vec<&str> {
 /// baratos (quinta tanda del simulacro, 24-dic).
 pub(crate) fn para_cargar(t: &str) -> bool {
     static R: LazyLock<Regex> = LazyLock::new(|| {
-        patron(r"\b(para|pa) (la |el |mi |una )?(carga\w*|materiales?|finca|hacienda|campo|construccion|fletes?|fletear|mudanzas?|acarre\w*)\b|\b(cargar|llevar|transportar|jalar) (los |las |el |mi |mis )?(material\w*|mercaderia|productos?|carga|sacos|herramient\w*|leche|animales|cosecha|legumbres|verduras|muebles|cemento|ladrillos?)\b|\bque tenga (balde|cajon|fuerza)\b|\btrabaj\w+ (en|de) (la )?(construccion|albanil\w*|fletes?|agricultura)\b")
+        patron(r"\b(para|pa) (la |el |mi |una )?(carga\w*|materiales?|finca|hacienda|campo|construccion|fletes?|fletear|mudanzas?|acarre\w*)\b|\b(cargar|llevar|transportar|jalar) (los |las |el |mi |mis )?(material\w*|mercaderia|productos?|carga|sacos|herramient\w*|leche|animales|cosecha|legumbres|verduras|muebles|cemento|ladrillos?)\b|\bque (tenga (balde|cajon|fuerza)|aguante (el )?(peso|carga))\b|\b(para|pa) (repartir|entregar|hacer (entregas|repartos?|fletes?)|el reparto|reparto)\b|\btrabaj\w+ (en|de) (la )?(construccion|albanil\w*|fletes?|agricultura)\b")
     });
     R.is_match(t)
 }

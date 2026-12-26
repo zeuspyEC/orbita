@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::{Estado, Fallo, Yo};
 
 /// Clave, cuándo se usa y el texto de fábrica. `[solo texto]` al principio: se manda sin fotos ni ficha.
-pub static DE_FABRICA: [(&str, &str, &str); 456] = [
+pub static DE_FABRICA: [(&str, &str, &str); 463] = [
     ("captura_vehiculo", "Escribirle a quien preguntó en Facebook o Marketplace por un carro, desde una captura", "{saludo} {estimado} {nombre}{presentacion}.\n\nMe escribiste {origen} por {el_vehiculo}. Ahí van las fotos y los datos.\n\n¿Qué día lo vienes a ver?"),
     ("captura_conocido", "Preguntó en Facebook o Marketplace y ya le habías mandado ese carro por WhatsApp", "{saludo} {estimado} {nombre}{presentacion}.\n\nVi tu mensaje {origen}, {el_vehiculo} todavía lo tengo.\n\n¿Qué día vienes a verlo?"),
     ("captura_conocido_todos", "Escribió en Facebook o Marketplace, ya conversaron por WhatsApp y no dijo cuál le gusta", "{saludo} {estimado} {nombre}{presentacion}.\n\nVi tu mensaje {origen}. Estos son los carritos que tengo ahora, con su precio.\n\n¿Cuál te interesa?"),
@@ -489,6 +489,13 @@ pub static DE_FABRICA: [(&str, &str, &str); 456] = [
     ("si_se_dana", "Pregunta qué pasa si se le daña después de comprarlo", "Por eso se revisa antes{trato}. Ven con tu mecánico, lo pruebas con calma y te vas seguro de lo que llevas."),
     ("cuentame", "Lo primero que escribe no se entiende: se le saluda y se le pregunta, y se te avisa", "Cuéntame{trato}, ¿en qué te ayudo?"),
     ("con_gusto_ayudo", "Lo primero que escribe es dar las gracias", "Con gusto{trato}, ¿en qué te ayudo?"),
+    ("por_videollamada", "Quiere verlo por videollamada. Se te avisa", "Claro{trato}, con gusto. ¿A qué hora puedes hablar por video?"),
+    ("si_sale_malo", "Pregunta qué pasa si después el carro falla", "Son carritos usados{trato}, por eso prefiero que antes de pagar lo revise tu mecánico y lo prueben con calma."),
+    ("ven_acompanado", "Con la visita puesta, dice con quién viene", "Claro{trato}, vengan juntos y lo prueban con calma."),
+    ("cual_viste", "Dice que vio el anuncio y no dice cuál", "¿Cuál de los carritos viste{trato}? Dime el modelo o mándame la foto, y te paso los datos."),
+    ("apenas_lo_tenga", "Queda esperando lo que se le ofreció", "Listo{trato}, apenas lo tenga te escribo."),
+    ("el_que_reserva", "Pregunta qué pasa si otra persona lo quiere antes", "Se lo lleva quien lo deje reservado primero{trato}. Con una reserva te lo guardo y ya no se le vende a nadie más."),
+    ("la_grua_para_el_suyo", "El vehículo que ofrece no camina. Se te avisa", "No hay problema{trato}, si no camina vemos lo de la grúa según cómo esté.\n\n¿En qué sector está?"),
     ("te_paso_todo", "Iba a salir el catálogo completo y no lo pidió: primero se le pregunta", "¿Quieres que te pase todo lo que tengo, o me dices hasta cuánto tienes pensado?"),
     ("primero_lo_revisas", "Dice que primero quiere revisarlo, y no se sabe cuál", "Claro{trato}, primero lo revisas con calma, y si quieres con tu mecánico.\n\n¿Cuál te gustaría ver?"),
     ("gasta_bastante", "Pregunta si gasta mucho, y es de motor grande. {motor}: el suyo", "Siendo sincero{trato}, es {motor}: gasta más que uno pequeño. Si buscas ahorrar, te conviene uno de motor más chico."),

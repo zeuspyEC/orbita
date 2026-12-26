@@ -102,12 +102,22 @@ Lo de arriba es el texto del dueño, tal cual. Lo de abajo dice cómo se cumple 
    ningún caso real dañado, copia de la base antes y la nota dicha como es. Vale para esta versión; la siguiente vuelve a la puerta.
 
 4. **Condiciones para instalar la 0.2.0 (25-dic, 19:55).** La copia de seguridad incluye las rebajas; la 0.1.0 se recupera en un paso y el dueño tiene el comando; se instala en hora de poco movimiento (desde el 26-dic, 0:35, no hace falta que él esté presente);
-   la tanda nueva no baja de 12 de 20 y no hay ni una falla grave. Si sale mal, se vuelve a la 0.1.0. Las tandas S, T, U, V y W no cumplieron: tuvieron fallas graves.
+   la tanda nueva no baja de 12 de 20 y no hay ni una falla grave. Si sale mal, se vuelve a la 0.1.0. Las tandas S a Y no cumplieron: unas por fallas graves, la X y la Y también por no llegar a 12.
 5. **Falla grave.** Inventar un dato, ofrecer un vendido o reservado, dar un precio bajo el mínimo o revelarlo, dejar a alguien sin respuesta, repetir una pregunta, mandar el catálogo completo sin que lo pidan.
    Con una sola se corrige y se corre una tanda nueva y sellada.
 6. **Los 28 casos reales que fallaban** los corrigió el dueño uno por uno. Son reglas con sus pruebas en otras palabras, no frases copiadas: así no se queman.
 
 ## Bitácora
+
+### Tandas W, X e Y (26-dic, de 6:56 a 8:05)
+
+- **Tanda y versión:** veinte charlas cada una, selladas antes de correrlas; la 0.2.0 de cada hora.
+- **Fallos a propósito / reales:** ninguno a propósito. Leídas una por una: 12, 11 y 10 bien de 20.
+- **Causa raíz:** H-305 a H-309. En la Y, casi todo es lo mismo: reconoce una palabra suelta («plata», «infinity», «motor») y contesta a esa palabra, no a la frase.
+- **Cambio aplicado:** callar deja de ser la salida cuando el cliente está contestando; el catálogo completo no sale por decir que vio el anuncio.
+- **Puntaje antes → después:** el examen sigue en 202 y 115.
+- **Casos buenos dañados:** ninguno.
+- **Qué sigue:** no otra vuelta de reglas. El modelo de significado tiene que decidir el tema cuando la frase es entera, y para eso necesita más ejemplos (ronda 5).
 
 ### Tandas S, T, U y V (26-dic, de 2:39 a 5:27)
 

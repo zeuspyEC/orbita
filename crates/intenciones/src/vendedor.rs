@@ -401,7 +401,7 @@ pub fn lo_consulta(texto: &str) -> bool {
 /// «¿Me puede esperar hasta que me paguen?»: lo quiere y le falta completar.
 pub fn pide_que_lo_espere(texto: &str) -> bool {
     static ESPERE: LazyLock<Oido> = LazyLock::new(|| {
-        oir(r"\bme (lo |la )?(puede|puedes|podria|podrias|pueden|pudiera) (esperar|aguantar|aguardar)\w*\b|\b(esper|aguant)(eme|ame|arme|emelo|amelo)\b|\bme (lo |la )?(espera|espere|aguanta|aguante)s?\b")
+        oir(r"\bme (lo |la )?(puede|puedes|podria|podrias|pueden|pudiera) (esperar|aguantar|aguardar)\w*\b|\b(esper|aguant)(eme|ame|arme|emelo|amelo)\b|\bme (lo |la |le )?(guardan?|guarde|guardaria|separa|separaria)\b|\bme (lo |la )?(espera|espere|aguanta|aguante)s?\b")
     });
     static HASTA_TENER: LazyLock<Oido> = LazyLock::new(|| {
         oir(r"\b(fin de mes|fin de ano|quincena|me (pagan|paguen|depositan|depositen|sale el prestamo)|cobro|cobre|cobrar|sueldo|decimo|utilidades|liquidacion|reun\w+|complet\w+|junt\w+|consig\w+|plata|dinero|efectivo|prestamo|(una|unas|un par de|dos|2|tres|3|1) (semanas?|dias|mes|meses)|un mes|otro mes|proximo mes)\b")

@@ -110,10 +110,15 @@ fn lo_piensa(s: &Situacion, t: &str, textos: &[&str]) -> Option<Contestacion> {
 
 /// Cuenta algo sin pedir nada («somos 6 en la casa», «es todo lo que tengo») y se viene hablando de uno: se le escucha y se sigue con ese, una vez. Callar era
 /// dejarlo hablando solo. Lo personal lo ve el dueño: ahí no se le habla de carros.
-pub(crate) fn comenta(s: &Situacion, textos: &[&str]) -> Option<Contestacion> {
+/// Cuenta algo de su vida: una enfermedad, un robo, que está trabajando. Recibe el texto normalizado.
+pub(crate) fn es_personal(t: &str) -> bool {
     static PERSONAL: LazyLock<Regex> = LazyLock::new(|| {
         patron(r"\b(enferm\w*|hospital\w*|clinica|operaron|fallec\w*|murio|muerte|velorio|luto|accident\w*|emergencia|robaron|asaltaron|reunion|trabajando|ocupad[oa]|manejando|en clases?|calamidad)\b")
     });
+    PERSONAL.is_match(t)
+}
+
+pub(crate) fn comenta(s: &Situacion, textos: &[&str]) -> Option<Contestacion> {
     let t = normalizar(&textos.join(" "));
     let ultimo = &s.historia[hilo::de_ahora(s.historia).len()..];
     // «No le entiendo»: a eso no se le contesta «le entiendo» (examen con chats reales, 25-dic). Lo ve una persona.
@@ -123,7 +128,7 @@ pub(crate) fn comenta(s: &Situacion, textos: &[&str]) -> Option<Contestacion> {
     }
     // Solo si lo último lo dijo Órbita: tras una persona, sigue ella.
     let seguia_ella = ultimo.first().is_some_and(|l| l.propio);
-    if s.primero || !s.abierto || s.cita.is_some() || !s.tratos.is_empty() || !seguia_ella || PERSONAL.is_match(&t) || !(2..=15).contains(&t.split_whitespace().count()) || lo_suyo::lo_ve_una_persona(s) || hilo::queda_en_avisar(s.historia) {
+    if s.primero || !s.abierto || s.cita.is_some() || !s.tratos.is_empty() || !seguia_ella || es_personal(&t) || !(2..=15).contains(&t.split_whitespace().count()) || lo_suyo::lo_ve_una_persona(s) || hilo::queda_en_avisar(s.historia) {
         return None;
     }
     let v = hilo::el_de_ahora(s.historia, s.vehiculos).filter(|v| v.estado == "disponible")?;
@@ -534,7 +539,7 @@ pub(crate) fn algo_mas_grande(s: &Situacion, textos: &[&str]) -> Option<Contesta
 
 /// «Un carro pequeño», «algo familiar grande»: el catálogo no trae el tamaño, pero todo el mundo sabe que un Twingo es chico y un Captiva, grande. Se le mandaban los
 /// veintiocho (cimientos, 25-dic).
-fn de_tamano(s: &Situacion, t: &str, textos: &[&str], pide: &[Intencion]) -> Option<Contestacion> {
+pub(crate) fn de_tamano(s: &Situacion, t: &str, textos: &[&str], pide: &[Intencion]) -> Option<Contestacion> {
     static CHICO: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(pequen[oa]s?|chiquit[oa]s?|chic[oa]s?|compact[oa]s?|que (no )?ocupe poco)\b"));
     static GRANDE: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(grandes?|amplios?|amplias?|espacios[oa]s?|familiar(es)?|(7|siete|8|ocho) (pasajeros|puestos|asientos|personas)|familia (grande|numerosa|de (6|7|8|seis|siete|ocho))|(somos|vamos|para) (como |unos |unas |los )?(6|7|8|seis|siete|ocho)( personas| en (la |mi )?(casa|familia))?)\b"));
     const CHICOS: [&str; 24] = ["twingo", "forsa", "mille", "uno", "corsa", "spark", "206", "207", "c3", "picanto", "i10", "alto", "celerio", "swift", "march", "ka", "fiesta", "gol", "golf", "clio", "sandero", "matiz", "tico", "escarabajo"];

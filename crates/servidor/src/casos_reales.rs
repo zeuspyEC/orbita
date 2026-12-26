@@ -2150,6 +2150,25 @@ fn ni_callado_ni_todo_el_catalogo_sin_pedirlo() {
     for t in ["gracias por la info", "buenas tardes, muchas gracias"] {
         mira(&[&format!("C: {t}")], &|c| c.texto.contains("en qué te ayudo"));
     }
+    // La tanda W (26-dic), con otras palabras.
+    mira(&["C: como llego", "O: Estamos en El Inca, al norte de Quito", "O: ¿Qué día vienes?", "C: arranco ahorita"], &|c| !c.texto.is_empty());
+    mira(&["C: ese lada ya no me interesa", "C: tiene alguna camioneta?"], &|c| c.adjunto.is_some());
+    mira(&["C: el twingo", "I: Renault Twingo 1.2 1998 · $3.990", "C: trae llanta de emergencia?"], &|c| !c.texto.is_empty() && !c.texto.contains("No te entendí"));
+    mira(&["C: el twingo", "I: Renault Twingo 1.2 1998 · $3.990", "C: y si a la semana se me dana?"], &|c| c.texto.contains("mecánico"));
+    mira(&["C: el twingo", "I: Renault Twingo 1.2 1998 · $3.990", "C: podemos hacer una videollamada para verlo?"], &|c| c.ayuda.is_some() && c.texto.contains("video"));
+    mira(&["C: el twingo y el sentra", "I: Renault Twingo 1.2 1998 · $3.990", "I: Nissan Sentra 1.6 M/T 2003 · $7.580", "C: cual tiene los repuestos mas economicos?"], &|c| !c.texto.contains("más económico es"));
+    // La tanda X (26-dic), con otras palabras.
+    for t in ["buenas, estaba viendo el marketplace", "vi su anuncio en marketplace"] {
+        mira(&[&format!("C: {t}")], &|c| !todo(c) && c.texto.contains('?'));
+    }
+    mira(&["C: el traspaso donde lo hacen", "O: Tengo los papeles firmados y el traspaso queda a tu nombre", "C: y en cuanto tiempo sale?"], &|c| c.aviso.as_deref().is_some_and(|a| a.contains("traspaso")));
+    mira(&["C: el twingo", "I: Renault Twingo 1.2 1998 · $3.990", "O: Listo, ahorita lo grabo y te lo mando", "C: ok quedo pendiente"], &|c| c.texto.contains("apenas lo tenga"));
+    mira(&["C: reciben tarjeta", "O: Sí, y al cancelar con tarjeta lo difiere con el banco", "C: hasta cuantas cuotas?"], &|c| c.aviso.as_deref().is_some_and(|a| a.contains("difiere")));
+    mira(&["C: el twingo", "I: Renault Twingo 1.2 1998 · $3.990", "C: y si viene otro y se lo lleva primero?"], &|c| c.texto.contains("reserva"));
+    mira(&["C: iba a pasar hoy por el twingo pero se me daño la llanta"], &|c| c.cita.is_none() && !c.texto.is_empty());
+    mira(&["C: algo para hacer entregas que aguante carga"], &|c| c.adjunto.is_some() && !todo(c));
+    mira(&["C: vendo mi corsa 2004", "O: Con gusto te ayudo. Mándame fotos, el año y el kilometraje", "C: esta botado, no prende"], &|c| c.texto.contains("grúa"));
+    mira(&["C: uno donde quepan mis cuatro hijos?"], &|c| !c.texto.is_empty() && !c.texto.contains("No te entendí"));
     // Todo el catálogo, no.
     for t in ["antes de pagar tengo que probarlo bien", "primero lo pruebo", "quisiera revisarlo con calma"] {
         mira(&["C: aceptan deposito?", "O: Sí, también por transferencia o depósito", &format!("C: {t}")], &|c| !todo(c) && !c.texto.is_empty());

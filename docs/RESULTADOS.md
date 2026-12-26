@@ -32,6 +32,7 @@ caso que estaba bien sale mal:** se comparan uno por uno, no solo el total.
 | 26-dic, 2:33 (la misma, con el modelo de la ronda 4) | 201 (91 %) | 112 (89 %) | 14 | 93 % |
 | 26-dic, 5:25 (corregidas las tandas S, T y U) | 202 (92 %) | **115 (91 %)** | 13 | 93 % |
 | 26-dic, 6:37 (corregida la tanda V) | 202 (92 %) | **115 (91 %)** | 13 | 93 % |
+| 26-dic, 8:04 (corregidas la W y la X) | 202 (92 %) | **115 (91 %)** | 13 | 93 % |
 
 **Por tema no es parejo.** Catálogo, disponibilidad, despedida y saludo salen todos bien; cuando el cliente ofrece el suyo, solo 13 de 23 (57 %): en diez contesta y el examen esperaba que
 llamara a una persona. Le siguen fotos (9 de 12) y contexto (26 de 31). El total de 92 % tapa esa diferencia.
@@ -133,9 +134,11 @@ hacen falta 12 bien **y ninguna falla grave** (callar, inventar, ofrecer lo vend
 | T | 14 | **12 de 20** | sí: repitió una pregunta | 17 |
 | U | 14 | **12 de 20** | sí: dejó una sin respuesta | 16 |
 | V | 13 | **12 de 20** | sí: una sin respuesta, y dos veces todo el catálogo sin pedirlo | 19, según el revisor |
-| W | 14 | **12 de 20** | sí: tres sin respuesta | por correr |
+| W | 14 | **12 de 20** | sí: tres sin respuesta | 17, según el revisor |
+| X | 15 | **11 de 20** | sí: todo el catálogo a quien solo dijo que vio el anuncio. Nadie quedó sin respuesta | 20, según el revisor |
+| Y | 12 | **10 de 20** | ninguna | por correr |
 
-**La nota no sube de una tanda a la otra: 10, 12, 12, 12, 12.** Lo que ya se corrigió queda bien, y lo nuevo se queda en seis de cada diez. Por eso la 0.2.0 no se ha instalado.
+**La nota no sube de una tanda a la otra: 10, 12, 12, 12, 12, 11, 10.** Lo que sí bajó son las fallas graves: la Y es la primera sin ninguna. Lo que ya se corrigió queda bien, y lo nuevo se queda en seis de cada diez. Por eso la 0.2.0 no se ha instalado.
 La última columna no es una nota: son charlas que ya se habían visto.
 
 ### Con y sin el modelo de significado (25-dic)
