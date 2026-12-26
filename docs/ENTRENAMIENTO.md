@@ -113,6 +113,19 @@ Reducido a 8 bits, como corre en la PC, acierta **143 de 201 (71,1 %)**; el de l
 
 **Lo que no dice este número:** 71 % es el modelo solo, a la primera. En Órbita va detrás de las reglas y solo contesta donde ellas no dicen nada.
 
+### La ronda 4 dentro de Órbita (26-dic): no se pone
+
+Rust y Python dan el mismo tema en 868 de 878 mensajes, a 15 ms cada uno: la diferencia no viene de leerlo mal.
+
+| Examen con chats reales | El que está (ronda 2) | Ronda 4 |
+|---|---|---|
+| 220 que enseñan | **202** | 201 |
+| 126 que nunca vio | **115** | 112 |
+| Casos buenos dañados / arreglados | — | 4 / 0 |
+
+Los cuatro que daña son charlas donde tocaba callar o llamar a una persona, y contestó como si fuera un cliente. **Acertar más el modelo solo no quiere decir que Órbita conteste mejor.** Le faltan
+ejemplos de lo que no es una compra.
+
 ## 5. Lo que no se logró o no se sabe
 
 - **Préstamos, pagos atrasados y otras cosas que debe ver una persona:** solo hay ocho ejemplos reales. Los reconoce, sin seguridad.
@@ -124,7 +137,7 @@ Reducido a 8 bits, como corre en la PC, acierta **143 de 201 (71,1 %)**; el de l
 
 ## 6. Qué mejorar, en orden
 
-1. **Integrar la ronda 4**: comprobar que Rust y Python contesten igual, medirla dentro de Órbita contra la que está en uso y ponerla solo si no daña nada.
+1. **Ronda 5, con más ejemplos de lo que no es una compra** (familia, bromas, cobros ajenos): ahí fue donde la ronda 4 dañó. Se mide igual, dentro de Órbita, antes de ponerla.
 2. Más ejemplos de lo que debe ver una persona.
 3. Un examen real nuevo, con conversaciones desde el 26-dic.
 4. Que cada noche se propongan para anotar los mensajes en que los tres lectores no se ponen de acuerdo: son los que más enseñan.

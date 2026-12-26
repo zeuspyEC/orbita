@@ -22,6 +22,7 @@ pub mod jugadas;
 pub mod natural;
 mod nombres;
 mod otros_temas;
+mod detalles;
 mod directo;
 pub mod cerebro;
 mod avisos;

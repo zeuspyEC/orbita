@@ -378,7 +378,21 @@ fn pasa_la_cuenta(s: &Situacion, textos: &[&str], paga: Paga, suyo: Option<&Trat
 }
 
 fn de_cual_es(s: &Situacion, textos: &[&str]) -> Option<Contestacion> {
+    if let Some(c) = de_cual_de_esos(s, textos) {
+        return Some(c);
+    }
     Some(di(s, textos, "pago_de_cual", &[]).filter(|c| !ya_escrita(&c.texto, s)).unwrap_or_else(|| dudar("Quiere pagar y no se sabe por cuál")))
+}
+
+/// De lo que nombró hay dos o tres: se le pregunta por esos, con su nombre.
+pub(crate) fn de_cual_de_esos(s: &Situacion, textos: &[&str]) -> Option<Contestacion> {
+    // «Quedé en ir a ver el Corsa» … «¿me lo guarda?»: hay dos Corsa. Se le pregunta cuál de los dos (tanda S, 26-dic).
+    let nombro = s.historia.iter().filter(|l| !l.propio).take(8).filter_map(|l| l.texto.as_deref()).map(|t| catalogo::que_le_interesa(&[t], None, s.vehiculos)).find(|v| !v.is_empty()).unwrap_or_default();
+    let van: Vec<String> = nombro.iter().map(|x| x.0).filter(|v| v.estado == "disponible").map(|v| catalogo::sin_confundir(v, s.vehiculos)).collect();
+    if !(2..=3).contains(&van.len()) {
+        return None;
+    }
+    di(s, textos, "pago_de_cual_de_esos", &[("{opciones}", &crate::flujos::o_juntos(&van))]).filter(|c| !ya_escrita(&c.texto, s))
 }
 
 /// «¿Con cuánto lo reservo?»: se le dice, si está puesto. Todavía no se abre nada.

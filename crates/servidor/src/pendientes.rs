@@ -33,6 +33,9 @@ pub(crate) fn que_necesita(texto: &str) -> Option<(String, bool)> {
     });
     let t = normalizar(texto).replace([',', '.', ';', ':'], " ").split_whitespace().collect::<Vec<_>>().join(" ");
     let tiene = |x: &[&str]| x.iter().any(|x| t.contains(x));
+    if orbita_intenciones::foto_de_la_persona(&t) {
+        return Some(("Quiere una foto tuya en el patio".into(), true));
+    }
     let mut v: Vec<&str> = vec![];
     if !OFRECE.is_match(&t) {
         if let Some(m) = PAPEL.find(&t).map(|m| m.as_str()) {
@@ -173,6 +176,7 @@ mod pruebas {
             ("quisiera un videito del gris si se puede", "Quiere un video del vehículo"),
             ("más fotos del gris por dentro y del motor", "Quiere fotos de cómo está por dentro y la foto del motor"),
             ("tiene foto del tablero?", "Quiere la foto del tablero"),
+            ("mándeme una foto suya ahí en el patio", "Quiere una foto tuya en el patio"),
             ("hay fotitos del gris por dentro?", "Quiere fotos de cómo está por dentro"),
             ("me puede llamar?", "Quiere que lo llames"),
         ] {

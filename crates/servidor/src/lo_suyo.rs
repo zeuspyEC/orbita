@@ -43,7 +43,7 @@ pub(crate) fn pregunta_cuanto(textos: &[&str]) -> bool {
 fn falta(s: &Situacion) -> Vec<&'static str> {
     static ANIO: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(19[6-9]\d|20[0-3]\d)\b|\bdel (ano|\d{2})\b"));
     static KM: LazyLock<Regex> = LazyLock::new(|| patron(r"\d[\d.,]* ?(mil )?(km|kms|kilometros?)\b|\b(km|kilometraje|recorrido|recorridos)\b.{0,14}\d"));
-    static CUANTO: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(pido|pidiendo|espero|quiero|quisiera|dejo|vendo|doy|dejaria|venderia|valor|precio)\b.{0,16}\b\d{1,2}[.,]?\d{3}\b|\$ ?\d{1,2}[.,]?\d{3}\b|\b\d[\d.,]* (dolares|negociables?)\b"));
+    static CUANTO: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(pido|pidiendo|espero|quiero|quisiera|dejo|vendo|doy|dejaria|venderia|valor|precio)\b.{0,16}\b\d{1,2}[.,]?\d{3}\b|\$ ?\d{1,2}[.,]?\d{3}\b|\b\d[\d.,]* (dolares|negociables?)\b|\b(esta|estaria|cuesta|vale|sale|lo valoro|la valoro|tasad[oa]|avaluad[oa]) (en |a |por |unos |como )*(1?\d[.,]?[1-9]\d{2}|1?\d[.,]?\d00)\b"));
     static SECTOR: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(sector|vivo (en|por)|estoy (en|por) (el|la|los|las|quito|calderon)|soy de|en el (norte|sur|valle)|al (norte|sur) de|por el (norte|sur))\b"));
     let suyas: Vec<&str> = s.historia.iter().filter(|l| !l.propio).take(40).filter_map(|l| l.texto.as_deref()).collect();
     // Desde que habló del suyo: lo de antes era de uno nuestro.
@@ -51,7 +51,7 @@ fn falta(s: &Situacion) -> Vec<&'static str> {
     let suyas = &suyas[..desde.map_or(suyas.len(), |n| n + 1)];
     let dijo = |f: &dyn Fn(&str) -> bool| suyas.iter().any(|t| f(t));
     [
-        ("la marca y el modelo", dijo(&|t| t.contains(orbita_intenciones::EL_SUYO) || modelos::modelo(t).is_some() || nombra_marca(&normalizar(t)))),
+        ("la marca y el modelo", dijo(&|t| t.contains(orbita_intenciones::EL_SUYO) || (modelos::modelo(t).is_some() && !(orbita_intenciones::vende_antes(&normalizar(t)) && !catalogo::que_le_interesa(&[t], None, s.vehiculos).is_empty())) || nombra_marca(&normalizar(t)))),
         ("el año", dijo(&|t| ANIO.is_match(&normalizar(t)))),
         ("el kilometraje", dijo(&|t| KM.is_match(&normalizar(t)))),
         (CUANTO_ESPERA, dijo(&|t| CUANTO.is_match(&normalizar(t)))),
@@ -89,7 +89,15 @@ fn por_ano(s: &Situacion) -> Option<(i64, i64, i64)> {
     static KM: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(\d{1,3}(?:[.,]\d{3})|\d{4,6})(?: ?(?:km|kms|kilometros?))?\b"));
     let suyas: Vec<String> = s.historia.iter().filter(|l| !l.propio).take(20).filter_map(|l| l.texto.as_deref()).map(normalizar).collect();
     let anio: i64 = suyas.iter().find_map(|t| ANIO.captures(t)?.get(1)?.as_str().parse().ok())?;
-    let km: i64 = suyas.iter().find_map(|t| KM.captures_iter(t).filter_map(|c| c.get(1)?.as_str().replace(['.', ','], "").parse::<i64>().ok()).find(|n| *n != anio && (3_000..900_000).contains(n) && !(1950..=2040).contains(n)))?;
+    // «Tiene 140 mil km y quiero 7500»: los kilómetros son los que lo dicen; lo que pide no son kilómetros (tanda U, 26-dic).
+    static DICE_KM: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(\d{1,3}) mil ?(?:km|kms|kilometros?|de recorrido)\b|\b(\d{1,3}(?:[.,]\d{3})|\d{4,6}) ?(?:km|kms|kilometros?|de recorrido)\b"));
+    static PIDE: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(?:quiero|pido|pidiendo|espero|esperaba|vendo en|vendo por|doy en|dejo en|doy por|dejo por|valor|precio|unos|por|en) ?\$? ?(?:de |es |a |los |unos )?\d[\d.,]*(?: dolares)?|\$ ?\d[\d.,]*"));
+    let dicho = suyas.iter().find_map(|t| {
+        let m = DICE_KM.captures(t)?;
+        m.get(1).and_then(|x| x.as_str().parse::<i64>().ok()).map(|n| n * 1000).or_else(|| m.get(2)?.as_str().replace(['.', ','], "").parse().ok())
+    });
+    let suyas: Vec<String> = suyas.iter().map(|t| PIDE.replace_all(t, " ").into_owned()).collect();
+    let km: i64 = if let Some(n) = dicho { n } else { suyas.iter().find_map(|t| KM.captures_iter(t).filter_map(|c| c.get(1)?.as_str().replace(['.', ','], "").parse::<i64>().ok()).find(|n| *n != anio && (3_000..900_000).contains(n) && !(1950..=2040).contains(n)))? };
     let hoy = 1970 + s.ajustes.local(s.ahora).0 * 400 / 146_097;
     Some((km, anio, km / (hoy - anio).max(1)))
 }
@@ -102,6 +110,12 @@ fn en_lista(v: &[&str]) -> String {
         [x] => (*x).to_owned(),
         [antes @ .., x] => format!("{} y {x}", antes.join(", ")),
     }
+}
+
+/// Lo que falta saber del suyo, como se le pide.
+pub(crate) fn lo_que_falta(s: &Situacion) -> String {
+    let v = como_pedirlo(s, &falta(s));
+    if v.is_empty() { "Tráelo y lo vemos juntos".into() } else { v }
 }
 
 /// Quiere vender el suyo: se le pide solo lo que falta y se le invita a traerlo.
@@ -297,7 +311,9 @@ pub(crate) fn lo_ve_una_persona(s: &Situacion) -> bool {
 /// Se le acaban de pedir las fotos, el año y el kilometraje del suyo.
 pub(crate) fn se_los_pedimos(s: &Situacion) -> bool {
     let antes = &s.historia[hilo::de_ahora(s.historia).len()..];
-    mias(&antes[..antes.iter().take_while(|l| l.propio).count().min(6)]).any(|t| pide_los_datos(&t))
+    // Quince fotos no son quince cosas dichas: lo que cuenta es lo escrito.
+    let dichas: Vec<Linea> = antes.iter().take_while(|l| l.propio).filter(|l| l.tipo == "texto").take(8).cloned().collect();
+    mias(&dichas).any(|t| pide_los_datos(&t))
 }
 
 /// Contesta a lo que se le preguntó de su vehículo, o sigue tratando con una persona cuánto vale.
@@ -311,7 +327,8 @@ pub(crate) fn trata(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Optio
             return Some(c);
         }
     }
-    let ultimas: Vec<String> = mias(&antes[..antes.iter().take_while(|l| l.propio).count().min(6)]).collect();
+    let dichas: Vec<Linea> = antes.iter().take_while(|l| l.propio).filter(|l| l.tipo == "texto").take(8).cloned().collect();
+    let ultimas: Vec<String> = mias(&dichas).collect();
     let pregunta = textos.iter().any(|t| t.contains('?'));
     let junto = normalizar(&textos.join(" "));
     // «Cuál se compró?» … «el Volkswagen»: lo cuenta, no lo está buscando.

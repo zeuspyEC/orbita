@@ -124,10 +124,10 @@ pub async fn guardar_modelo(base: &PgPool, empresa: i64, clase: &str, pesos: &st
     t.commit().await
 }
 
-/// Conversaciones que cambiaron desde la última vez que se midieron, o que llevan un día sin repasarse.
-pub async fn por_medir(base: &PgPool) -> sqlx::Result<Vec<(i64, i64)>> {
+/// Conversaciones que cambiaron desde la última vez que se midieron, o que llevan un día sin repasarse, y hasta qué mensaje se van a leer.
+pub async fn por_medir(base: &PgPool) -> sqlx::Result<Vec<(i64, i64, i64)>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT c.empresa_id, c.id FROM conversaciones c
+        "SELECT c.empresa_id, c.id, coalesce((SELECT max(m.id) FROM mensajes m WHERE m.conversacion_id = c.id), 0) FROM conversaciones c
          WHERE {DE_CLIENTE} AND c.ultimo_mensaje_en IS NOT NULL
            AND (c.interes_en IS NULL OR c.interes_en < c.ultimo_mensaje_en
                 OR (c.interes_en < now() - interval '1 day' AND c.ultimo_mensaje_en > now() - interval '45 days'))
@@ -138,13 +138,14 @@ pub async fn por_medir(base: &PgPool) -> sqlx::Result<Vec<(i64, i64)>> {
 }
 
 /// `propuso`: segundos desde 1970 de cuando dijo que venía, si lo dijo. Avisa a las pantallas solo si cambió lo que se ve: entró o
-/// salió de «Con ganas», se movió bastante o quiere otro vehículo.
-pub async fn medida(base: &PgPool, conversacion: i64, puntos: i32, por: &[String], propuso: Option<i64>, quiere: Option<&str>) -> sqlx::Result<()> {
+/// salió de «Con ganas», se movió bastante o quiere otro vehículo. Si escribió algo después de `leido`, se vuelve a medir.
+pub async fn medida(base: &PgPool, conversacion: i64, leido: i64, puntos: i32, por: &[String], propuso: Option<i64>, quiere: Option<&str>) -> sqlx::Result<()> {
     let mut t = base.begin().await?;
     let (empresa, antes, queria): (i64, Option<i32>, Option<String>) =
         sqlx::query_as("SELECT empresa_id, interes, quiere FROM conversaciones WHERE id = $1 FOR UPDATE").bind(conversacion).fetch_one(&mut *t).await?;
     sqlx::query(
-        "UPDATE conversaciones SET interes = $2, interes_por = $3, interes_en = greatest(now(), ultimo_mensaje_en),
+        "UPDATE conversaciones SET interes = $2, interes_por = $3, 
+                interes_en = CASE WHEN EXISTS (SELECT 1 FROM mensajes m WHERE m.conversacion_id = $1 AND m.id > $6) THEN NULL ELSE greatest(now(), ultimo_mensaje_en) END,
                 propuso_en = least(propuso_en, to_timestamp($4)), quiere = $5 WHERE id = $1",
     )
     .bind(conversacion)
@@ -152,6 +153,7 @@ pub async fn medida(base: &PgPool, conversacion: i64, puntos: i32, por: &[String
     .bind(por)
     .bind(propuso.map(|p| p as f64))
     .bind(quiere)
+    .bind(leido)
     .execute(&mut *t)
     .await?;
     if (antes.unwrap_or(0) >= 65) != (puntos >= 65) || antes.is_some_and(|a| (a - puntos).abs() >= 10) || queria.as_deref() != quiere {

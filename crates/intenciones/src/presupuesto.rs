@@ -38,6 +38,7 @@ static TOPE: LazyLock<Regex> = LazyLock::new(|| {
 static ABAJO: LazyLock<Regex> = LazyLock::new(|| patron(&format!(r"\b{MONTO} (?:(?:para|pa|hacia) abajo|o menos|como (?:maximo|mucho|tope)|maximo|de tope)\b")));
 /// «Menos de mil», sin cifra.
 static MIL: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(menos de|hasta|maximo|por debajo de|algo de) mil\b"));
+static Y_MEDIO: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(dos|tres|cuatro|cinco|seis|siete|ocho|nueve|[2-9])( mil)? y medio\b"));
 static NO_TENGO: LazyLock<Regex> = LazyLock::new(|| patron(r"\bno (tengo|cuento con) (\$ ?)?\d"));
 static NO: LazyLock<Regex> = LazyLock::new(|| patron(r"\bno\b"));
 static DESDE: LazyLock<Regex> = LazyLock::new(|| patron(&format!(r"\bmas de {MONTO}")));
@@ -55,7 +56,7 @@ static POR_ESO: LazyLock<Regex> = LazyLock::new(|| {
 });
 static DISPONE: LazyLock<Regex> = LazyLock::new(|| patron(&format!(r"\b{TENGO}{APROX} {MONTO}")));
 static SOLO: LazyLock<Regex> = LazyLock::new(|| {
-    patron(&format!(r"^(?:como|unos|mas o menos|aproximadamente|alrededor de)(?: unos)? {MONTO}(?: mas o menos| maximo| de contado| en efectivo)?[ .!]*$"))
+    patron(&format!(r"^(?:como|unos|mas o menos|aproximadamente|alrededor de)(?: unos)? {MONTO}(?: mas o menos| maximo| de contado| en efectivo| digamos| por ahi| nomas| no mas| a lo mucho| tal vez)?[ .!]*$"))
 });
 
 #[derive(Clone, Copy)]
@@ -98,7 +99,10 @@ fn buscar(t: &str, r: &Regex, fuerte: bool) -> Option<u32> {
 
 /// Recibe el texto ya normalizado.
 pub fn presupuesto(normalizado: &str) -> Option<Presupuesto> {
-    let t = &*MIL.replace(normalizado.trim(), "$1 1000 dolares");
+    let t = MIL.replace(normalizado.trim(), "$1 1000 dolares");
+    // «Unos tres y medio»: tres mil quinientos (tanda S, 26-dic). «Tres y media» es una hora.
+    let miles = |x: &str| ["dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve"].iter().position(|n| *n == x).map(|n| n + 2).or_else(|| x.parse().ok()).unwrap_or(0);
+    let t = &*Y_MEDIO.replace_all(&t, |c: &Captures| format!("{}500 dolares", miles(&c[1])));
     if !CIFRA.is_match(t) {
         return None;
     }

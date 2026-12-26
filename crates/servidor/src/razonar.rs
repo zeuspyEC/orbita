@@ -388,7 +388,9 @@ fn mejor_otro_dia(t: &str, _: &[Linea], _: &[Vehiculo]) -> Option<String> {
 /// «Dígame la verdad», cuando se habla de cómo está uno: que lo revise su mecánico es la respuesta honesta.
 fn la_verdad(t: &str, antes: &[Linea], vehiculos: &[Vehiculo]) -> Option<String> {
     static VERDAD: LazyLock<Regex> = LazyLock::new(|| patron(r"^ ?(?:(?:ya|pero|y|a ver|bueno|oiga|amigo) )*(?:digame|dime|diganme|sea|se|hableme|hable|sean)(?: con)?(?: la)?(?: mas)? (?:verdad|sincer\w*|honest\w*|francos?)[ .!?]*$"));
-    (VERDAD.is_match(&normalizar(t)) && hilo::el_de_ahora(antes, vehiculos).is_some()).then(|| "puedo llevar a mi mecanico?".to_owned())
+    // Si ya se le habló del mecánico, repetírselo no le contesta (tanda V, 26-dic): eso lo ve `detalles::con_sinceridad`.
+    let ya = antes.iter().filter(|l| l.propio).take(4).filter_map(|l| l.texto.as_deref()).any(|t| normalizar(t).contains("mecanico"));
+    (!ya && VERDAD.is_match(&normalizar(t)) && hilo::el_de_ahora(antes, vehiculos).is_some()).then(|| "puedo llevar a mi mecanico?".to_owned())
 }
 
 /// «¿Si le llevo 4.900 en efectivo me baja algo?»: pide rebaja. No pregunta cómo se paga.
@@ -450,6 +452,8 @@ mod pruebas {
         assert_eq!(en_claro("pero el suyo es 2009", &h, &patio()).as_deref(), Some("que año es"));
         assert_eq!(en_claro("pero el suyo es 2012", &h, &patio()), None);
         assert_eq!(en_claro("digame la verdad", &h, &patio()).as_deref(), Some("puedo llevar a mi mecanico?"));
+        let ya = [l(true, "Ven a revisarlo con tu mecánico"), l(false, "me interesa el sentra")];
+        assert_eq!(en_claro("digame la verdad", &ya, &patio()), None);
         assert_eq!(en_claro("busco carro pero que no sea automatico", &[], &patio()).as_deref(), Some("busco carro manual"));
         assert_eq!(en_claro("gasolina que no trague mucho", &[], &patio()).as_deref(), Some("uno que gaste poco"));
         assert_eq!(en_claro("no gasta mucho?", &h, &patio()), None);

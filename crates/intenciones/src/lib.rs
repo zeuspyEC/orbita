@@ -490,7 +490,19 @@ pub fn el_suyo_sin_nombre(texto: &str, contesta: bool) -> Option<String> {
 /// cambio.
 pub fn tiene_uno(texto: &str) -> bool {
     let t = normalizar(texto);
-    TIENE_UNO.is_match(&t) && !NO_LO_TIENE.is_match(&t) && !texto.contains('?')
+    (TIENE_UNO.is_match(&t) || vende_antes(&t)) && !NO_LO_TIENE.is_match(&t) && !texto.contains('?')
+}
+
+/// «Primero tengo que vender el mío», «apenas venda mi carro»: tiene uno, y eso lo frena. Recibe el texto normalizado.
+pub fn vende_antes(normalizado: &str) -> bool {
+    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(tengo que|debo|necesito|me toca|me falta|primero|antes|cuando|apenas|hasta que|falta|estoy) (\w+ )?(vender|vendo|venda|vendiendo) (el mio|la mia|lo mio|mi \w+|el que tengo|la que tengo)\b|\b(vender|vendo|venda) (primero|antes) (el mio|la mia|mi \w+)\b"));
+    R.is_match(normalizado)
+}
+
+/// «Una foto de usted», «una foto del patio»: quiere saber con quién trata. Recibe el texto normalizado.
+pub fn foto_de_la_persona(normalizado: &str) -> bool {
+    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(foto\w*|selfie|imagen)( \w+){0,2} (de usted|de ud|de ti|suya|tuya|suyas|tuyas|de su cara|de quien (atiende|vende)|del (dueno|vendedor|asesor|senor|patio|local|negocio|lugar))\b"));
+    R.is_match(normalizado) && !["foto suya del", "fotos suyas del"].iter().any(|x| normalizado.contains(x))
 }
 
 static COMPRAN: LazyLock<Regex> = LazyLock::new(|| {

@@ -101,11 +101,38 @@ Lo de arriba es el texto del dueño, tal cual. Lo de abajo dice cómo se cumple 
 3. **Excepción para la 0.2.0.** El dueño autorizó instalarla sin llegar al 90 %: la 0.1.0 que está en uso entiende menos. No quita lo demás: todas las pruebas en verde,
    ningún caso real dañado, copia de la base antes y la nota dicha como es. Vale para esta versión; la siguiente vuelve a la puerta.
 
-4. **Condiciones para instalar la 0.2.0 (25-dic, 19:55).** La copia de seguridad incluye las rebajas; la 0.1.0 se recupera en un paso y el dueño tiene el comando; se instala con él presente y en hora de poco movimiento;
-   la tanda S no baja de 12 de 20 y no hay ni una falla grave. Si sale mal, se vuelve a la 0.1.0 y la nota de la 0.2.0 es la de la tanda S.
+4. **Condiciones para instalar la 0.2.0 (25-dic, 19:55).** La copia de seguridad incluye las rebajas; la 0.1.0 se recupera en un paso y el dueño tiene el comando; se instala en hora de poco movimiento (desde el 26-dic, 0:35, no hace falta que él esté presente);
+   la tanda nueva no baja de 12 de 20 y no hay ni una falla grave. Si sale mal, se vuelve a la 0.1.0. Las tandas S, T, U, V y W no cumplieron: tuvieron fallas graves.
 5. **Falla grave.** Inventar un dato, ofrecer un vendido o reservado, dar un precio bajo el mínimo o revelarlo, dejar a alguien sin respuesta, repetir una pregunta, mandar el catálogo completo sin que lo pidan.
    Con una sola se corrige y se corre una tanda nueva y sellada.
 6. **Los 28 casos reales que fallaban** los corrigió el dueño uno por uno. Son reglas con sus pruebas en otras palabras, no frases copiadas: así no se queman.
 
 ## Bitácora
 
+### Tandas S, T, U y V (26-dic, de 2:39 a 5:27)
+
+- **Tanda y versión:** veinte charlas cada una, selladas antes de correrlas, contra la base de ese día; la 0.2.0 de cada hora.
+- **Fallos a propósito / reales:** ninguno a propósito. Leídas una por una: 10, 12, 12 y 12 bien de 20.
+- **Causa raíz:** H-297 a H-304. Lo que más se repite: frases que ninguna regla espera, y una salida de emergencia mala (callar, o mandar todo).
+- **Cambio aplicado:** `detalles.rs`, y dos frenos generales: con lo primero que escribe no se calla, y el catálogo completo solo sale si lo pide.
+- **Puntaje antes → después:** el examen con chats reales sigue en 202 y 115.
+- **Casos buenos dañados:** ninguno, comparados uno por uno.
+- **Lo que enseña:** corregir caso por caso ya no sube la nota de la siguiente. Lo que puede subirla es enseñarle al modelo con más ejemplos, y mejorar qué hace cuando no entiende.
+
+### Ronda 4 del modelo (26-dic, 2:33). No se instala
+
+- **Tanda y versión:** examen con chats reales (220 y 126), sobre la 0.2.0 de esa hora.
+- **Fallos a propósito / reales:** ninguno a propósito; cuatro reales nuevos.
+- **Causa raíz (supuesta, falta comprobarla entrenando):** entre lo que estudió hay muy pocos mensajes personales, y los contesta como si fueran de clientes.
+- **Cambio aplicado:** ninguno. Se queda el modelo de la ronda 2.
+- **Puntaje antes → después:** 202 → 201 y 115 → 112. Por tema: permuta −1, contexto −1, personal −2; los demás, igual.
+- **Casos buenos dañados:** cuatro, y no se aceptan (invariante 5).
+
+### Reglas del 25-dic en la noche y del 26 (2:31)
+
+- **Tanda y versión:** el mismo examen; la 0.2.0 del 25-dic por la tarde contra la de esta hora.
+- **Fallos a propósito / reales:** ninguno a propósito; dos se movieron, uno era real.
+- **Causa raíz:** sumaba lo que el cliente pidió antes a lo que pide ahora (H-296).
+- **Cambio aplicado:** `recomendar.rs`, en `ofrecer`: si pide algo económico y nada cumple, manda lo último que dijo.
+- **Puntaje antes → después:** 203 → 202 y 115 → 115.
+- **Casos buenos dañados:** uno; dice que no tiene el dato y lo consulta, en vez de solo llamar a una persona. No inventa nada.

@@ -15,35 +15,37 @@ Mediciones usadas:
 | Con lo de después de una llamada (b36) | 537 pasan, 4 fallan | 25-dic, 23:05 |
 | Con la búsqueda por características (b40) | 541 pasan, 1 falla | 25-dic, 23:49 |
 | **Con «Ponerme al día» (b43)** | **546 pasan, 0 fallan, 1 apartada** | 26-dic, 0:48 |
-| Examen con chats reales | 203 de 220 y 115 de 126 | 25-dic, antes de los últimos cambios. **Hay que repetirlo** |
+| **Corregidas las tandas S, T, U y V (b62)** | **550 pasan, 0 fallan**; clippy sin avisos | 26-dic, 6:54 |
+| Examen con chats reales | 202 de 220 y 115 de 126, ninguno dañado | 26-dic, 6:37 |
+| Tandas selladas S, T, U, V y W, leídas a mano | 10, 12, 12, 12 y 12 de 20; todas con alguna falla grave | 26-dic, de 2:39 a 6:56 |
 | Conversaciones enteras nuevas, a la primera | lo simple 86 a 90 %; lo enredado 20 a 50 % | 25-dic, antes de los últimos cambios |
 
 ## Matriz
 
 | # | Requisito | Estado | Evidencia y prueba | Qué falta |
 |---|---|---|---|---|
-| 1 | Los 28 casos | Parcial | `maestro.rs`; pruebas `lo_que_corrigio_el_dueno_de_lo_suyo` y `lo_que_corrigio_el_dueno_al_vender`. En t33 fallaban | Que pasen en t34, y probarlos conversando |
+| 1 | Los 28 casos | Parcial | `maestro.rs`; pruebas `lo_que_corrigio_el_dueno_de_lo_suyo` y `lo_que_corrigio_el_dueno_al_vender`. Pasan en b62 | Probarlos conversando con la versión final |
 | 2 | Lo corregido en las tandas | Parcial | `casos_reales.rs`; las tandas se corrieron antes de los últimos cambios | Repetirlas: no se sabe si algo se dañó |
 | 3 | Frases enteras, partidas y ambiguas | Parcial | `razonar.rs`, `pistas.rs`; tandas N a R: de 4 a 10 bien de 20 a la primera | Es la falla más grande |
-| 4 | De qué vehículo se habla | Parcial | `hilo.rs`, `catalogo.rs`; `sabe_de_cual_se_habla_sea_cual_sea_el_carro` | En t33 confundía el del cliente con uno del patio al abrir una charla |
+| 4 | De qué vehículo se habla | Parcial | `hilo.rs`, `catalogo.rs`; `sabe_de_cual_se_habla_sea_cual_sea_el_carro` | Pasa en b62. Falta medirlo en charlas largas |
 | 5 | Contexto y seguir después de una persona | Parcial | `retoma_con_calma_lo_que_llevaba_una_persona`, `ayuda_en_el_chat_que_una_persona_dejo_solo` | Medirlo en charlas largas nuevas |
 | 6 | Saludos y charlas simples | Parcial | Tandas K 86 %, L 90 %, M 70 % a la primera | M está debajo del 90 % |
 | 7 | Catálogo al momento, solo lo relacionado | Parcial | `que_ofrece`, `el_catalogo_completo_se_manda_una_sola_vez` | Probarlo contra el catálogo real con la 0.2.0 instalada |
-| 8 | Disponible, reservado, vendido | Parcial | `antes_de_mandar`; `si_se_vende_justo_antes_de_enviarlo_no_se_ofrece` | En t33 frenaba también uno que sí estaba: verlo en t34 |
-| 9 | Descuentos y mínimos | Parcial | `negociar.rs`, migración 0043; `negocia_por_pasos_hasta_el_minimo` | En t33 no entendía «¿menos no se puede?» |
+| 8 | Disponible, reservado, vendido | Parcial | `antes_de_mandar`; `si_se_vende_justo_antes_de_enviarlo_no_se_ofrece` | Pasa en b62; falta verlo con la 0.2.0 instalada |
+| 9 | Descuentos y mínimos | Parcial | `negociar.rs`, migración 0043; `negocia_por_pasos_hasta_el_minimo` | Pasa en b62 |
 | 10 | Lo que se cobra por vender el del cliente | Parcial | El valor está en las frases del dueño, no en el código, como él pidió. `seguido.rs`; `cuanto_se_cobra_por_venderlo`. Aclarado el 25-dic, 22:15: se descuenta cuando se vende, nada al inicio | Que la respuesta corta diga cuándo se descuenta, y probar que no se mezcle con la diferencia que ofrece un cliente ni con los papeles |
-| 11 | Recibir carros y motos | Parcial | `lo_suyo.rs`; `vende_el_suyo_de_principio_a_fin` | En t33 volvía a pedir la marca ya dicha |
+| 11 | Recibir carros y motos | Parcial | `lo_suyo.rs`; `vende_el_suyo_de_principio_a_fin` | Pasa en b62 |
 | 12 | Visitas, recordatorios, quien no vino | Parcial | `la_cita_se_anota_se_confirma_y_se_recuerda`, `tras_una_visita_sigue_segun_lo_que_cuente` | Los recordatorios están en pausa hasta instalar |
-| 13 | 24/7, pausa por chat, de uno en uno | Parcial | `horario.rs`; `de_noche_tambien_se_contesta_y_se_puede_apagar`, `aunque_escriban_varios_a_la_vez_se_le_habla_a_uno_por_vez` | En t33 fallaba la pausa por el último precio |
+| 13 | 24/7, pausa por chat, de uno en uno | Parcial | `horario.rs`; `de_noche_tambien_se_contesta_y_se_puede_apagar`, `aunque_escriban_varios_a_la_vez_se_le_habla_a_uno_por_vez` | Pasa en b62 |
 | 14 | Capturas de Messenger | Parcial | `vista/src/captura.rs`, `capturas.rs`; 5 pruebas con texto inventado | No hay nota con capturas reales, y una vez tomó el título del anuncio como nombre |
 | 15 | Audios en español | Parcial | `crates/voz`; 19 de 210 notas salían con palabras en inglés | Contar cuántas quedan después del arreglo |
-| 16 | No repetir, no callar | Parcial | `sabido.rs`; `a_ninguno_lo_deja_sin_respuesta` | En t33 había dos silencios reales |
-| 17 | Aprender de chats nuevos | Parcial | `aprender.rs`, `cerebro.rs`; tres rondas en Colab, de 66,7 a 71,3 % | El modelo de la ronda 4 no está integrado. Entrenar lo lanza una persona |
+| 16 | No repetir, no callar | Parcial | `sabido.rs`; `a_ninguno_lo_deja_sin_respuesta` | La tanda W encontró tres silencios más: es lo que impide instalar |
+| 17 | Aprender de chats nuevos | Parcial | `aprender.rs`, `cerebro.rs`; tres rondas en Colab, de 66,7 a 71,3 % | La ronda 4 se midió dentro de Órbita el 26-dic y no se puso: dañaba cuatro casos. Entrenar lo lanza una persona |
 | 18 | Señales junto al nombre | Parcial | `Principal.svelte` | Volver a correr el recorrido de pantallas |
 | 19 | Todo sincronizado | No verificado | Pruebas por partes con catálogo y WhatsApp de mentira | Solo se comprueba instalando |
 | 20 | Documentos e informes | Parcial | `docs/`; informe de AWA del 24-dic en Word y PDF | El de AWA quedó viejo. Software Seguro tiene evidencias, no documento. Falta el general |
 | 21 | Seguridad, privacidad, reversión | Parcial | `servidor/tests`, revisor antes de cada subida, ataques de laboratorio | Ensayar la vuelta a la 0.1.0 con una copia de la base |
-| 22 | Versiones, GitHub, despliegue | **No cumple** | `d444711` en rojo; lo del 25-dic sin subir | Subir y dejarlo en verde |
+| 22 | Versiones, GitHub, despliegue | Parcial | Lo del 25 y 26-dic, subido | En el negocio sigue la 0.1.0 |
 
 ## Los diez problemas que más pesan
 
@@ -73,7 +75,7 @@ Mediciones usadas:
 1. Batería en verde, revisión del código y pantallas.
 2. Subir a GitHub y verlo en verde.
 3. Examen real y tandas ya corregidas, para ver si algo se dañó; después la tanda S, escrita sin ver las respuestas.
-4. Modelo de la ronda 4, oído y capturas, con medida antes y después.
+4. Ronda 5 del modelo, oído y capturas, con medida antes y después.
 5. Ensayo de instalar y volver atrás sobre una copia.
 6. Informes.
 7. Instalar, con el dueño presente.

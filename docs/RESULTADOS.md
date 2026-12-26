@@ -27,6 +27,17 @@ caso que estaba bien sale mal:** se comparan uno por uno, no solo el total.
 | 25-dic, 7:40 (0.2.0, las redes de siempre) | 205 (93 %) | 114 (90 %) | 11 | 92 % |
 | 25-dic (0.2.0, con el modelo de significado) | 204 (93 %) | **115 (91 %)** | 12 | 92 % |
 | 25-dic, 11:14 (0.2.0, con el modelo y lo corregido en la mañana) | 203 (92 %) | **115 (91 %)** | 12 | 92 % |
+| 26-dic, 2:00 (0.2.0, `a1d9d1c`) | 202 (92 %) | 114 (90 %) | 13 | 93 % |
+| 26-dic, 2:31 (0.2.0, corregido H-296) | 202 (92 %) | **115 (91 %)** | 13 | 93 % |
+| 26-dic, 2:33 (la misma, con el modelo de la ronda 4) | 201 (91 %) | 112 (89 %) | 14 | 93 % |
+| 26-dic, 5:25 (corregidas las tandas S, T y U) | 202 (92 %) | **115 (91 %)** | 13 | 93 % |
+| 26-dic, 6:37 (corregida la tanda V) | 202 (92 %) | **115 (91 %)** | 13 | 93 % |
+
+**Por tema no es parejo.** Catálogo, disponibilidad, despedida y saludo salen todos bien; cuando el cliente ofrece el suyo, solo 13 de 23 (57 %): en diez contesta y el examen esperaba que
+llamara a una persona. Le siguen fotos (9 de 12) y contexto (26 de 31). El total de 92 % tapa esa diferencia.
+
+**El 26-dic, la ronda 4 no se puso.** Suelta acierta más (71 % contra 64 %), pero dentro de Órbita daña cuatro casos y no arregla ninguno. Los 202 contra los 203 de antes son un cliente que
+pregunta si la furgoneta anda bien de frenos: el examen esperaba a una persona y Órbita dice que no tiene ese dato y que lo consulta.
 
 El 25-dic se corrieron las dos con la misma copia de la base. El total es igual, 319 de 346: el modelo gana un caso (un cobro ajeno que ahora pasa a una persona)
 y pierde otro (una pregunta de frenos sin decir de qué carro: pregunta cuál, y el examen esperaba a una persona). **Con la regla de no dañar ninguno, todavía no se
@@ -110,6 +121,22 @@ tres y la mitad.
 
 El examen con chats reales, después de esos cambios: 203 de 220 en los que enseñan y 115 de 126 en los que solo evalúan, igual que antes y sin ninguno dañado. A media tarde se había dañado uno, H-276; se corrigió y se
 repitió el examen entero. Las tandas que ya estaban bien no bajaron: M 17 de 20, J 23 de 25, I 19 de 20.
+
+### Con el patio de verdad (26-dic, madrugada)
+
+Veinte charlas nuevas por tanda, selladas con su huella antes de correrlas, contra una copia de la base de ese día: mitad de todos los días y mitad enredadas. Se leen una por una. Para instalar
+hacen falta 12 bien **y ninguna falla grave** (callar, inventar, ofrecer lo vendido, pasar el mínimo, repetir una pregunta o mandar todo el catálogo sin que lo pidan).
+
+| Tanda nueva | Revisor | **Leídas, primera vez** | Fallas graves | Repetida después de corregir |
+|---|---|---|---|---|
+| S | 12 | **10 de 20** | sí | 17 |
+| T | 14 | **12 de 20** | sí: repitió una pregunta | 17 |
+| U | 14 | **12 de 20** | sí: dejó una sin respuesta | 16 |
+| V | 13 | **12 de 20** | sí: una sin respuesta, y dos veces todo el catálogo sin pedirlo | 19, según el revisor |
+| W | 14 | **12 de 20** | sí: tres sin respuesta | por correr |
+
+**La nota no sube de una tanda a la otra: 10, 12, 12, 12, 12.** Lo que ya se corrigió queda bien, y lo nuevo se queda en seis de cada diez. Por eso la 0.2.0 no se ha instalado.
+La última columna no es una nota: son charlas que ya se habían visto.
 
 ### Con y sin el modelo de significado (25-dic)
 

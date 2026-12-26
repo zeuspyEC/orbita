@@ -1555,6 +1555,17 @@ async fn mide_las_ganas_de_cada_cliente_y_cuantos_llegan_a_la_cita() {
     assert!(n.ve(&format!("conversaciones/{callado}")).await["quiere"].as_str().unwrap().contains("Cometa") && y["quiere"].is_null(), "{y}");
     let v = n.ve("conversaciones?vista=listos").await;
     assert_eq!(v["conversaciones"].as_array().unwrap().iter().map(|c| c["id"].as_i64().unwrap()).collect::<Vec<_>>(), [listo]);
+    // Lo que llega con la hora atrasada, o mientras se mide, también cuenta.
+    let toca = async || orbita_datos::aprender::por_medir(&n.b).await.unwrap().into_iter().find(|x| x.1 == listo);
+    sqlx::query("UPDATE conversaciones SET interes_en = now() + interval '1 minute' WHERE id = $1").bind(listo).execute(&n.b).await.unwrap();
+    assert_eq!(toca().await, None);
+    n.mensaje(listo, "listo, el cometa entonces", true).await;
+    let leido = toca().await.unwrap().2;
+    n.mensaje(listo, "aquí te espero", true).await;
+    orbita_datos::aprender::medida(&n.b, listo, leido, 90, &[], None, None).await.unwrap();
+    assert!(toca().await.is_some_and(|x| x.2 > leido));
+    while orbita_servidor::aprender::medir_pendientes(&n.b).await.unwrap() > 0 {}
+    assert_eq!(toca().await, None);
 
     // La medida es sobre los que siguieron escribiendo: el que no contestó no cuenta.
     let m = n.ve("medicion/30").await;

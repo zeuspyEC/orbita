@@ -142,6 +142,7 @@ fn responde(texto: &str, cs: &[Campo], v: &[&Vehiculo], s: &Situacion) -> Option
     let mut d = Dato { fotos: cs.contains(&Campo::Fotos), ..Default::default() };
     let suyos: Vec<Campo> = cs.iter().copied().filter(|c| c.es_del_vehiculo() && !matches!(c, Campo::Fotos | Campo::Dato)).collect();
     let mut dice: Vec<String> = vec![];
+    let mut sin_dato: Vec<String> = vec![];
     if !suyos.is_empty() {
         // «A/C» en el nombre dice que lo trae, no si enfría: si el dueño contó cómo está, se dice eso (un cliente iba a viajar por uno, 24-dic).
         let contado = |c: Campo, v: &Vehiculo| c == Campo::Aire && saberes::del_campo(c, v.id, s.saberes).is_some();
@@ -165,6 +166,10 @@ fn responde(texto: &str, cs: &[Campo], v: &[&Vehiculo], s: &Situacion) -> Option
             });
         }
         d.falta = cada.iter().any(|x| !x.1.is_empty());
+        // De uno sí se sabe y del otro no: se dice de cuál se confirma. «Es 4x4. Ese dato te lo confirmo» se contradecía (tanda S, 26-dic).
+        if cada.iter().any(|x| x.1.is_empty()) && v.len() > 1 {
+            sin_dato = v.iter().zip(&cada).filter(|x| !x.1.1.is_empty()).map(|x| apodo(x.0)).collect();
+        }
         let iguales = cada.windows(2).all(|w| w[0].0 == w[1].0);
         match &cada[..] {
             [] => return None,
@@ -199,7 +204,10 @@ fn responde(texto: &str, cs: &[Campo], v: &[&Vehiculo], s: &Situacion) -> Option
     }
     if d.falta {
         // Una sola vez por tanda: quien llama lo quita si ya se dijo.
-        dice.push(frase("dato_confirmo", s, &[])?.0.trim_end_matches('.').to_owned());
+        dice.push(match &sin_dato[..] {
+            [] => frase("dato_confirmo", s, &[])?.0.trim_end_matches('.').to_owned(),
+            de => format!("Lo {} te lo confirmo enseguida", de.iter().map(|x| format!("de {x}").replace("de el ", "del ")).collect::<Vec<_>>().join(" y ")),
+        });
     }
     if d.fotos {
         let aqui = "aquí tienes las fotos:";
@@ -207,6 +215,16 @@ fn responde(texto: &str, cs: &[Campo], v: &[&Vehiculo], s: &Situacion) -> Option
     }
     d.texto = dice.join(". ");
     (!d.texto.is_empty()).then_some(d)
+}
+
+/// Los datos sueltos que pregunta junto con la visita: «¿tiene aire y puedo verlo hoy a las 4?». El año, el precio y el color ya van en la ficha.
+pub(crate) fn de_paso(s: &Situacion, textos: &[&str]) -> Option<String> {
+    let cs: Vec<Campo> = textos.iter().flat_map(|t| campos(t)).filter(|c| matches!(c, Campo::Aire | Campo::Motor | Campo::Traccion | Campo::Puertas | Campo::Combustible | Campo::Kilometraje)).collect();
+    let v = de_cuales(s, textos);
+    if cs.is_empty() || v.len() != 1 {
+        return None;
+    }
+    responde(&textos.join(" "), &cs, &v, s).map(|d| d.texto).filter(|t| !ya_escrita(t, s))
 }
 
 /// Contesta dato por dato. `None`: no son preguntas concretas, o no se sabe de qué vehículo habla; lo sigue el camino de siempre.

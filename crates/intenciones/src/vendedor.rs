@@ -216,10 +216,12 @@ pub fn nos_recuerda(texto: &str) -> bool {
 /// «Nadie me contesta», «sigo esperando».
 pub fn nadie_le_contesta(texto: &str) -> bool {
     static R: LazyLock<Oido> = LazyLock::new(|| oir(r"\b(nadie (me )?(contesta|responde|atiende)|no me (contestan?|responden?|contestas|respondes)|(sigo|estoy) esperando( su| la)? respuesta|por ?que no (me )?(contesta|contestan|responde|responden))\b"));
+    // «Le escribí ayer y nunca me contestó» (tanda T, 26-dic). Si habla de una llamada, eso se contesta aparte.
+    static NUNCA: LazyLock<Oido> = LazyLock::new(|| oir(r"\b((nunca|jamas|no) (me |nos )?(contesto|contestaron|respondio|respondieron|contestaste|respondiste)|nunca (me |nos )?(contestan?|responden?)|(no|nunca) (tuve|recibi|hubo|me dieron) (una )?(respuesta|contestacion)|me (dejo|dejaron|dejaste|deja|dejan) en visto)\b"));
     let t = normalizar(texto);
     // Con un reclamo de verdad lo atiende una persona.
     // «Si se me daña la caja, ¿no me responden?»: pregunta por la garantía.
-    R.is_match(&t) && !["si se ", "si sale ", "garantia", "pesim", "mala atencion", "reclam", "queja", "denunc", "estafa", "abogad"].iter().any(|x| t.contains(x))
+    (R.is_match(&t) || (NUNCA.is_match(&t) && !t.contains("llam"))) && !["si se ", "si sale ", "garantia", "pesim", "mala atencion", "reclam", "queja", "denunc", "estafa", "abogad"].iter().any(|x| t.contains(x))
 }
 
 /// «¿Le mando fotos?», «ya le paso unas fotos de mi carro»: las manda él. No las pide.
@@ -313,7 +315,7 @@ pub fn desconfia(texto: &str) -> bool {
 /// «¿Cuál me recomienda?», «¿cuál es mejor?».
 pub fn pide_consejo(texto: &str) -> bool {
     static R: LazyLock<Oido> = LazyLock::new(|| {
-        oir(r"\b(cual|que|cuales) (\w+ )?(me |nos |le |les )?(recomiend\w*|recomendari\w*|aconsej\w*|convien\w*|convendria\w*|sugier\w*)\b|\bcual (de .{1,16} )?(es|seria|esta|sale|saldria) (el |la )?mejor\b|\b(recomiend[ae]me|aconsej[ae]me)\b|\bcual (me llevo|me compro|compraria usted|escogeria usted)\b|^ ?(y |pero |amigo )*que tal (sale|salen|salio|resulta|anda)\b|\bcomo asesor\b|\b(digame|dime|diga) la verdad\b|\b(sale|sera|saldra|es) (muy |bien )?buen[oa] ?(carr\w+|auto|compra|opcion|modelo)?[ ?!.]*$|\b(me conviene|vale la pena)\b|\b(que me dice|que opina|que piensa|que tal le parece|que dice usted|su opinion) (de |del |sobre |de la )?(ese|esa|este|esta|el|la|los|las|usted)?\b|\bes (un )?(buen|buena|bueno) (auto|carro|carrito|vehiculo|maquina|opcion|compra)\b|\b(es|sera|seria) mejor (el|la|ese|esa|este|esta|un)\b|\bvale la pena\b|\bme conviene\b|\bentre (esos|estos|los) dos\b.{0,20}\b(cual|mejor)\b")
+        oir(r"\b(cual|que|cuales) (\w+ )?(me |nos |le |les )?(recomiend\w*|recomendari\w*|aconsej\w*|convien\w*|convendria\w*|sugier\w*)\b|\bcual (de .{1,16} )?(es|seria|esta|sale|saldria) (el |la )?(mejor|mas buen[oa])\b|\b(recomiend[ae]me|aconsej[ae]me)\b|\bcual (me llevo|me compro|compraria usted|escogeria usted)\b|^ ?(y |pero |amigo )*que tal (sale|salen|salio|resulta|anda)\b|\bcomo asesor\b|\b(digame|dime|diga) la verdad\b|\b(sale|sera|saldra|es) (muy |bien )?buen[oa] ?(carr\w+|auto|compra|opcion|modelo)?[ ?!.]*$|\b(me conviene|vale la pena)\b|\b(que me dice|que opina|que piensa|que tal le parece|que dice usted|su opinion) (de |del |sobre |de la )?(ese|esa|este|esta|el|la|los|las|usted)?\b|\bes (un )?(buen|buena|bueno) (auto|carro|carrito|vehiculo|maquina|opcion|compra)\b|\b(es|sera|seria) mejor (el|la|ese|esa|este|esta|un)\b|\bvale la pena\b|\bme conviene\b|\bentre (esos|estos|los) dos\b.{0,20}\b(cual|mejor)\b")
     });
     // «Es mejor el lunes» habla del día.
     let t = normalizar(texto);
@@ -331,7 +333,7 @@ pub fn ve_un_dano(texto: &str) -> bool {
 /// «Está chocado el Golf», «tiene golpes»: lo pregunta, aunque no ponga el signo. Contestarle «sí, por eso el precio» era inventarle un choque (cimientos, 25-dic).
 pub fn pregunta_por_un_dano(texto: &str) -> bool {
     static R: LazyLock<Oido> = LazyLock::new(|| {
-        oir(r"^ ?(y |pero |oiga |amigo |disculpe |hola |una pregunta |ese |ese carro |el carro )*(no )?(esta|tiene|viene|ha sido|fue|es) (un |una |algun |alguna |algo |unos |medio )*(dano|danad[oa]|golpe|golpead[oa]|choque|chocad[oa]|ray[oa]n\w*|rayad[oa]|abollad\w*|oxid\w*|topad[oa]|roto|rota)\w*")
+        oir(r"^ ?(y |pero |oiga |amigo |disculpe |hola |una pregunta |ese |ese carro |el carro )*((el|la|ese|esa|este|esta) (\w+ ){1,3})?(no )?(esta|tiene|viene|ha sido|fue|es) (un |una |algun |alguna |algo |unos |medio )*(dano|danad[oa]|golpe|golpead[oa]|choque|chocad[oa]|ray[oa]n\w*|rayad[oa]|abollad\w*|oxid\w*|topad[oa]|roto|rota)\w*")
     });
     static LO_VE: LazyLock<Oido> = LazyLock::new(|| oir(r"\b(ahi|aqui|aquel|lado|adelante|atras|puerta|guardafango|parachoque\w*|capot|foto|fotos|se ve|veo)\b"));
     let t = normalizar(texto);

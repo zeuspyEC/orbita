@@ -66,7 +66,28 @@ pub(crate) fn ya_conversaron(historia: &[orbita_datos::flujos::Linea]) -> bool {
 
 /// Todo lo que se revisa antes de que salga una respuesta.
 pub(crate) fn revisar(c: Contestacion, s: &Situacion) -> Contestacion {
-    sin_preguntar_lo_sabido(sin_preguntar_cual(sin_repetir_el_catalogo(c, s), s), s)
+    sin_preguntar_lo_sabido(sin_preguntar_cual(sin_repetir_el_catalogo(solo_si_lo_pide(c, s), s), s), s)
+}
+
+/// Todo lo que hay, solo a quien pregunta qué hay, los precios o las fotos. «Primero lo quiero revisar, claro» se contestaba con veintiséis fotos (tanda V, 26-dic; el dueño
+/// lo cuenta como falla grave).
+fn solo_si_lo_pide(c: Contestacion, s: &Situacion) -> Contestacion {
+    use Intencion::{Catalogo, Contado, Disponible, Fotos, Interes, Negociable, Precio, Presupuesto, Tipo};
+    if c.omitida.is_some() || !matches!(c.adjunto, Some(Adjunto::Catalogo | Adjunto::Todas)) || lo_pide(s) {
+        return c;
+    }
+    let suyos: Vec<&str> = hilo::de_ahora(s.historia).iter().rev().filter_map(|l| l.texto.as_deref()).collect();
+    let pide = detectar_juntos(&suyos);
+    let revisa = suyos.iter().any(|t| crate::detalles::quiere_revisarlo(&normalizar(t)));
+    if suyos.is_empty() || (!revisa && pide.iter().any(|i| matches!(i, Catalogo | Contado | Disponible | Fotos | Interes | Negociable | Precio | Presupuesto | Tipo))) {
+        return c;
+    }
+    let (trato, _) = promesas::trato(s.historia);
+    let claves = if revisa { ["primero_lo_revisas", "te_paso_todo"] } else { ["te_paso_todo", "ya_vio_todo"] };
+    match claves.iter().find_map(|k| frase(k, s, &[("{trato}", trato)]).filter(|x| !ya_escrita(&x.0, s))) {
+        Some((texto, gancho)) => Contestacion { texto: crate::flujos::saludando(s, &suyos, &texto), gancho, adjunto: None, citas: vec![], ..c },
+        None => c,
+    }
 }
 
 /// Pregunta de cuál habla o qué carro busca.

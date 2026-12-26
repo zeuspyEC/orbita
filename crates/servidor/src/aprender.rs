@@ -307,7 +307,7 @@ pub async fn recibir(base: &PgPool, empresa: i64, texto: &str) -> Result<(f64, f
 pub async fn medir_pendientes(base: &PgPool) -> sqlx::Result<usize> {
     let mut negocios: HashMap<i64, (Rasgos, Vec<Vehiculo>)> = HashMap::new();
     let lista = aprender::por_medir(base).await?;
-    for (empresa, conversacion) in &lista {
+    for (empresa, conversacion, leido) in &lista {
         if !negocios.contains_key(empresa) {
             negocios.insert(*empresa, (pesos(base, *empresa).await?, vehiculos::listar(base, *empresa).await?));
         }
@@ -316,7 +316,7 @@ pub async fn medir_pendientes(base: &PgPool) -> sqlx::Result<usize> {
         let i = interes::medir(&historia, v, motor::ahora(), w);
         let propuso = quedo_en_venir(historia.iter().map(|l| (l.propio, l.texto.as_deref(), l.fecha)));
         let quiere = crate::hilo::el_de_ahora(&historia, v).map(|x| crate::catalogo::para_leer(x, v));
-        aprender::medida(base, *conversacion, i.puntos, &i.motivos, propuso, quiere.as_deref()).await?;
+        aprender::medida(base, *conversacion, *leido, i.puntos, &i.motivos, propuso, quiere.as_deref()).await?;
     }
     Ok(lista.len())
 }

@@ -296,6 +296,9 @@ fn cual_recomienda(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option
     if !(alguno(textos, pregunta::pide_consejo) || pide.is_empty() && crate::lectura::dice(textos, "consejo")) || !solo(&sin_eso, &[Catalogo, Disponible, Intencion::Estado, Interes, Intencion::Tecnico, Tipo]) {
         return None;
     }
+    if let Some(c) = crate::seguido::algo_mas_grande(s, textos) {
+        return Some(Contestacion { texto: crate::flujos::saludando(s, textos, &c.texto), ..c });
+    }
     let mut vistos: Vec<&Vehiculo> = catalogo::que_le_interesa(&textos.iter().rev().copied().collect::<Vec<_>>(), None, s.vehiculos).into_iter().map(|x| x.0).collect();
     // «¿El Sentra es bueno?»: de ese, aunque se le acaben de mostrar otros. «¿O es mejor el Corsa?» sí compara con los que vio.
     let junto = normalizar(&textos.join(" "));

@@ -441,6 +441,12 @@ pub(crate) fn aparta(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Opti
     }
     let (trato, _) = promesas::trato(s.historia);
     let suyo = el_suyo(s, textos);
+    // Hay dos de ese modelo: antes de apartar se sabe cuál.
+    if suyo.is_none()
+        && let Some(c) = crate::tratos::de_cual_de_esos(s, textos)
+    {
+        return Some(Contestacion { aviso: Some("Quiere reservar y hay más de uno así: le pregunté cuál".into()), ..c });
+    }
     let de_ese = suyo.map(|v| format!(" {}", catalogo::hablado(v))).unwrap_or_default();
     let (hoy, _) = s.ajustes.local(s.ahora);
     let clave = if s.cita.is_some() { "reservar_con_cita" } else { "reservar" };

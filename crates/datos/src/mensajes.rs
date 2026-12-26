@@ -193,12 +193,15 @@ pub async fn guardar(
 
     // Un historial antiguo no puede hacer retroceder la bandeja.
     sqlx::query(
-        "UPDATE conversaciones SET ultimo_mensaje_en = greatest(ultimo_mensaje_en, to_timestamp($3::bigint))
+        // La hora de WhatsApp viene en segundos y puede llegar atrasada: comparada con la de la medida, lo nuevo parecía ya medido (26-dic).
+        "UPDATE conversaciones SET ultimo_mensaje_en = greatest(ultimo_mensaje_en, to_timestamp($3::bigint)),
+                interes_en = CASE WHEN $4 THEN NULL ELSE interes_en END
          WHERE empresa_id = $1 AND id = $2 AND $3 IS NOT NULL",
     )
     .bind(empresa)
     .bind(conversacion)
     .bind(fila.try_get::<Option<i64>, _>("ultima")?)
+    .bind(nuevos > 0 && origen == Origen::EnVivo)
     .execute(&mut *t)
     .await?;
     // Solo lo que llega ahora: cargar un historial no reabre nada.

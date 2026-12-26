@@ -424,7 +424,7 @@ fn debe(v: &Vehiculo) -> Option<i64> {
 
 /// «¿En total cuánto me saldría?»: lo que cuesta más lo que debe.
 fn en_total(s: &Situacion, t: &str, textos: &[&str]) -> Option<Contestacion> {
-    static TOTAL: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(en total|con todo|todo junto|todo incluido|sumado todo|ya con (la )?(deuda|matricula))\b"));
+    static TOTAL: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(en total|con todo|todo junto|todo incluido|sumado todo|ya con (la )?(deuda|matricula)|con (la )?(matricula|deuda) (y|o) sin( la| ella)?|sin (la )?(matricula|deuda) (y|o) con( la| ella)?|(incluid[oa]|incluyendo|contando|pagando) (la |lo de la |con la )?(matricula|deuda)|con (la )?matricula (pagada|al dia|incluida)|cuanto (me |nos |le )?(quedaria|queda|saldria|sale|seria|vendria|va)( a (quedar|salir|costar))? (todo|el total|completo))\b"));
     static CUANTO: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(cuanto|a como|en cuanto|que precio|valor)\b"));
     // «¿Cuántos carros tienen en total?» cuenta carros.
     if !TOTAL.is_match(t) || !CUANTO.is_match(t) || t.contains("cuantos") || t.contains("traspaso") {
@@ -523,18 +523,30 @@ fn la_diferencia(s: &Situacion, t: &str, textos: &[&str]) -> Option<Contestacion
     di(s, "la_diferencia", &[("{datos}", &datos), ("{gana}", &gana)])
 }
 
+/// «Mi esposa quiere el Twingo y yo algo más grande»: se le enseñan los grandes. Se le decía que el Twingo sí vale la pena (tanda U, 26-dic).
+pub(crate) fn algo_mas_grande(s: &Situacion, textos: &[&str]) -> Option<Contestacion> {
+    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(algo|uno|una|otro|otra) (un (poco|poquito) |bastante |mucho )?mas (grande|amplio|amplia|espacios[oa]|familiar)\b"));
+    if !textos.iter().any(|t| R.is_match(&normalizar(t))) {
+        return None;
+    }
+    de_tamano(s, "algo mas grande", &["algo mas grande"], &[])
+}
+
 /// «Un carro pequeño», «algo familiar grande»: el catálogo no trae el tamaño, pero todo el mundo sabe que un Twingo es chico y un Captiva, grande. Se le mandaban los
 /// veintiocho (cimientos, 25-dic).
 fn de_tamano(s: &Situacion, t: &str, textos: &[&str], pide: &[Intencion]) -> Option<Contestacion> {
     static CHICO: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(pequen[oa]s?|chiquit[oa]s?|chic[oa]s?|compact[oa]s?|que (no )?ocupe poco)\b"));
-    static GRANDE: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(grandes?|amplios?|amplias?|espacios[oa]s?|familiar(es)?|(7|siete|8|ocho) (pasajeros|puestos|asientos|personas)|familia grande)\b"));
+    static GRANDE: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(grandes?|amplios?|amplias?|espacios[oa]s?|familiar(es)?|(7|siete|8|ocho) (pasajeros|puestos|asientos|personas)|familia (grande|numerosa|de (6|7|8|seis|siete|ocho))|(somos|vamos|para) (como |unos |unas |los )?(6|7|8|seis|siete|ocho)( personas| en (la |mi )?(casa|familia))?)\b"));
     const CHICOS: [&str; 24] = ["twingo", "forsa", "mille", "uno", "corsa", "spark", "206", "207", "c3", "picanto", "i10", "alto", "celerio", "swift", "march", "ka", "fiesta", "gol", "golf", "clio", "sandero", "matiz", "tico", "escarabajo"];
     const GRANDES: [&str; 28] = [
         "captiva", "safari", "patriot", "santa fe", "sorento", "grand vitara", "carnival", "h1", "trooper", "rodeo", "montero", "prado", "fortuner", "pathfinder", "journey", "xl7", "explorer", "durango", "trailblazer", "orlando", "vivant", "zafira", "sportage", "tucson", "outlander", "break",
         "pregio", "fx35",
     ];
     use Intencion::{Disponible, Interes, Presupuesto, Tipo};
+    // «Nada grande», «que no sea muy grande»: busca uno chico. Se le mandaban los jeeps (tanda S, 26-dic).
+    static NIEGA: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(nada( muy| tan)?|ni( muy| tan)?|no (muy|tan)|no (lo |la )?(sea|quiero|quisiera|necesito|busco)( un[oa]?)?( muy| tan)?) (grand|ampli|pequen|chiquit|chic[oa]\b)"));
     let (chico, grande) = (CHICO.is_match(t), GRANDE.is_match(t));
+    let (chico, grande) = if NIEGA.is_match(t) { (grande, chico) } else { (chico, grande) };
     // «Jaja, qué pequeñito»: lo comenta, no busca otro así.
     static COMENTA: LazyLock<Regex> = LazyLock::new(|| patron(r"\bque (pequen|chiquit|grand|ampli)\w+[ !.]*$|\b(es|esta|se ve|parece) (muy |bien |medio |un poco )?(pequen|chiquit|grand)\w+[ !.]*$"));
     if COMENTA.is_match(t) {
@@ -544,7 +556,7 @@ fn de_tamano(s: &Situacion, t: &str, textos: &[&str], pide: &[Intencion]) -> Opt
         return None;
     }
     // «Una camioneta grande» busca una camioneta.
-    if ["camioneta", "moto", "furgoneta", "camion", "jeep", "4x4", "descuento", "problema", "favor"].iter().any(|x| t.contains(x)) {
+    if ["camioneta", "moto", "furgoneta", "camion", "jeep", "4x4", "descuento", "problema", "favor"].iter().any(|x| t.replace("por favor", "").contains(x)) {
         return None;
     }
     let tope = crate::recomendar::gusto(s.historia).dinero.and_then(|d| d.max.or(d.min)).map(|x| i64::from(x) * 11 / 10);

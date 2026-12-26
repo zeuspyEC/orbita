@@ -112,8 +112,21 @@ fn con_numero(t: &str, hoy: i64) -> Vec<(usize, i64)> {
         .collect()
 }
 
+/// «Mejor el martes, mañana trabajo»: mañana es el día que no puede, no uno de los que propone (tanda T, 26-dic). Solo se quita si queda otro. Texto ya normalizado.
+fn sin_el_que_no_puede(t: &str) -> String {
+    static R: LazyLock<Regex> = LazyLock::new(|| {
+        patron(
+            r"\b(porque |que |es que |ya que )?(el |este )?(pasado manana|manana|hoy|lunes|martes|miercoles|jueves|viernes|sabado|domingo) (ya |si |me |yo )*(no (puedo|voy|alcanzo|podre|podria|me da tiempo|tengo tiempo|estoy|trabajan?|me dan)|trabajo|toca trabajar|estoy (ocupad[oa]|trabajando|de turno|fuera)|tengo (turno|clases|trabajo|reunion|que trabajar|que salir|un compromiso|un viaje)|viajo|se me complica|imposible)\b|\bno (puedo|voy a poder|alcanzo|podre)( ir| pasar| llegar)? (el |este )?(pasado manana|manana|hoy|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b",
+        )
+    });
+    let resto = R.replace_all(t, " ").into_owned();
+    let sin_parte = PARTE.replace_all(&resto, " ");
+    if resto != t && (RELATIVO.is_match(&sin_parte) || SEMANAL.is_match(&sin_parte)) { resto } else { t.to_owned() }
+}
+
 /// Los días que nombra, en orden y sin repetir: «el viernes o el sábado». Texto ya normalizado.
 pub fn dias_que_nombra(t: &str, hoy: i64) -> Vec<i64> {
+    let t = &*sin_el_que_no_puede(t);
     let resto = PARTE.replace_all(t, " ");
     let relativos = RELATIVO.find_iter(&resto).map(|r| {
         let d = match r.as_str() {
@@ -205,6 +218,7 @@ pub fn al_dia_de_hoy(texto: &str, dicho: i64, hoy: i64) -> String {
 
 /// Lee el día y la hora en un texto ya normalizado. `hoy` es el día donde está el negocio.
 pub fn cuando(t: &str, hoy: i64) -> Option<Cuando> {
+    let t = &*sin_el_que_no_puede(t);
     let mut c = Cuando::default();
     // «Mañana en la mañana»: primero se aparta la parte del día, para no confundirla con el día siguiente.
     let mut resto = t.to_owned();
