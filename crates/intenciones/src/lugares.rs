@@ -225,7 +225,7 @@ fn cual(ids: &[usize], negocio: Option<(f32, f32)>) -> Option<Lugar> {
 pub fn donde_vive(texto: &str, negocio: Option<(f32, f32)>) -> Option<Donde> {
     static DICE: LazyLock<Regex> = LazyLock::new(|| {
         patron(
-            r"\b(soy|somos|escribo|hablo|llamo|saludos?|saludamos) (aca |aqui )?(de|del|desde)\b|\b(estoy|estamos|vivo|vivimos|resido|residimos|radico|radicamos|trabajo|trabajamos|me encuentro|nos encontramos|ando|andamos) (yo |ahorita |ahora |aca |aqui |por aca |por aqui |lejos |mas lejos )*(en|por|desde)\b|\b(aca|aqui|aka) (por|en)\b|\bdesde\b",
+            r"\b(soy|somos|escribo|hablo|llamo|saludos?|saludamos|vengo|venimos|salgo|salimos|viajo|viajamos) (aca |aqui )?(de|del|desde)\b|\b(estoy|estamos|vivo|vivimos|resido|residimos|radico|radicamos|trabajo|trabajamos|me encuentro|nos encontramos|ando|andamos) (yo |ahorita |ahora |aca |aqui |por aca |por aqui |lejos |mas lejos )*(en|por|desde)\b|\b(aca|aqui|aka) (por|en)\b|\bdesde\b",
         )
     });
     let t = pelado(texto);

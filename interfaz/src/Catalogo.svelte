@@ -210,6 +210,8 @@
                   {#if x.trato}<p class="trato">{x.trato}</p>{/if}
                   {#if x.detalle}<p>{x.detalle}</p>{/if}
                   {#if x.matricula}<p>{x.matricula}</p>{/if}
+                  {#if x.detalles?.length}<p>{x.detalles.map((d) => d.replace(/^otro: /, "")).join(" · ")}</p>{/if}
+                  {#if x.visita === "cita" || x.visita === "no" || x.soloContado}<p>{[x.visita === "cita" && "Solo con cita", x.visita === "no" && "Todavía no se puede ver", x.soloContado && "Solo de contado"].filter(Boolean).join(" · ")}</p>{/if}
                   <div class="pie">
                     {#if x.dichoVendido}
                       <span class="nota">Dijiste en un chat que se vendió</span>
@@ -278,7 +280,7 @@
           <h3>Cambiar la clave o la dirección</h3>
         {/if}
         <form id="conexion" onsubmit={conectar}>
-          <p class="nota ancho">Órbita solo lee. Lo único que cambia ahí es volver a poner a la venta un vehículo, cuando le escribes que se cayó la venta. La clave se guarda en esta PC, fuera de la base y de las copias de seguridad.</p>
+          <p class="nota ancho">Órbita lee de ahí. Lo único que cambia es el estado de un vehículo: reservado, vendido o de nuevo a la venta, cuando pasa en un chat o tú se lo escribes. La clave se guarda en esta PC, fuera de la base y de las copias de seguridad.</p>
           <label class="ancho">Dirección<input type="url" bind:value={direccion} required placeholder="https://" maxlength="300" autocomplete="off" /></label>
           <label class="ancho">Clave de acceso<input type="password" bind:value={clave} required maxlength="300" autocomplete="off" /></label>
         </form>

@@ -94,6 +94,13 @@ try {
   const opcion = async (etiqueta) => {
     if (!(await p.$("#mas-opciones:popover-open"))) await p.click("[aria-label='Más opciones']");
     await p.waitForSelector(`#mas-opciones:popover-open [aria-label^='${etiqueta}']`);
+    // Quieto antes de pulsar: mientras se acomodaba, el clic caía en la opción de al lado (GitHub, 25-dic).
+    await p.waitForFunction((s) => {
+      const y = document.querySelector(s)?.getBoundingClientRect().top;
+      const quieto = y !== undefined && y === window.__alto;
+      window.__alto = y;
+      return quieto && !document.querySelector("#mas-opciones").getAnimations({ subtree: true }).some((a) => a.playState === "running");
+    }, { timeout: 10_000, polling: 100 }, `#mas-opciones [aria-label^='${etiqueta}']`);
     await p.click(`#mas-opciones [aria-label^='${etiqueta}']`);
   };
   const abajo = () => p.$eval(".panel", (e) => Math.round(e.scrollHeight - e.scrollTop - e.clientHeight));
@@ -1184,7 +1191,7 @@ try {
     await dialogoBien("citas-dia-cerrado");
     await enDialogo("Quitar");
     await hasta(() => !document.querySelector("dialog[open] .cerrado") && /Hoy no atiendo/.test(document.querySelector("dialog[open]").textContent));
-    await enDialogo("Ponerse al día");
+    await enDialogo("Ponerme al día");
     // Ensaya catorce respuestas por cliente, y aquí el servidor va sin optimizar.
     await p.waitForFunction(() => document.querySelector("dialog[open] li input"), { timeout: 30_000 });
     assert.equal(await p.$$eval("dialog[open] li input", (v) => v.filter((e) => e.checked).length), 0, "nadie viene elegido");
@@ -1193,9 +1200,12 @@ try {
     await enDialogo("Contestarles a 1");
     await diceDialogo("Se le escribirá a 1");
     await enDialogo("Sí, empezar");
-    await diceDialogo("Faltan 1.");
+    // Al empezar y al parar vuelve a ensayar a todos: el mismo margen que al abrir.
+    const alEmpezar = Date.now();
+    await p.waitForFunction(() => document.querySelector("dialog[open]")?.textContent.includes("Faltan 1."), { timeout: 30_000 });
+    console.log(`        ensayar a todos otra vez, sin optimizar: ${Date.now() - alEmpezar} ms`);
     await enDialogo("Parar");
-    await hasta(() => !document.querySelector("dialog[open] .enfila"));
+    await p.waitForFunction(() => !document.querySelector("dialog[open] .enfila"), { timeout: 30_000 });
     await enDialogo("Lo que sigue");
     await diceDialogo("Sale una persona por vez");
     await hasta(() => !document.querySelector("dialog[open]").textContent.includes("Cargando"));
@@ -1212,6 +1222,33 @@ try {
     assert.equal(await conversacionAbierta(), conversacion);
   });
 
+  await caso("ponerme al día: dice qué necesita cada cliente y sigue ahí hasta que se atiende", async () => {
+    await vista("Esperando");
+    await abrir("Carla Ortiz");
+    const conversacion = await conversacionAbierta();
+    const cliente = emisor(conversacion);
+    await cliente.recibir("necesito la copia de la matrícula, por favor");
+    // Medio minuto por si sigue escribiendo; la barra lo dice y lleva a la lista.
+    await p.waitForFunction(() => /necesita/.test(document.querySelector(".cortes")?.textContent), { timeout: 90_000, polling: 500 });
+    await p.evaluate(() => {
+      const todos = document.querySelector(".cortes .todos");
+      if (![...document.querySelectorAll(".cortes button")].some((b) => b.textContent === "Ponerme al día")) todos?.click();
+    });
+    await hasta(() => [...document.querySelectorAll(".cortes button")].some((b) => b.textContent === "Ponerme al día"));
+    await p.evaluate(() => [...document.querySelectorAll(".cortes button")].find((b) => b.textContent === "Ponerme al día").click());
+    // Ya tenía otro pendiente: el nuevo entra en la lista abierta, que se relee cada medio minuto.
+    await p.waitForFunction(
+      () => [...document.querySelectorAll("dialog[open] .pendientes li")].some((x) => /Carla Ortiz/.test(x.textContent) && /Quiere la copia de la matrícula/.test(x.textContent)),
+      { timeout: 90_000, polling: 500 },
+    );
+    await dialogoBien("ponerme-al-dia");
+    await p.setViewport({ width: 1366, height: 768 });
+    await p.click("dialog[open] .pendientes [aria-label='Ya lo atendí: Carla Ortiz']");
+    await hasta(() => !/Carla Ortiz/.test(document.querySelector("dialog[open] .pendientes")?.textContent ?? ""));
+    await cerrarVentana();
+    cliente.fin();
+  });
+
   await caso("con ganas: quien está listo para comprar se ve en su lista, con el motivo", async () => {
     await vista("Esperando");
     await abrir("Tomás Ayala 2");
@@ -1220,6 +1257,12 @@ try {
     await hasta(() => /Ganas \d+ de 100/.test(document.querySelector("section header p")?.textContent));
     await p.evaluate(() => [...document.querySelectorAll(".turnos button")].find((b) => b.textContent.includes("Con ganas")).click());
     await hasta(() => [...document.querySelectorAll(".fila")].some((f) => f.querySelector(".nombre").textContent === "Tomás Ayala 2" && /urge/.test(f.querySelector(".ganas")?.title)));
+    // A la derecha, junto al nombre: cuánto interés (tres barritas) y de qué carro se habla.
+    await cliente.recibir("me interesa el Cometa, tiene fotos?");
+    await hasta(() => {
+      const f = [...document.querySelectorAll(".fila")].find((f) => f.querySelector(".nombre").textContent === "Tomás Ayala 2");
+      return f?.querySelectorAll(".ganas b.si").length === 3 && /Cometa/.test(f.querySelector(".quiere")?.textContent);
+    });
     await p.screenshot({ path: `${capturas}/con-ganas.png` });
     cliente.fin();
   });

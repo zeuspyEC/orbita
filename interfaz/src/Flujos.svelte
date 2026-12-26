@@ -237,8 +237,7 @@
             guardar();
           }}
         >
-          <label>Abre<input type="time" required value={hora(a.desde)} onchange={(e) => (a!.desde = minutos(e.currentTarget.value))} /></label>
-          <label>Cierra<input type="time" required value={hora(a.hasta)} onchange={(e) => (a!.hasta = minutos(e.currentTarget.value) || 1440)} /></label>
+          <h3 class="ancho">Negociación y horario</h3>
           <fieldset class="ancho">
             <legend>Días que atiendes</legend>
             <div class="temas">
@@ -247,13 +246,21 @@
               {/each}
             </div>
           </fieldset>
+          <label>Atiendes desde<input type="time" required value={hora(a.citas_desde)} onchange={(e) => (a!.citas_desde = minutos(e.currentTarget.value))} /></label>
+          <label>Hasta<input type="time" required value={hora(a.citas_hasta)} onchange={(e) => (a!.citas_hasta = minutos(e.currentTarget.value) || 1440)} /></label>
+          <label class="si ancho"><input type="checkbox" bind:checked={a.citas_solas} />Confirma sola las visitas que caen en ese horario</label>
+          <label class="si ancho"><input type="checkbox" bind:checked={a.fuera_horario} />Responder fuera de horario</label>
+          <p class="nota ancho">{a.fuera_horario ? "De noche contesta precio, disponibilidad, sector, fotos, estado y papeles. No negocia ni confirma visitas." : "Fuera de ese horario no contesta a nadie hasta que abras."}</p>
+          <label class="ancho">Lo que dice fuera de horario<textarea rows="2" maxlength="500" required bind:value={a.respaldo_noche}></textarea></label>
+          <label>Si insisten en el último precio, te espera (minutos)<input type="number" min="5" max="120" required bind:value={a.espera_precio} /></label>
+          <label>Confirma cada vehículo antes de enviarlo (segundos)<input type="number" min="1" max="30" required bind:value={a.comprobacion} /></label>
+          <label class="ancho">Lo que dice si no alcanzas a contestar por el precio<textarea rows="2" maxlength="500" required bind:value={a.respaldo_precio}></textarea></label>
+          <p class="nota ancho">{"{horario}"} se cambia por: {a.horario}.</p>
+          <h3 class="ancho">Cómo contesta</h3>
           <label>Espera por si sigue escribiendo (segundos)<input type="number" min="5" max="300" required bind:value={a.espera} /></label>
           <label>Si escribes tú, te cede el chat (minutos)<input type="number" min="0" max="10080" required bind:value={a.pausa} /></label>
           <label>Si nadie interviene, retoma en (minutos; 0, nunca)<input type="number" min="0" max="1440" required bind:value={a.rescate} /></label>
           <label>Meta de citas, de cada 100 que siguen escribiendo<input type="number" min="1" max="100" required bind:value={a.meta} /></label>
-          <label>Recibes visitas desde<input type="time" required value={hora(a.citas_desde)} onchange={(e) => (a!.citas_desde = minutos(e.currentTarget.value))} /></label>
-          <label>Hasta<input type="time" required value={hora(a.citas_hasta)} onchange={(e) => (a!.citas_hasta = minutos(e.currentTarget.value) || 1440)} /></label>
-          <label class="si ancho"><input type="checkbox" bind:checked={a.citas_solas} />Confirma sola las visitas que caen en ese horario</label>
           <label>Escribe ella primero desde<input type="time" required value={hora(a.iniciativa_desde)} onchange={(e) => (a!.iniciativa_desde = minutos(e.currentTarget.value))} /></label>
           <label>Hasta<input type="time" required value={hora(a.iniciativa_hasta)} onchange={(e) => (a!.iniciativa_hasta = minutos(e.currentTarget.value) || 1440)} /></label>
           <label class="ancho">Máximo de respuestas al día por cliente<input type="number" min="1" max="50" required bind:value={a.tope} /></label>
@@ -430,6 +437,10 @@
       color: var(--tenue);
       font-size: 13px;
       font-weight: 600;
+    }
+    h3 {
+      margin: var(--e-3) 0 0;
+      font-size: 1rem;
     }
     legend {
       margin-bottom: var(--e-2);

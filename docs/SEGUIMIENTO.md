@@ -94,6 +94,7 @@ a quién se le mandó cada cosa no fue al azar):
 | Seguimiento de la cita: recordar, no vino, qué le pareció | Hecho |
 | Avisar cuando llega lo que buscaba | Hecho |
 | Pantalla «Lo que sigue» | Hecho |
+| «Ponerme al día»: lo que cada cliente necesita del dueño, hasta que se atienda (`pendientes.rs`) | Escrito el 26-dic; sin instalar |
 | Ponerse al día, de uno en uno (`al_dia.rs`) | Hecho y probado con datos inventados; falta usarlo con clientes |
 | Medir cada clase de toque | Hecho, y con toques reales desde el 22-dic |
 | No insistir a quien no contestó, y «No molestar» para siempre | Hecho el 24-dic |

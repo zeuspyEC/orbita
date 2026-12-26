@@ -68,7 +68,9 @@ impl Negocio {
     }
     async fn modo(&self, modo: &str) {
         let mut a = self.ve("flujos").await["ajustes"].clone();
-        for (k, v) in [("modo", json!(modo)), ("desde", json!(0)), ("hasta", json!(1440)), ("pausa", json!(0)), ("iniciativa_desde", json!(0)), ("iniciativa_hasta", json!(1440))] {
+        for (k, v) in [("modo", json!(modo)), ("desde", json!(0)), ("hasta", json!(1440)), ("pausa", json!(0)), ("iniciativa_desde", json!(0)), ("iniciativa_hasta", json!(1440)),
+            // Que no dependa de la hora en que corre la prueba.
+            ("citas_desde", json!(0)), ("citas_hasta", json!(1440))] {
             a[k] = v;
         }
         let r = self.pon("flujos", a).await;
@@ -650,7 +652,8 @@ async fn autopublicador() -> String {
         })))
     };
     // Uno vendido, con su casillero marcado, y dos a la venta. Al cambiar uno exige la edición que se leyó, como el de verdad.
-    let unidad = |placa: &str, estado: &str| json!({ "placa": placa, "marca": "Marca", "modelo": "Faro", "anio": 2013, "precio": 6500, "estado": estado, "decirVendido": estado == "vendido", "edicion": 7, "apuntes": "no se tocan" });
+    let unidad = |placa: &str, estado: &str| json!({ "placa": placa, "marca": "Marca", "modelo": "Faro", "anio": 2013, "precio": 6500, "estado": estado, "decirVendido": estado == "vendido", "edicion": 7, "contratoDelFuturo": { "x": [1] },
+        "detalles": [{ "tipo": "golpe", "texto": "rayón en la puerta" }], "visita": "cita", "pruebaManejo": false, "soloContado": true, "vendidoEl": if estado == "vendido" { json!("2026-12-24T15:00:00.000Z") } else { Value::Null }, "apuntes": "no se tocan" });
     let unidades = move || json!([unidad("TST2", "vendido"), unidad("TST3", "disponible"), unidad("TST4", "disponible")]);
     let guarda = |axum::extract::Path(placa): axum::extract::Path<String>, h: axum::http::HeaderMap, axum::Json(u): axum::Json<Value>| async move {
         let es = |k: &str, v: &str| h.get(k).and_then(|x| x.to_str().ok()) == Some(v);
@@ -661,7 +664,7 @@ async fn autopublicador() -> String {
         Ok(axum::Json(u))
     };
     let a = Router::new()
-        .route("/catalogo", axum::routing::get(move || async move { axum::Json(json!({ "unidades": unidades() })) }))
+        .route("/catalogo", axum::routing::get(move || async move { axum::Json(json!({ "contrato": 15, "unidades": unidades(), "recienVendidos": ["TST2"], "minimos": { "TST3": 6123 } })) }))
         .route("/catalogo/{placa}", axum::routing::put(guarda))
         .route("/catalogo/pdfs", axum::routing::get(lista))
         .route("/catalogo/pdf-0123456789ab.pdf", axum::routing::get(|| async { &b"%PDF-1.4 catalogo general de AutoPublicador\n%%EOF\n"[..] }))
@@ -769,7 +772,8 @@ async fn con_la_direccion_va_el_mapa_y_una_persona_tambien_lo_puede_mandar() {
     }
     n.ronda().await;
     n.sale().await;
-    n.escribe(c, "donde estan ubicados?").await;
+    // Con el día puesto: la dirección va con la visita (dueño, 25-dic).
+    n.escribe(c, "voy mañana, donde estan ubicados?").await;
     n.ronda().await;
     let v = n.sale().await;
     let i = v.iter().position(|e| e.texto.contains("Calle Inventada")).unwrap_or_else(|| panic!("{v:?}"));
@@ -777,7 +781,7 @@ async fn con_la_direccion_va_el_mapa_y_una_persona_tambien_lo_puede_mandar() {
     let p = orbita_datos::punto::Punto::abrir(&std::fs::read_to_string(carpeta_archivos().join(&a.ruta)).unwrap()).unwrap();
     assert!(a.mime == orbita_datos::punto::MIME && (p.latitud, p.longitud) == (-0.25, -78.5) && p.direccion.contains("Calle Inventada") && !p.direccion.contains("Estamos") && !p.nombre.is_empty(), "{p:?}");
     assert_eq!(v.iter().filter(|e| e.archivo.is_some()).count(), 1);
-    assert!(v.last().unwrap().texto.ends_with('?'), "{v:?}");
+    assert!(v.iter().any(|e| e.texto.contains("qué hora")), "dijo el día y falta la hora: {v:?}");
     let ultimo = n.ve(&format!("conversaciones/{c}/mensajes")).await["mensajes"].as_array().unwrap().iter().filter(|m| m["tipo"] == "ubicacion").count();
     assert_eq!(ultimo, 1, "en la conversación se ve como ubicación");
     assert_eq!(manda("0123456789abcde1").await, StatusCode::OK);
@@ -850,6 +854,9 @@ async fn quien_compro_en_otro_lado_no_se_molesta_mas_y_a_quien_nos_compro_se_le_
     n.ronda().await;
     n.sale().await;
     n.escribe(c, "ya compré en otro lado, gracias").await;
+    n.ronda().await;
+    assert!(n.textos().await.join(" ").contains("Felicitaciones"), "se le felicita y se le pregunta cuál, una vez (dueño, 25-dic)");
+    n.escribe(c, "ya compré un spark, gracias").await;
     n.ronda().await;
     assert!(n.sale().await.is_empty());
     assert_eq!(n.ve(&format!("conversaciones/{c}")).await["ignorado"], "no_responder", "compró en otro lado");
@@ -966,6 +973,10 @@ async fn cada_cliente_tiene_su_marca_y_cambia_sola() {
     assert_eq!(marca().await, "Negociando");
     n.escribe(c, "ya compré, gracias").await;
     n.ronda().await;
+    // Primero se le felicita y se le pregunta cuál (casos 25 y 26 del dueño); al contestar, se aparta.
+    assert!(n.textos().await.join(" ").contains("Felicitaciones"));
+    n.escribe(c, "ya compré en otro lado").await;
+    n.ronda().await;
     assert_eq!(marca().await, Value::Null, "ya tiene la de «No responder»: compró en otro lado");
     // En el teléfono: poner, quitar la de antes y poner la nueva, y al final solo queda la del motivo.
     let v: Vec<(String, String)> = sqlx::query_as("SELECT accion, nombre FROM etiquetas_pedidos ORDER BY id").fetch_all(&n.b).await.unwrap();
@@ -1003,6 +1014,67 @@ async fn termina_lo_que_una_persona_anuncio_y_no_mando() {
     assert!(en("Mi nombre es") < en("mi estimada") && en("Calle Inventada") < mapa && mapa < en("estos son los carritos") && en("estos son los carritos") < foto && foto < en("me visitaría"), "{v:?}");
     orbita_servidor::promesas::ronda(&n.b, &n.c).await.unwrap();
     assert!(n.sale().await.is_empty(), "una sola vez");
+}
+
+/// Lo que Órbita no puede dar se queda en la lista, pasen los días que pasen, hasta que una persona lo atiende. Y vale para los chats que ella no contesta (dueño, 25-dic).
+#[tokio::test]
+async fn ponerme_al_dia_dice_que_necesita_cada_uno_hasta_que_se_atiende() {
+    let n = negocio("aut_ponerme_al_dia").await;
+    let (papel, llamada, video) = (n.cliente(1).await, n.cliente(2).await, n.cliente(3).await);
+    n.mensaje(papel, "necesito la copia de la matrícula por favor", false).await;
+    n.mensaje(papel, "me envía la foto de la matrícula", false).await;
+    n.mensaje(llamada, "me puede llamar?", false).await;
+    n.mensaje(video, "me manda un video del carro por favor", false).await;
+    let ver = async || {
+        orbita_servidor::pendientes::ronda(&n.b).await.unwrap();
+        let v = n.ve("pendientes").await;
+        assert_eq!(n.ve("contadores").await["pendientes"], v.as_array().unwrap().len());
+        v.as_array().unwrap().iter().map(|x| (x["conversacion"].as_i64().unwrap(), x["necesita"].clone())).collect::<Vec<_>>()
+    };
+    let todos = [(papel, json!(["Quiere la copia de la matrícula"])), (llamada, json!(["Quiere que lo llames"])), (video, json!(["Quiere un video del vehículo"]))];
+    assert_eq!(ver().await, todos, "uno por cliente, sin repetir");
+    // Verlo no lo quita, ni que pasen tres días.
+    assert_eq!(n.pon(&format!("avisos/{papel}/vistos"), json!({})).await.0, StatusCode::OK);
+    n.pasan(72).await;
+    assert_eq!(ver().await, todos);
+    // A quien pide un papel no le basta con que le escriban; a quien pide que lo llamen, sí.
+    n.mensaje(papel, "Claro, ya se la busco", true).await;
+    n.mensaje(llamada, "Ya le llamo", true).await;
+    assert_eq!(ver().await, [todos[0].clone(), todos[2].clone()]);
+    let ahora: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint").fetch_one(&n.b).await.unwrap();
+    mensajes::guardar(&n.b, 1, papel, Origen::EnVivo, &[Nuevo { propio: true, tipo: "imagen".into(), texto: None, ..m("la-matricula", Some(ahora + 1)) }]).await.unwrap();
+    assert_eq!(ver().await, [todos[2].clone()], "se la mandó: se quita sola");
+    // Queda con qué lo atendió, para aprender de eso.
+    let con: i64 = sqlx::query_scalar("SELECT count(*) FROM avisos WHERE atendido_en IS NOT NULL AND respuesta_id IS NOT NULL").fetch_one(&n.b).await.unwrap();
+    assert_eq!(con, 3);
+    let (r, v) = n.pon(&format!("pendientes/{video}/atendido"), json!({})).await;
+    assert_eq!((r, v), (StatusCode::OK, json!([])));
+    assert_eq!(n.pon(&format!("pendientes/{video}/atendido"), json!({})).await.0, StatusCode::NOT_FOUND);
+    let g = entrar(&n.a, "v1@prueba").await;
+    assert!(pedir(&n.a, "/api/pendientes", &g).await.0.is_client_error(), "solo el dueño");
+}
+
+/// Lo llamó, le escribió de cuál hablaron y en cuánto se lo deja, y colgó: Órbita manda la foto con sus datos, repite ese precio y pregunta el día (dueño, 25-dic).
+#[tokio::test]
+async fn despues_de_una_llamada_sigue_con_lo_que_hablo_el_dueno() {
+    let n = negocio("aut_tras_llamada").await;
+    n.modo("respondiendo").await;
+    comun::sql(&n.b, "UPDATE flujos SET iniciativa_desde = 0, iniciativa_hasta = 1440, rescate = 10; UPDATE vehiculos SET fotos = ARRAY['/fotos/a.jpg'], estado = 'disponible', precio = 8900 WHERE nombre = 'Marca Cometa'").await.unwrap();
+    let c = n.cliente(1).await;
+    n.mensaje(c, "Como está amigo Juan Prueba, sobre el Cometa", true).await;
+    n.mensaje(c, "Ahí le ofrezco los 8500 si puedo amigo", true).await;
+    orbita_servidor::promesas::ronda(&n.b, &n.c).await.unwrap();
+    assert!(n.sale().await.is_empty(), "puede seguir en la llamada");
+    n.pasan(1).await;
+    orbita_servidor::promesas::ronda(&n.b, &n.c).await.unwrap();
+    let v = n.sale().await;
+    let foto = v.iter().position(|e| e.archivo.as_ref().is_some_and(|a| a.mime == "image/jpeg")).unwrap_or_else(|| panic!("{v:?}"));
+    let precio = v.iter().position(|e| e.texto.contains("8.500")).unwrap_or_else(|| panic!("{v:?}"));
+    assert!(foto < precio && v.last().unwrap().texto.contains("ué día"), "{v:?}");
+    orbita_servidor::promesas::ronda(&n.b, &n.c).await.unwrap();
+    assert!(n.sale().await.is_empty(), "una sola vez");
+    let de: Vec<(i64, String)> = sqlx::query_as("SELECT monto, de FROM rebajas").fetch_all(&n.b).await.unwrap();
+    assert_eq!(de, [(8500, "persona".to_owned())]);
 }
 
 #[tokio::test]
@@ -1207,6 +1279,29 @@ async fn cumple_lo_que_el_dueno_prometio_y_aprende_de_lo_que_dice() {
     n.ronda().await;
     let v = n.textos().await.join("\n");
     assert!(!v.contains("disponible") && !v.contains("todavía lo tengo"), "{v}");
+}
+
+/// Quien dejó su número en otra parte y el dueño lo registró: le puede escribir él primero, y lo que estaba preparado ya no sale (dueño, 25-dic).
+#[tokio::test]
+async fn el_dueno_escribe_primero_a_quien_registro() {
+    let n = negocio("aut_primero_el").await;
+    n.modo("respondiendo").await;
+    let clave = |x: u8| format!("0123456789abcd{x:02}");
+    // Un número cualquiera, que nadie registró: no.
+    let ajeno = n.cliente(8).await;
+    assert_ne!(n.pon(&format!("conversaciones/{ajeno}/mensajes"), json!({ "clave": clave(1), "texto": "Hola amigo" })).await.0, StatusCode::OK);
+    let abrir = json!({ "telefono": "999000000007", "nombre": "Ana", "contexto": "por messenger", "texto": "Hola Ana", "vehiculos": [], "gancho": null, "sigue": true });
+    let (r, k) = n.pon("campanas", json!({ "conexion": 1, "nombre": "Una", "texto": "Cada uno", "catalogo": false, "sigue": true, "porDia": 10, "clientes": [], "telefonos": "", "pais": "999", "aperturas": [abrir] })).await;
+    assert_eq!(r, StatusCode::OK, "{k}");
+    let c: i64 = sqlx::query_scalar("SELECT max(conversacion_id) FROM campana_destinos").fetch_one(&n.b).await.unwrap();
+    let (r, v) = n.pon(&format!("conversaciones/{c}/mensajes"), json!({ "clave": clave(2), "texto": "Hola amigo, vi que tiene un carro para un cambio" })).await;
+    assert_eq!(r, StatusCode::OK, "{v}");
+    let v: Vec<String> = sqlx::query_scalar("SELECT texto FROM mensajes WHERE conversacion_id = $1").bind(c).fetch_all(&n.b).await.unwrap();
+    assert_eq!(v, ["Hola amigo, vi que tiene un carro para un cambio"]);
+    comun::sql(&n.b, "UPDATE mensajes SET estado_entrega = 'entregado'").await.unwrap();
+    n.pon(&format!("campanas/{}", k[0]["id"]), json!({ "enviar": true })).await;
+    campanas::ronda(&n.b, &n.c).await.unwrap();
+    assert!(n.sale().await.is_empty(), "no se presenta dos veces");
 }
 
 #[tokio::test]
@@ -1454,7 +1549,10 @@ async fn mide_las_ganas_de_cada_cliente_y_cuantos_llegan_a_la_cita() {
     while orbita_servidor::aprender::medir_pendientes(&n.b).await.unwrap() > 0 {}
     let x = n.ve(&format!("conversaciones/{listo}")).await;
     assert!(x["interes"].as_i64().unwrap() >= 80 && x["interesPor"].to_string().contains("Le urge"), "{x}");
-    assert!(n.ve(&format!("conversaciones/{curioso}")).await["interes"].as_i64().unwrap() < 25);
+    let y = n.ve(&format!("conversaciones/{curioso}")).await;
+    assert!(y["interes"].as_i64().unwrap() < 25);
+    // En la lista se ve de cuál se viene hablando; de quien no dijo, nada.
+    assert!(n.ve(&format!("conversaciones/{callado}")).await["quiere"].as_str().unwrap().contains("Cometa") && y["quiere"].is_null(), "{y}");
     let v = n.ve("conversaciones?vista=listos").await;
     assert_eq!(v["conversaciones"].as_array().unwrap().iter().map(|c| c["id"].as_i64().unwrap()).collect::<Vec<_>>(), [listo]);
 
@@ -1536,9 +1634,9 @@ async fn ayuda_en_el_chat_que_una_persona_dejo_solo() {
     n.ronda().await;
     pasan(5).await;
     flujos::retomar(&n.b, &n.c).await.unwrap();
-    // Esa persona no volvió: Órbita negocia por ella, sin cerrar el precio por chat (dueño, 22-dic).
+    // Esa persona no volvió: Órbita contesta por ella. Sin mínimo anotado mantiene el precio (dueño, 25-dic).
     let v = n.textos().await;
-    assert!(v.len() == 1 && v[0].contains("un poquito") && !v[0].contains("6000"), "{v:?}");
+    assert!(v.len() == 1 && v[0].contains("El precio es de $7.000") && !v[0].contains("6000"), "{v:?}");
 }
 
 #[tokio::test]
@@ -2194,6 +2292,26 @@ async fn un_pago_mixto_de_antes_se_registra_desde_el_chat_del_dueno() {
     assert_eq!(de_papeles, 0);
 }
 
+/// Consultó cuánto debe una placa y manda la captura (un cliente real, 25-dic). No es un pago, y no se le pregunta de qué es.
+#[tokio::test]
+async fn la_consulta_de_una_placa_la_revisa_el_dueno() {
+    const PAGINA: &str = "Consulta y paga las obligaciones vehiculares pendientes Informacion del vehiculo Placa PAB0123 Marca SUZUKI Modelo FORSA Ordenes de pago generadas $ 10.00 Por generar orden $ 500.16 Total $ 510.16";
+    let n = negocio("aut_consulta_placa").await;
+    con_cuenta(&n).await;
+    let (ana, beto) = (n.cliente(1).await, n.cliente(2).await);
+    // Con la placa escrita al pie y sin haber leído la foto, y solo por lo que dice la foto.
+    for (quien, letras, pie) in [(ana, "", Some("PAB-0123")), (beto, PAGINA, None)] {
+        n.dice(quien, "me interesa el cometa").await;
+        n.foto(quien, &format!("placa{quien}"), letras).await;
+        if let Some(t) = pie {
+            n.escribe(quien, t).await;
+        }
+        let v = n.contesta().await;
+        assert!(v.contains("revisar esos valores") && !v.contains("De qué es?") && !v.contains("registré"), "{v}");
+    }
+    assert!(n.tratos().await.is_empty(), "no se anota como pago");
+}
+
 #[tokio::test]
 async fn una_foto_sin_trato_se_pregunta_y_la_de_uno_no_va_al_de_otro() {
     let n = negocio("aut_trato_foto").await;
@@ -2321,6 +2439,8 @@ async fn lo_reservado_y_lo_vendido_queda_igual_en_autopublicador() {
     assert!(v.contains("Lleva $300") && v.contains("En AutoPublicador también quedó como reservado"), "{v}");
     let u = alla("TST3").unwrap();
     assert_eq!((&u["estado"], &u["apuntes"], &u["precio"], &u["decirVendido"]), (&json!("reservado"), &json!("no se tocan"), &json!(6500), &json!(false)));
+    // Lo que Órbita no conoce, o conoce y no le toca, vuelve como estaba.
+    assert_eq!((&u["contratoDelFuturo"], &u["detalles"][0]["texto"], &u["visita"], &u["pruebaManejo"], &u["soloContado"]), (&json!({ "x": [1] }), &json!("rayón en la puerta"), &json!("cita"), &json!(false), &json!(true)));
     assert_eq!(aqui("Marca Cometa").await, ("reservado".to_owned(), false));
     // Una vez basta.
     let v = n.ordena(mio, "Ana quedó en 1100 con papeles incluidos y me dio 800 en efectivo").await;
@@ -2402,6 +2522,7 @@ async fn una_iniciativa_al_dia_y_nunca_uno_con_una_falla_conocida() {
 async fn cada_cinco_dias_se_mide_y_se_le_cuenta_al_dueno() {
     let n = negocio("aut_medicion").await;
     con_cuenta(&n).await;
+    comun::sql(&n.b, "UPDATE flujos SET iniciativa_desde = 510, iniciativa_hasta = 1200, citas_desde = 510, citas_hasta = 1050").await.unwrap();
     let c = n.cliente(1).await;
     n.dice(c, "tiene el cometa?").await;
     n.dice(c, "qué kilometraje tiene?").await;
@@ -2588,4 +2709,278 @@ async fn cuenta_que_mantiene_conversando_y_lo_usa() {
     n.ronda().await;
     let t = n.textos().await.join("\n");
     assert!(t.contains("invertir") || t.contains("presupuestando"), "{t}");
+}
+
+/// Lo que anota el catálogo (contrato 15) se guarda; el mínimo, que es privado, no sale por ninguna parte.
+#[tokio::test]
+async fn guarda_lo_que_anota_el_catalogo_y_no_muestra_el_minimo() {
+    let n = negocio("aut_contrato_15").await;
+    for _ in 0..2 {
+        let r = n.pon("catalogo/leer", json!({})).await;
+        assert_eq!(r.0, StatusCode::OK, "{}", r.1);
+        assert!(!r.1.to_string().contains("6123"));
+    }
+    type Fila = (Option<Vec<String>>, Option<String>, Option<bool>, Option<bool>, Option<i64>, bool);
+    let fila = async |placa: &str| -> Fila { sqlx::query_as("SELECT detalles, visita, prueba_manejo, solo_contado, minimo, vendido_en IS NOT NULL FROM vehiculos WHERE externo = $1").bind(placa).fetch_one(&n.b).await.unwrap() };
+    let d = Some(vec!["golpe: rayón en la puerta".to_owned()]);
+    assert_eq!(fila("TST3").await, (d.clone(), Some("cita".into()), Some(false), Some(true), Some(6123), false));
+    assert_eq!(fila("TST2").await, (d, Some("cita".into()), Some(false), Some(true), None, true));
+    let v = n.ve("vehiculos").await.to_string();
+    assert!(v.contains("rayón en la puerta") && !v.contains("6123") && !v.contains("minimo"), "{v}");
+    let r: Vec<String> = sqlx::query_scalar("SELECT unnest(recien_vendidos) FROM catalogos").fetch_all(&n.b).await.unwrap();
+    assert_eq!(r, ["TST2"]);
+}
+
+/// Insiste en el último precio: ese chat espera al dueño diez minutos, y si nadie contesta le contesta Órbita (dueño, 25-dic).
+#[tokio::test]
+async fn la_pausa_por_el_ultimo_precio_espera_al_dueno_y_se_levanta_sola() {
+    const DICE: &str = "Amigo, no le puedo dar esa respuesta. Tiene que venir al patio, los negocios son presenciales";
+    let n = negocio("aut_pausa_precio").await;
+    n.modo("respondiendo").await;
+    assert_eq!(n.ve("flujos").await["ajustes"]["espera_precio"], 10, "de fábrica");
+    let retoma = async || {
+        flujos::retomar(&n.b, &n.c).await.unwrap();
+        n.textos().await
+    };
+    let pasan = async |m: i32| comun::sql(&n.b, format!("UPDATE conversaciones SET pausa_precio_en = pausa_precio_en - interval '{m} minutes'")).await.unwrap();
+    let insiste = async |c: i64| {
+        n.mensaje(c, "El cometa está en $8.900", true).await;
+        n.mensaje(c, "El precio final se habla en el patio", true).await;
+        comun::sql(&n.b, format!("UPDATE mensajes SET automatico = true WHERE propio AND conversacion_id = {c}")).await.unwrap();
+        n.escribe(c, "ya pero deme el último precio del cometa").await;
+        n.ronda().await;
+        assert!(n.textos().await.is_empty(), "calla");
+    };
+    let en_pausa = async |c: i64| n.ve(&format!("conversaciones/{c}")).await["pausaHasta"].is_number();
+
+    // Nadie contesta: a los diez minutos, y no antes.
+    let (a, b) = (n.cliente(1).await, n.cliente(2).await);
+    insiste(a).await;
+    assert!(en_pausa(a).await, "se ve en la lista");
+    pasan(9).await;
+    assert!(retoma().await.is_empty(), "todavía no");
+    // Los demás siguen atendidos.
+    n.escribe(b, "cuánto cuesta el cometa?").await;
+    n.ronda().await;
+    assert_eq!(n.textos().await.len(), 1, "la pausa es solo de ese chat");
+    pasan(1).await;
+    let v = retoma().await;
+    assert!(v.len() == 1 && v[0] == DICE, "{v:?}");
+    assert!(!en_pausa(a).await && retoma().await.is_empty(), "una sola vez");
+
+    // Contestó el dueño: Órbita no se mete.
+    let c = n.cliente(3).await;
+    insiste(c).await;
+    n.mensaje(c, "ya le llamo", true).await;
+    pasan(30).await;
+    assert!(retoma().await.iter().all(|t| t != DICE) && !en_pausa(c).await);
+
+    // Mientras esperaba preguntó otra cosa: también se le contesta.
+    let d = n.cliente(4).await;
+    insiste(d).await;
+    n.escribe(d, "y dónde están ubicados?").await;
+    n.ronda().await;
+    assert!(n.textos().await.is_empty(), "sigue en pausa");
+    pasan(10).await;
+    let v = retoma().await;
+    assert!(v == [DICE] && n.ve(&format!("conversaciones/{d}")).await["ayuda"].is_string(), "no tiene puesta la dirección: que la conteste el dueño {v:?}");
+    comun::sql(&n.b, "INSERT INTO frases (empresa_id, clave, texto) VALUES (1, 'direccion', 'Estamos en la Calle Inventada y Otra Calle.')").await.unwrap();
+    let d = n.cliente(9).await;
+    insiste(d).await;
+    n.escribe(d, "voy mañana, dónde están ubicados?").await;
+    n.ronda().await;
+    pasan(10).await;
+    let v = retoma().await;
+    assert!(v.len() == 1 && v[0].starts_with(DICE) && v[0].contains("Calle Inventada"), "{v:?}");
+
+    // 2. Insiste otra vez: una respuesta con otras palabras, y el aviso al dueño. Después ya no.
+    n.escribe(a, "pero cuánto es lo último por el cometa").await;
+    n.ronda().await;
+    let v = n.textos().await;
+    assert!(v.len() == 1 && v[0].contains("día") && !v[0].contains("presenciales") && !en_pausa(a).await, "{v:?}");
+    n.escribe(a, "deme el último precio pues").await;
+    n.ronda().await;
+    let v = n.textos().await;
+    assert!(v.is_empty() && !en_pausa(a).await && n.ve(&format!("conversaciones/{a}")).await["ayuda"].is_string(), "{v:?}");
+    // 1. Terminada la pausa, el chat vuelve a la normalidad: otra pregunta se contesta como siempre.
+    // Llega un rato después: `escribe` pone los mensajes en el pasado, para no esperar los segundos de cortesía.
+    comun::sql(&n.b, "UPDATE conversaciones SET ayuda_en = ayuda_en - interval '5 minutes'").await.unwrap();
+    n.escribe(a, "dónde queda el patio?").await;
+    n.ronda().await;
+    let (v, ficha) = (n.textos().await, n.ve(&format!("conversaciones/{a}")).await);
+    assert_eq!(v.len(), 1, "se le contesta como siempre: {} {}", ficha["ayuda"], ficha["modo"]);
+    // Ese chat se apagó mientras esperaba: tampoco se queda en pausa.
+    let g = n.cliente(6).await;
+    insiste(g).await;
+    comun::sql(&n.b, format!("UPDATE conversaciones SET automatico = false WHERE id = {g}")).await.unwrap();
+    pasan(10).await;
+    assert!(retoma().await.is_empty() && !en_pausa(g).await);
+
+    // 5. Se vendió mientras se esperaba: no se le dice que venga.
+    let estado = async |e: &str| comun::sql(&n.b, format!("UPDATE vehiculos SET estado = '{e}' WHERE nombre = 'Marca Cometa'")).await.unwrap();
+    let h = n.cliente(7).await;
+    insiste(h).await;
+    pasan(10).await;
+    estado("vendido").await;
+    assert!(retoma().await.iter().all(|t| !t.contains("presenciales")) && !en_pausa(h).await);
+    estado("disponible").await;
+    // Y si pasa cuando ya estaba por salir, se detiene: porque se vendió, o porque el dueño escribió desde su celular.
+    let i = n.cliente(8).await;
+    insiste(i).await;
+    pasan(10).await;
+    flujos::retomar(&n.b, &n.c).await.unwrap();
+    let id: i64 = sqlx::query_scalar("SELECT id FROM mensajes WHERE conversacion_id = $1 AND texto = $2").bind(i).bind(DICE).fetch_one(&n.b).await.unwrap();
+    let impide = async || envios::impide(&n.b, id).await.unwrap().unwrap_or_default();
+    assert_eq!(impide().await, "");
+    n.mensaje(i, "ya le llamo, un momento", true).await;
+    assert!(impide().await.contains("contestaste tú"));
+    comun::sql(&n.b, format!("UPDATE mensajes SET estado_entrega = 'fallido' WHERE id = {id}")).await.unwrap();
+    comun::sql(&n.b, "DELETE FROM tareas").await.unwrap();
+
+    // Se cambia en los ajustes, dentro de lo razonable.
+    let mut x = n.ve("flujos").await["ajustes"].clone();
+    x["espera_precio"] = json!(25);
+    assert_eq!(n.pon("flujos", x.clone()).await.0, StatusCode::OK);
+    let e = n.cliente(5).await;
+    insiste(e).await;
+    pasan(24).await;
+    assert!(retoma().await.is_empty());
+    pasan(1).await;
+    assert_eq!(retoma().await, [DICE]);
+    x["espera_precio"] = json!(1);
+    assert!(n.pon("flujos", x).await.0.is_client_error());
+}
+
+/// La rebaja dada está en la base, no en la charla: volver días después no es otra rebaja; insistir en el momento, sí (dueño, 25-dic).
+#[tokio::test]
+async fn la_rebaja_se_recuerda_aunque_pasen_dias() {
+    let n = negocio("aut_una_rebaja").await;
+    n.modo("respondiendo").await;
+    comun::sql(&n.b, "UPDATE vehiculos SET minimo = 8000 WHERE nombre = 'Marca Cometa'").await.unwrap();
+    let (c, otro) = (n.cliente(1).await, n.cliente(2).await);
+    let dice = async |c: i64, t: &str| {
+        n.escribe(c, t).await;
+        n.ronda().await;
+        n.textos().await.join("|")
+    };
+    let v = dice(c, "me hace un descuento por el cometa?").await;
+    assert!(v.contains("$8.700"), "{v}");
+    // Pasan días y de esa charla ya no queda nada a la vista.
+    comun::sql(&n.b, "UPDATE mensajes SET eliminado_en = now(), enviado_en = enviado_en - interval '20 days', recibido_en = recibido_en - interval '20 days'").await.unwrap();
+    for t in ["hola, y el cometa cuánto cuesta?", "me hace un descuento por el cometa, amigo?"] {
+        let v = dice(c, t).await;
+        assert!(v.contains("$8.700") && !v.contains("$8.500") && !v.contains("$8.900"), "{t}: {v}");
+    }
+    // Doscientos mensajes después, lo mismo.
+    comun::sql(
+        &n.b,
+        format!("INSERT INTO mensajes (empresa_id, conversacion_id, id_externo, propio, origen, tipo, texto, enviado_en, recibido_en) SELECT 1, {c}, 'viejo' || g, g % 2 = 0, 'historial', 'texto', 'hablando de otra cosa ' || g, now() - g * interval '1 hour', now() - g * interval '1 hour' FROM generate_series(3, 202) g"),
+    )
+    .await
+    .unwrap();
+    comun::sql(&n.b, "UPDATE mensajes SET enviado_en = enviado_en - interval '3 days', recibido_en = recibido_en - interval '3 days'").await.unwrap();
+    let v = dice(c, "oiga y el cometa, me hace un descuento?").await;
+    assert!(v.contains("$8.700") && !v.contains("$8.500"), "{v}");
+    let hay: i64 = sqlx::query_scalar("SELECT count(*) FROM rebajas").fetch_one(&n.b).await.unwrap();
+    assert_eq!(hay, 1);
+    // Insiste ahí mismo: un paso más, y queda anotado con el precio, el descuento y el mensaje que lo motivó.
+    let v = dice(c, "bájele un poquito más pues").await;
+    assert!(v.contains("$8.500"), "{v}");
+    let pasos: Vec<(i64, i64, i64, bool)> = sqlx::query_as("SELECT precio, descuento, monto, mensaje_id IS NOT NULL FROM rebaja_pasos ORDER BY id").fetch_all(&n.b).await.unwrap();
+    assert_eq!(pasos, [(8900, 200, 8700, true), (8900, 400, 8500, true)]);
+    // A otro cliente se le rebaja lo suyo.
+    let v = dice(otro, "me hace un descuento por el cometa?").await;
+    assert!(v.contains("$8.700"), "{v}");
+}
+
+/// Lo que escribió una persona también es una rebaja dada: Órbita no baja otra vez.
+#[tokio::test]
+async fn la_rebaja_que_escribio_una_persona_tambien_cuenta() {
+    let n = negocio("aut_rebaja_persona").await;
+    n.modo("respondiendo").await;
+    comun::sql(&n.b, "UPDATE vehiculos SET minimo = 7000 WHERE nombre = 'Marca Cometa'").await.unwrap();
+    let c = n.cliente(1).await;
+    n.escribe(c, "cuánto cuesta el cometa?").await;
+    n.mensaje(c, "el Marca Cometa se lo dejo en 8600 mi amigo", true).await;
+    comun::sql(&n.b, "UPDATE mensajes SET enviado_en = enviado_en - interval '3 days', recibido_en = recibido_en - interval '3 days'").await.unwrap();
+    n.escribe(c, "me hace un descuento por el cometa?").await;
+    n.ronda().await;
+    let v = n.textos().await.join("|");
+    assert!(v.contains("$8.600") && !v.contains("$8.700") && !v.contains("$8.400"), "{v}");
+    let hay: Vec<(i64, String)> = sqlx::query_as("SELECT monto, de FROM rebajas").fetch_all(&n.b).await.unwrap();
+    assert_eq!(hay, [(8600, "persona".to_owned())]);
+}
+
+/// Se vende entre que se preparó la respuesta y que sale: no se ofrece, se le dice que se confirma y el dueño lo sabe (dueño, 25-dic).
+#[tokio::test]
+async fn si_se_vende_justo_antes_de_enviarlo_no_se_ofrece() {
+    let n = negocio("aut_vendido_al_enviar").await;
+    n.modo("respondiendo").await;
+    // Es de su AutoPublicador, que ahora mismo dice que ese se acaba de vender.
+    comun::sql(&n.b, "UPDATE vehiculos SET externo = 'TST2' WHERE nombre = 'Marca Cometa'; UPDATE catalogos SET leido_en = now(), comprobado_en = now()").await.unwrap();
+    let c = n.cliente(1).await;
+    n.escribe(c, "cuánto cuesta el cometa?").await;
+    n.ronda().await;
+    type Fila = (i64, Option<Vec<i64>>, Option<String>);
+    let en_cola: Vec<Fila> = sqlx::query_as("SELECT id, ofrece, si_cae FROM mensajes WHERE propio AND estado_entrega = 'pendiente' ORDER BY id").fetch_all(&n.b).await.unwrap();
+    let que = en_cola.iter().find(|m| m.1.is_some()).expect("el que lo ofrece").clone();
+    assert!(que.2.as_deref().is_some_and(|t| t.contains("confirm")), "{que:?}");
+    // El servidor vigila el catálogo; el conector pide confirmar.
+    let vigila = tokio::spawn(orbita_servidor::catalogo::mantener(n.b.clone(), n.c.clone()));
+    let motivo = envios::antes_de_mandar(&n.b, que.0).await.unwrap().unwrap_or_default();
+    vigila.abort();
+    assert!(motivo.contains("no es seguro"), "{motivo}");
+    let v: Vec<(String, String)> = sqlx::query_as("SELECT coalesce(texto, ''), estado_entrega FROM mensajes WHERE propio AND estado_entrega = 'pendiente' AND ofrece IS NULL ORDER BY id").fetch_all(&n.b).await.unwrap();
+    assert!(v.iter().any(|m| m.0.contains("confirm")), "no se queda sin respuesta: {v:?}");
+    let otros: i64 = sqlx::query_scalar("SELECT count(*) FROM mensajes WHERE estado_entrega = 'pendiente' AND ofrece IS NOT NULL AND id <> $1").bind(que.0).fetch_one(&n.b).await.unwrap();
+    assert_eq!(otros, 0, "ni sus fotos");
+    assert!(n.ve(&format!("conversaciones/{c}")).await["ayuda"].as_str().is_some_and(|a| a.contains("sigue disponible")));
+
+    // El catálogo no contesta hace rato: tampoco se afirma que está.
+    comun::sql(&n.b, format!("UPDATE vehiculos SET estado = 'disponible', dicho_vendido_en = NULL WHERE id = {}; UPDATE catalogos SET recien_vendidos = '{{}}', leido_en = now() - interval '1 hour', comprobado_en = now() - interval '1 hour'; UPDATE flujos SET comprobacion = 1", que.1.as_ref().unwrap()[0])).await.unwrap();
+    assert!(envios::antes_de_mandar(&n.b, que.0).await.unwrap().is_some());
+    // Y si acaba de decir que está, sale.
+    comun::sql(&n.b, "UPDATE catalogos SET comprobado_en = now() + interval '1 minute'").await.unwrap();
+    assert_eq!(envios::antes_de_mandar(&n.b, que.0).await.unwrap(), None);
+}
+
+/// La pausa se cumple de noche: se contesta de noche, con el horario. Y se puede apagar (dueño, 25-dic).
+#[tokio::test]
+async fn de_noche_tambien_se_contesta_y_se_puede_apagar() {
+    let n = negocio("aut_de_noche").await;
+    n.modo("respondiendo").await;
+    let a = n.ve("flujos").await["ajustes"].clone();
+    assert!(a["fuera_horario"] == true && a["comprobacion"] == 5 && a["respaldo_noche"].as_str().unwrap().contains("{horario}"), "de fábrica: {a}");
+    // Un horario de atención que no incluye este momento.
+    let minuto: i32 = sqlx::query_scalar("SELECT (extract(epoch FROM now())::bigint / 60 % 1440)::int").fetch_one(&n.b).await.unwrap();
+    let (abre, cierra) = if minuto < 720 { (minuto + 120, minuto + 180) } else { (minuto - 180, minuto - 120) };
+    comun::sql(&n.b, format!("UPDATE flujos SET citas_desde = {abre}, citas_hasta = {cierra}")).await.unwrap();
+    let c = n.cliente(1).await;
+    n.escribe(c, "cuánto cuesta el cometa?").await;
+    n.ronda().await;
+    assert!(n.textos().await.join("|").contains("8.900"));
+    // La espera por el último precio se cumple a esta hora.
+    let d = n.cliente(2).await;
+    n.mensaje(d, "El cometa está en $8.900", true).await;
+    n.mensaje(d, "El precio final se habla en el patio", true).await;
+    comun::sql(&n.b, format!("UPDATE mensajes SET automatico = true WHERE propio AND conversacion_id = {d}")).await.unwrap();
+    n.escribe(d, "ya pero deme el último precio del cometa").await;
+    n.ronda().await;
+    comun::sql(&n.b, "UPDATE conversaciones SET pausa_precio_en = pausa_precio_en - interval '10 minutes'").await.unwrap();
+    flujos::retomar(&n.b, &n.c).await.unwrap();
+    let v = n.textos().await.join("|");
+    assert!(v.contains("presenciales") && v.contains("Atendemos") && !v.contains("{horario}"), "{v}");
+    // Apagada: fuera de horario no contesta.
+    let mut x = n.ve("flujos").await["ajustes"].clone();
+    x["fuera_horario"] = json!(false);
+    assert_eq!(n.pon("flujos", x.clone()).await.0, StatusCode::OK);
+    let e = n.cliente(3).await;
+    n.escribe(e, "cuánto cuesta el cometa?").await;
+    n.ronda().await;
+    assert!(!n.textos().await.join("|").contains("8.900"));
+    for (k, v) in [("comprobacion", json!(0)), ("respaldo_precio", json!("  ")), ("respaldo_noche", json!(""))] {
+        let mut y = x.clone();
+        y[k] = v;
+        assert!(n.pon("flujos", y).await.0.is_client_error(), "{k}");
+    }
 }

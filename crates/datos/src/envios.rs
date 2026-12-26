@@ -12,6 +12,9 @@ use crate::sesiones::{Persona, Rol};
 use crate::tareas::{self, Final, Tarea};
 use crate::atencion;
 
+/// Se pide al servidor que consulte el catálogo ahora mismo.
+pub const CANAL_CATALOGO: &str = "orbita_catalogo";
+
 /// Canal de PostgreSQL que despierta al conector. Lleva el número de la conexión.
 pub const CANAL_ENVIOS: &str = "orbita_envios";
 /// Lo que admite un mensaje de WhatsApp es más; esto evita pegar un documento entero sin querer.
@@ -76,11 +79,14 @@ pub async fn responder(
                 OR coalesce(c.id_externo = x.cuenta || '@s.whatsapp.net', false)
                 OR EXISTS (SELECT 1 FROM identidades i WHERE i.empresa_id = c.empresa_id AND i.contacto_id = c.contacto_id
                            AND i.canal = 'whatsapp' AND i.tipo = 'telefono' AND i.valor = x.cuenta)
+                -- Lo registró el dueño en «Iniciar conversaciones»: puede escribirle él primero, con sus palabras (dueño, 25-dic).
+                OR ($3 AND EXISTS (SELECT 1 FROM campana_destinos d WHERE d.empresa_id = c.empresa_id AND d.conversacion_id = c.id))
          FROM conversaciones c JOIN conexiones x ON x.empresa_id = c.empresa_id AND x.id = c.conexion_id
          WHERE c.empresa_id = $1 AND c.id = $2 FOR UPDATE OF c",
     )
     .bind(p.empresa)
     .bind(conversacion)
+    .bind(p.rol == Rol::Dueno)
     .fetch_optional(&mut *t)
     .await?;
     let Some((clase, estado, responsable, conexion, envia, escribio)) = fila else { return Ok(Respuesta::NoExiste) };
@@ -113,6 +119,11 @@ pub async fn responder(
     }
 
     let mensaje = poner(&mut t, p.empresa, conversacion, conexion, id, texto, Some(p.usuario), archivo).await?;
+    // Lo que Órbita le tenía preparado ya no sale: serían dos presentaciones.
+    sqlx::query("UPDATE campana_destinos SET estado = 'omitido', motivo = 'Le escribiste tú', hecho_en = now() WHERE conversacion_id = $1 AND estado = 'espera'")
+        .bind(conversacion)
+        .execute(&mut *t)
+        .await?;
     // Quien contesta la está atendiendo.
     if estado != "atendiendo" {
         sqlx::query("UPDATE conversaciones SET estado = 'atendiendo', responsable_id = $2 WHERE id = $1")
@@ -388,6 +399,98 @@ pub async fn impide(base: &PgPool, mensaje: i64) -> sqlx::Result<Option<String>>
     .bind(mensaje)
     .fetch_one(base)
     .await
+}
+
+/// Qué vehículos ofrece ese mensaje: se confirman al mandarlo.
+pub(crate) async fn ofrece(t: &mut PgConnection, mensaje: i64, que: Option<&(Vec<i64>, String)>) -> sqlx::Result<()> {
+    let Some((vehiculos, si_cae)) = que.filter(|q| !q.0.is_empty()) else { return Ok(()) };
+    sqlx::query("UPDATE mensajes SET ofrece = $2, si_cae = nullif($3, '') WHERE id = $1").bind(mensaje).bind(vehiculos).bind(si_cae).execute(t).await.map(|_| ())
+}
+
+/// Lo último que se mira antes de mandar algo automático: que el catálogo siga diciendo que ese vehículo está disponible, y que nada lo impida.
+/// Devuelve por qué no sale. Si es por el vehículo, en su lugar queda en la cola «déjeme confirmarle» y el dueño recibe el aviso: nadie se queda sin respuesta.
+pub async fn antes_de_mandar(base: &PgPool, mensaje: i64) -> sqlx::Result<Option<String>> {
+    let caidos = que_ya_no_estan(base, mensaje).await?;
+    // Va después: mientras se confirmaba pudo contestar el dueño.
+    if let Some(m) = impide(base, mensaje).await? {
+        return Ok(Some(m));
+    }
+    if caidos.is_empty() {
+        return Ok(None);
+    }
+    en_su_lugar(base, mensaje, &caidos).await?;
+    Ok(Some(format!("No salió: no es seguro que siga disponible ({})", caidos.iter().map(|c| c.1.as_str()).collect::<Vec<_>>().join(", "))))
+}
+
+/// Cuánto vale lo último que dijo el catálogo cuando ahora no contesta. Pasado eso, ya no se afirma que un vehículo está.
+const CREIBLE: &str = "10 minutes";
+
+/// De los que ofrece ese mensaje, los que no se puede asegurar que sigan: `(vehículo, nombre)`.
+async fn que_ya_no_estan(base: &PgPool, mensaje: i64) -> sqlx::Result<Vec<(i64, String)>> {
+    let dato: Option<(i64, i64, Vec<i64>, i32, bool, f64)> = sqlx::query_as(
+        "SELECT m.empresa_id, m.conversacion_id, m.ofrece, coalesce(f.comprobacion, 5), k.id IS NOT NULL, extract(epoch FROM clock_timestamp())::float8 FROM mensajes m
+         LEFT JOIN flujos f ON f.empresa_id = m.empresa_id LEFT JOIN catalogos k ON k.empresa_id = m.empresa_id WHERE m.id = $1 AND m.ofrece IS NOT NULL",
+    )
+    .bind(mensaje)
+    .fetch_optional(base)
+    .await?;
+    let Some((empresa, conversacion, ids, segundos, conectado, desde)) = dato else { return Ok(vec![]) };
+    if conectado {
+        // El servidor lo consulta en este momento; aquí se espera a que lo diga.
+        sqlx::query("SELECT pg_notify($1, $2)").bind(CANAL_CATALOGO).bind(empresa.to_string()).execute(base).await?;
+        let limite = std::time::Instant::now() + Duration::from_secs(segundos.max(1) as u64);
+        while std::time::Instant::now() < limite {
+            let ya: Option<Option<bool>> =
+                sqlx::query_scalar("SELECT extract(epoch FROM comprobado_en)::float8 >= $2 FROM catalogos WHERE empresa_id = $1").bind(empresa).bind(desde).fetch_optional(base).await?;
+            if ya.flatten() == Some(true) {
+                break;
+            }
+            sqlx::query("SELECT pg_sleep(0.1)").execute(base).await?;
+        }
+    }
+    crate::catalogo::no_seguros(base, empresa, conversacion, &ids, CREIBLE).await
+}
+
+/// Ni ese mensaje ni los que venían detrás hablando del mismo vehículo: va uno solo que dice que se confirma.
+async fn en_su_lugar(base: &PgPool, mensaje: i64, caidos: &[(i64, String)]) -> sqlx::Result<()> {
+    let ids: Vec<i64> = caidos.iter().map(|c| c.0).collect();
+    let nombres = caidos.iter().map(|c| c.1.as_str()).collect::<Vec<_>>().join(", ");
+    let mut t = base.begin().await?;
+    let (empresa, conversacion, conexion, si_cae): (i64, i64, i64, Option<String>) = sqlx::query_as(
+        "SELECT m.empresa_id, m.conversacion_id, c.conexion_id, m.si_cae FROM mensajes m JOIN conversaciones c ON c.id = m.conversacion_id WHERE m.id = $1 FOR UPDATE OF c",
+    )
+    .bind(mensaje)
+    .fetch_one(&mut *t)
+    .await?;
+    let motivo = format!("No salió: no es seguro que siga disponible ({nombres})");
+    let otros: Vec<i64> = sqlx::query_scalar(
+        "UPDATE mensajes SET estado_entrega = 'fallido', motivo_fallo = $4 WHERE conversacion_id = $1 AND id > $2 AND automatico AND estado_entrega = 'pendiente' AND ofrece && $3 RETURNING id",
+    )
+    .bind(conversacion)
+    .bind(mensaje)
+    .bind(&ids)
+    .bind(&motivo)
+    .fetch_all(&mut *t)
+    .await?;
+    let claves: Vec<String> = otros.iter().map(ToString::to_string).collect();
+    sqlx::query("UPDATE tareas SET estado = 'fallida', terminada_en = now() WHERE tipo = $1 AND clave = ANY ($2)").bind(tipo(conexion, true)).bind(&claves).execute(&mut *t).await?;
+    let que = format!("Confírmale si sigue disponible: {nombres}. Iba a ofrecérselo y el catálogo ya no lo asegura");
+    // Si se cortó justo después de ponerlo y se vuelve a intentar, ya está: no va dos veces.
+    let id = format!("3EB0{mensaje:016X}CA");
+    let ya: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM mensajes WHERE conversacion_id = $1 AND id_externo = $2)").bind(conversacion).bind(&id).fetch_one(&mut *t).await?;
+    if let Some(texto) = si_cae.filter(|_| !ya) {
+        poner(&mut t, empresa, conversacion, conexion, &id, &texto, None, None).await?;
+    }
+    sqlx::query("UPDATE conversaciones SET ayuda = $2, ayuda_en = now() WHERE id = $1").bind(conversacion).bind(&que).execute(&mut *t).await?;
+    let suyo: Option<i64> = sqlx::query_scalar("SELECT id FROM mensajes WHERE conversacion_id = $1 AND NOT propio AND tipo <> 'aviso' ORDER BY enviado_en DESC NULLS LAST, id DESC LIMIT 1")
+        .bind(conversacion)
+        .fetch_optional(&mut *t)
+        .await?;
+    if let Some(m) = suyo {
+        crate::avisos::anotar(&mut t, empresa, conversacion, m, 3, &que, true).await?;
+    }
+    avisar(&mut t, empresa, conversacion).await?;
+    t.commit().await
 }
 
 async fn confirmar(base: &PgPool, tarea: &Tarea, mensaje: i64) -> sqlx::Result<()> {

@@ -241,7 +241,7 @@ const LARGO: usize = 2000;
 /// Minúsculas, sin tildes, con espacios simples y las cifras en números. Solo del principio, si es enorme.
 pub fn normalizar(texto: &str) -> String {
     let mut s = String::with_capacity(texto.len());
-    for c in texto.chars().take(LARGO).flat_map(char::to_lowercase).nfd().filter(|c| !('\u{300}'..='\u{36f}').contains(c)) {
+    for c in texto.chars().take(LARGO).flat_map(char::to_lowercase).nfd().filter(|c| !('\u{300}'..='\u{36f}').contains(c) && *c != EL_SUYO) {
         if !c.is_whitespace() {
             s.push(c);
         } else if !s.ends_with(' ') {
@@ -249,6 +249,26 @@ pub fn normalizar(texto: &str) -> String {
         }
     }
     cifras::con_numeros(&abreviaturas(&s))
+}
+
+/// Escrita con «k» donde va «c» o «qu». `None`: no lleva, o es una marca o una medida.
+fn con_c(p: &str) -> Option<String> {
+    const SE_QUEDAN: [&str; 17] = ["kia", "kawasaki", "kwid", "kangoo", "kicks", "koleos", "karry", "kona", "kadett", "komatsu", "kenworth", "korando", "karoq", "kodiaq", "kids", "kymco", "keeway"];
+    if p.len() < 4 || !p.contains('k') || SE_QUEDAN.contains(&p) || p.starts_with("kil") || p.contains("ck") || p.contains("tik") || !p.chars().all(|c| c.is_ascii_alphabetic()) {
+        return None;
+    }
+    // «Spark», «truck», «pickup», «bank»: solo cuando detrás va una vocal, una r o una l.
+    let l: Vec<char> = p.chars().collect();
+    let mut s = String::with_capacity(p.len() + 2);
+    for (i, c) in l.iter().enumerate() {
+        match (c, l.get(i + 1)) {
+            ('k', Some('e' | 'i')) => s.push_str("qu"),
+            ('k', Some('a' | 'o' | 'u' | 'r' | 'l')) => s.push('c'),
+            _ => s.push(*c),
+        }
+    }
+    // Solo si queda una palabra que se conoce: «Kevin» y «Karla» son nombres.
+    (s != p && (habla::conocida(&s) || s.strip_suffix('s').is_some_and(habla::conocida))).then_some(s)
 }
 
 /// Las abreviaturas sueltas del chat, escritas enteras: «q tal» → «que tal», «gracias x la info» → «gracias por la info».
@@ -264,7 +284,9 @@ fn abreviaturas(s: &str) -> String {
             "xq" | "pq" | "xk" => "porque",
             "xfa" | "porfa" | "plis" | "pls" | "porfavor" | "porfavorcito" | "profavor" => "por favor",
             "tb" | "tmb" | "tbn" => "tambien",
-            "dnd" => "donde",
+            "dnd" | "onde" | "aonde" | "adonde" => "donde",
+            "keda" => "queda",
+            "kedan" => "quedan",
             "ud" => "usted",
             "uds" => "ustedes",
             "info" => "informacion",
@@ -306,6 +328,9 @@ fn abreviaturas(s: &str) -> String {
             "msj" => "mensaje",
             otra => otra,
         };
+        // «Kredito», «karro», «akepta»: la k por la c. «Kia», «km», «kawasaki» y las demás marcas se quedan.
+        let con_c = con_c(entera);
+        let entera = con_c.as_deref().unwrap_or(entera);
         // «Descuentito», «papelitos»: la palabra entera, si es de las que se entienden.
         let suelta = habla::entera(entera);
         let entera = suelta.as_deref().unwrap_or(entera);
@@ -394,6 +419,9 @@ static TIENE_UNO: LazyLock<Regex> = LazyLock::new(|| {
 });
 static NO_LE_GUSTA: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(no|nada|tampoco|ninguno|ninguna) (me |nos )?(gust|encant|agrad|llam)\w*|\bno (esta|se ve|es) (muy |tan )?(bonit|lind|chever|bacan)\w*"));
 static NO_LO_TIENE: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(no tengo|tengo (un|una) .{0,25}(duda|pregunta|en mente|visto|presupuesto|interes)|(que|si|ya que) tengo)\b"));
+
+/// Se le quitó el nombre a su vehículo, pero lo dijo: no hay que volver a pedírselo. No se ve ni cuenta al leer.
+pub const EL_SUYO: char = '\u{2063}';
 
 /// «Tengo un Chevrolet Aveo 2009» → «Tengo un carro 2009»; «cambio mi Corsa por el Captiva» → «cambio mi carro por el Captiva». El que nombra es el suyo: dicho así, ningún
 /// camino lo confunde con uno de los que se venden. A quien contó que tiene un Aveo se le contestaba «sí, tengo estos» con todos los Chevrolet (quinta tanda del simulacro,
@@ -609,6 +637,27 @@ fn entender(texto: &str) -> Vec<Intencion> {
     // «Cojen otros vehículos por pago?» no pide ver otros.
     if v.contains(&Intencion::Cambio) && !t.contains("catalogo") && !t.contains("que tiene") {
         v.retain(|i| *i != Intencion::Catalogo);
+    }
+    // «¿Cambia por una moto?»: la moto es la suya, no la que busca.
+    static CAMBIA_POR: LazyLock<Regex> = LazyLock::new(|| patron(r"\bcambi\w+ (por|con|x) (un|una|mi|otr[oa])\b"));
+    if v.contains(&Intencion::Cambio) && CAMBIA_POR.is_match(&t) {
+        v.retain(|i| *i != Intencion::Tipo);
+    }
+    // «¿Aceptan carro como entrada?» ofrece el suyo; no pide crédito.
+    if v.contains(&Intencion::Cambio) && t.contains("entrada") && !["cuota", "mensual", "plazo", "financ"].iter().any(|x| t.contains(x)) {
+        v.retain(|i| *i != Intencion::Credito);
+    }
+    // «De contado, ¿cuánto el Forsa?» pregunta el precio, no cómo se paga.
+    static DE_CONTADO_CUANTO: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(de|al|en) (contado|efectivo)\b.{0,16}\b(cuanto|que precio|a como|precio)\b|\b(cuanto|precio|a como)\b.{0,24}\b(de|al|en) (contado|efectivo)\b"));
+    if DE_CONTADO_CUANTO.is_match(&t) && !["tarjeta", "transfer", "credito", "forma"].iter().any(|x| t.contains(x)) {
+        v.retain(|i| *i != Intencion::Contado);
+        agregar(&mut v, std::iter::once(Intencion::Precio));
+    }
+    // «Caja de la Captiva», y nada más: si es manual o automática, no cómo está.
+    static SU_CAJA: LazyLock<Regex> = LazyLock::new(|| patron(r"^ ?(y |que )?(la )?(caja|transmision)( (de|del|tiene|trae)( (la|el|ese|esa))?( \w+){0,3})?[ ?.]*$"));
+    if SU_CAJA.is_match(&t) && !["buen", "mal", "falla", "original", "golpe"].iter().any(|x| t.contains(x)) {
+        v.retain(|i| *i != Intencion::Estado);
+        agregar(&mut v, std::iter::once(Intencion::Tecnico));
     }
     if ALGO_ASI.is_match(&t) {
         v.retain(|i| *i != Intencion::Tecnico);

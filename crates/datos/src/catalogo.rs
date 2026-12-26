@@ -42,6 +42,28 @@ pub struct Vehiculo {
     /// Lo que el vendedor escribió a mano en la ficha: «motor 1.6 · 5 puertas · 4x4 · SUV». Manda sobre lo que diga el nombre.
     #[sqlx(default)]
     pub rasgos: Option<String>,
+    /// Lo que se le notó, como «golpe: rayón en la puerta». `None`: su catálogo no lo dice, que no es lo mismo que no tener nada.
+    #[sqlx(default)]
+    pub detalles: Option<Vec<String>>,
+    /// «patio», «cita» (nunca el mismo día) o «no» (todavía no se puede ver).
+    #[sqlx(default)]
+    pub visita: Option<String>,
+    #[sqlx(default)]
+    pub prueba_manejo: Option<bool>,
+    #[sqlx(default)]
+    pub solo_contado: Option<bool>,
+    /// Cuándo se vendió, en segundos desde 1970: lo pone el catálogo.
+    #[sqlx(default)]
+    pub vendido_en: Option<i64>,
+    /// Privado: hasta cuánto acepta bajar el dueño. Nunca se le dice a un cliente, ni que existe, ni sale en una pantalla.
+    #[sqlx(default)]
+    pub minimo: Option<i64>,
+    /// En cuánto se le dejó ya a este cliente. No es del catálogo: se llena al mirar su conversación.
+    #[sqlx(default)]
+    pub dejado: Option<i64>,
+    /// Ese precio lo puso una persona en el chat: Órbita no baja de ahí.
+    #[sqlx(default)]
+    pub dejado_por_persona: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,12 +75,14 @@ pub enum Guardado {
 }
 
 /// Con un trato abierto está reservado para los demás, aunque el catálogo todavía no lo sepa; si ya se entregó, vendido.
-const COLUMNAS: &str = "id, externo, nombre, anio, precio, kilometraje, color, transmision, combustible, detalle, matricula, rasgos, \
+const COLUMNAS: &str = "id, externo, nombre, anio, precio, kilometraje, color, transmision, combustible, detalle, matricula, rasgos, detalles, visita, prueba_manejo, solo_contado, minimo, extract(epoch FROM vendido_en)::bigint AS vendido_en, \
      CASE WHEN estado <> 'disponible' THEN estado WHEN dicho_vendido_en IS NOT NULL THEN 'vendido' \
           ELSE coalesce((SELECT CASE WHEN t.estado = 'entregado' THEN 'vendido' ELSE 'reservado' END FROM tratos t WHERE t.vehiculo_id = vehiculos.id AND NOT t.prueba AND t.estado <> 'cancelado' \
                          AND (t.estado <> 'entregado' OR t.movido_en > vehiculos.llego_en) ORDER BY t.id DESC LIMIT 1), estado) END AS estado, \
      fotos, tarjeta, moto, dicho_vendido_en IS NOT NULL AS dicho_vendido, estado <> 'disponible' AS fuera_de_venta, \
-     se_dice_vendido, extract(epoch FROM CASE WHEN estado <> 'disponible' THEN salio_en \
+     se_dice_vendido, extract(epoch FROM CASE WHEN estado = 'vendido' AND externo = ANY (coalesce((SELECT k.recien_vendidos FROM catalogos k WHERE k.empresa_id = vehiculos.empresa_id), '{}')) \
+               THEN greatest(coalesce(vendido_en, salio_en), now() - interval '47 hours') \
+          WHEN estado = 'vendido' THEN coalesce(vendido_en, salio_en) WHEN estado <> 'disponible' THEN salio_en \
           ELSE coalesce(dicho_vendido_en, (SELECT max(t.creado_en) FROM tratos t WHERE t.vehiculo_id = vehiculos.id AND NOT t.prueba AND t.estado NOT IN ('cancelado', 'entregado'))) END)::bigint AS salio_en";
 
 /// El dueño dijo en un chat que se vendió, o que se puede volver a ofrecer. `false`: ya estaba así o no existe.
@@ -292,6 +316,29 @@ pub async fn desconectar(base: &PgPool, p: &Persona) -> sqlx::Result<bool> {
 }
 
 /// Se preguntó y no había cambios: lo que hay sigue al día.
+/// El catálogo contestó bien hace `hace` segundos: lo que se tiene es lo que hay.
+pub async fn comprobado(base: &PgPool, empresa: i64, hace: f64) -> sqlx::Result<()> {
+    sqlx::query("UPDATE catalogos SET comprobado_en = greatest(comprobado_en, clock_timestamp() - make_interval(secs => $2)) WHERE empresa_id = $1").bind(empresa).bind(hace).execute(base).await.map(|_| ())
+}
+
+/// De esos, los que no se puede asegurar que sigan a la venta para ese cliente: no están disponibles, constan entre los recién vendidos, o hace más
+/// de `creible` que el catálogo no contesta. El que él mismo apartó sí es suyo.
+pub(crate) async fn no_seguros(base: &PgPool, empresa: i64, conversacion: i64, ids: &[i64], creible: &str) -> sqlx::Result<Vec<(i64, String)>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT z.id, z.nombre FROM (SELECT {COLUMNAS} FROM vehiculos WHERE empresa_id = $1 AND id = ANY ($3)) z LEFT JOIN catalogos k ON k.empresa_id = $1
+         WHERE NOT EXISTS (SELECT 1 FROM tratos t WHERE t.vehiculo_id = z.id AND t.conversacion_id = $2 AND t.estado <> 'cancelado')
+           AND (z.estado <> 'disponible' OR coalesce(z.externo = ANY (k.recien_vendidos), false)
+             OR (k.id IS NOT NULL AND z.externo IS NOT NULL AND coalesce(k.comprobado_en, k.leido_en, 'epoch') < now() - $4::interval))
+         ORDER BY z.id"
+    )))
+    .bind(empresa)
+    .bind(conversacion)
+    .bind(ids)
+    .bind(creible)
+    .fetch_all(base)
+    .await
+}
+
 pub async fn sin_cambios(base: &PgPool, empresa: i64) -> sqlx::Result<()> {
     sqlx::query("UPDATE catalogos SET leido_en = now() WHERE empresa_id = $1 AND leido_en < now() - interval '5 minutes'")
         .bind(empresa)
@@ -332,10 +379,12 @@ pub async fn leido(base: &PgPool, empresa: i64, lista: &[Vehiculo]) -> sqlx::Res
     for v in lista {
         let nuevo: Option<bool> = sqlx::query_scalar(
             "INSERT INTO vehiculos AS v
-               (empresa_id, externo, nombre, anio, precio, kilometraje, color, transmision, combustible, detalle, estado, fotos, matricula, tarjeta, moto, se_dice_vendido, rasgos)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, coalesce($16, false) AND $11 = 'vendido', $17)
+               (empresa_id, externo, nombre, anio, precio, kilometraje, color, transmision, combustible, detalle, estado, fotos, matricula, tarjeta, moto, se_dice_vendido, rasgos,
+                detalles, visita, prueba_manejo, solo_contado, vendido_en, minimo)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, coalesce($16, false) AND $11 = 'vendido', $17, $18, $19, $20, $21, to_timestamp($22::double precision), $23)
              ON CONFLICT (empresa_id, externo) DO UPDATE SET nombre = $3, anio = $4, precio = $5, kilometraje = $6, color = $7,
                transmision = $8, combustible = $9, detalle = $10, estado = $11, fotos = $12, matricula = $13, tarjeta = $14, moto = $15, rasgos = $17, actualizado_en = now(),
+               detalles = $18, visita = $19, prueba_manejo = $20, solo_contado = $21, vendido_en = to_timestamp($22::double precision), minimo = $23,
                -- Volvió a estar disponible: es como si llegara, para quien preguntó por él.
                llego_en = CASE WHEN v.estado <> 'disponible' AND $11 = 'disponible' THEN now() ELSE v.llego_en END,
                -- El catálogo ya lo sabe: lo que se dijo en el chat sobra.
@@ -343,8 +392,9 @@ pub async fn leido(base: &PgPool, empresa: i64, lista: &[Vehiculo]) -> sqlx::Res
                salio_en = CASE WHEN $11 = 'disponible' THEN NULL WHEN v.estado = 'disponible' THEN coalesce(v.dicho_vendido_en, now()) ELSE v.salio_en END,
                -- Si el catálogo no trae el casillero, queda como estaba.
                se_dice_vendido = CASE WHEN $11 = 'vendido' THEN coalesce($16, v.se_dice_vendido) ELSE v.se_dice_vendido AND $11 = 'disponible' AND v.dicho_vendido_en IS NOT NULL END
-             WHERE (v.nombre, v.anio, v.precio, v.kilometraje, v.color, v.transmision, v.combustible, v.detalle, v.estado, v.fotos, v.matricula, v.tarjeta, v.moto, v.rasgos)
-               IS DISTINCT FROM ($3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $17)
+             WHERE (v.nombre, v.anio, v.precio, v.kilometraje, v.color, v.transmision, v.combustible, v.detalle, v.estado, v.fotos, v.matricula, v.tarjeta, v.moto, v.rasgos,
+                    v.detalles, v.visita, v.prueba_manejo, v.solo_contado, v.vendido_en, v.minimo)
+               IS DISTINCT FROM ($3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $17, $18, $19, $20, $21, to_timestamp($22::double precision), $23)
                OR v.se_dice_vendido <> CASE WHEN $11 = 'vendido' THEN coalesce($16, v.se_dice_vendido) ELSE $11 = 'disponible' AND v.dicho_vendido_en IS NOT NULL AND v.se_dice_vendido END
              RETURNING xmax = 0",
         )
@@ -365,6 +415,12 @@ pub async fn leido(base: &PgPool, empresa: i64, lista: &[Vehiculo]) -> sqlx::Res
         .bind(v.moto)
         .bind(v.se_dice_vendido)
         .bind(&v.rasgos)
+        .bind(&v.detalles)
+        .bind(&v.visita)
+        .bind(v.prueba_manejo)
+        .bind(v.solo_contado)
+        .bind(v.vendido_en)
+        .bind(v.minimo)
         .fetch_optional(&mut *t)
         .await?;
         match nuevo {
@@ -389,6 +445,11 @@ pub async fn leido(base: &PgPool, empresa: i64, lista: &[Vehiculo]) -> sqlx::Res
         .await?;
     t.commit().await?;
     Ok(c)
+}
+
+/// Las placas vendidas hace poco, según el catálogo. Cada lista reemplaza a la anterior entera.
+pub async fn recien_vendidos(base: &PgPool, empresa: i64, placas: &[String]) -> sqlx::Result<()> {
+    sqlx::query("UPDATE catalogos SET recien_vendidos = $2 WHERE empresa_id = $1 AND recien_vendidos IS DISTINCT FROM $2").bind(empresa).bind(placas).execute(base).await.map(|_| ())
 }
 
 /// La foto con precio, en lugar de una del vehículo.

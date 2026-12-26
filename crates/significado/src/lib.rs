@@ -124,7 +124,12 @@ impl Lector {
         let n = ids.len();
         let (ids, mira) = (NdTensor::from_data([1, n], ids), NdTensor::from_data([1, n], vec![1i32; n]));
         let m = &self.modelo;
-        let [sale] = m.run_n([(m.node_id("input_ids")?, ids.view().into()), (m.node_id("attention_mask")?, mira.view().into())].into(), [m.node_id("temas")?], None)?;
+        let mut entra = vec![(m.node_id("input_ids")?, ids.view().into()), (m.node_id("attention_mask")?, mira.view().into())];
+        // Desde la cuarta ronda el modelo distingue lo que escribió el cliente de lo que se dijo antes. Aquí se le da solo lo del cliente.
+        if let Ok(suyo) = m.node_id("suyo") {
+            entra.push((suyo, mira.view().into()));
+        }
+        let [sale] = m.run_n(entra, [m.node_id("temas")?], None)?;
         let sale: Tensor<f32> = sale.try_into()?;
         let z = sale.to_vec();
         if z.len() != self.temas.len() || z.iter().any(|x| !x.is_finite()) {

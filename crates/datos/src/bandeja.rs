@@ -124,6 +124,10 @@ pub struct Conversacion {
     /// Qué tantas ganas de comprar se le notan (0 a 100) y por qué. `None`: todavía no se midió.
     pub interes: Option<i32>,
     pub interes_por: Vec<String>,
+    /// El vehículo del que se viene hablando, si no hay duda de cuál es.
+    pub quiere: Option<String>,
+    /// En pausa por el último precio: cuándo contesta Órbita si nadie lo hace, en milisegundos desde 1970.
+    pub pausa_hasta: Option<i64>,
     /// La visita que tiene por delante, en milisegundos desde 1970.
     pub cita: Option<i64>,
     pub cita_id: Option<i64>,
@@ -252,7 +256,8 @@ pub async fn conversaciones(
                 m.estado_entrega = 'fallido' AS ultimo_fallido, x.id AS conexion, x.envia,
                 coalesce(modo_chat(c.automatico, c.lista_id, (SELECT f.modo FROM flujos f WHERE f.empresa_id = c.empresa_id)) = 'respondiendo', false) AS automatico,
                 c.automatico AS automatico_propio, c.de_prueba, c.marca, c.entregada, c.lista_id AS lista, l.nombre AS lista_nombre, l.modo AS lista_modo, c.prioridad,
-                CASE WHEN {NECESITA} THEN c.ayuda END AS ayuda, k.ignorado, c.interes, c.interes_por,
+                CASE WHEN {NECESITA} THEN c.ayuda END AS ayuda, k.ignorado, c.interes, c.interes_por, c.quiere,
+                (extract(epoch FROM c.pausa_precio_en + make_interval(mins => coalesce((SELECT f.espera_precio FROM flujos f WHERE f.empresa_id = c.empresa_id), 10))) * 1000)::bigint AS pausa_hasta,
                 (extract(epoch FROM z.para) * 1000)::bigint AS cita, z.id AS cita_id, z.estado AS cita_estado, z.sin_hora AS cita_sin_hora,
                 ARRAY(SELECT (extract(epoch FROM o) * 1000)::bigint FROM unnest(z.otros) o ORDER BY o) AS cita_otros,
                 k.etapa, k.seguir_el::text AS seguir_el, k.seguir_motivo

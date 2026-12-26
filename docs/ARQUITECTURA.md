@@ -28,6 +28,8 @@ mientras hay audios que oír.
 
 1. Cada dos segundos, `crates/datos/src/flujos.rs` busca conversaciones cuyo último mensaje es del cliente, reciente y
    posterior al encendido, y espera por si sigue escribiendo.
+   Antes de las reglas, el mensaje se aclara con lo que se venía hablando: `razonar.rs` lee los conectores (sino, en vez de, porque, aunque, ni) y `pistas.rs` junta señas —marca, color, año,
+   precio— para saber de cuál vehículo habla. Lo aclarado es lo que leen todos los demás.
 2. `crates/servidor/src/flujos.rs` decide con las reglas, las respuestas guardadas y el catálogo. Ante la duda no contesta:
    anota por qué y pide ayuda.
 3. La decisión y el envío se guardan juntos, con una sola decisión por mensaje: caerse a la mitad no repite nada.

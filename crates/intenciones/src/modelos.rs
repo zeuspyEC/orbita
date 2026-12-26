@@ -73,7 +73,7 @@ pub fn dictado(t: &str) -> Cow<'_, str> {
     }
     // «El peuyo 206»: así suena y así lo escriben.
     static COMO_SUENA: LazyLock<Vec<(crate::Regex, &str)>> = LazyLock::new(|| {
-        [(r"\b(peuyos?|peujots?|peuyots?|pellots?|peyots?|peyos?|pegots?|peugots?|peugeos?|pejots?|pellos? (?:20|30))\b", "peugeot"), (r"\b(renol|renolt|renold|reno|renaul|renaol)\b", "renault"), (r"\b(chebrole|chevrole|shebrole|chebi|chevi)\b", "chevrolet"), (r"\b(jiunday|yundai|hiunday|jundai|hundai|hyunday)\b", "hyundai"), (r"\b(folsvagen|volsvagen|wolsvagen|folkswagen|bolsvagen|volvagen|volsguagen|wolkswagen)\b", "volkswagen"), (r"\b(sitroen|citroe|sitroe)\b", "citroen")]
+        [(r"\b(peuyos?|peujots?|peuyots?|pellots?|peyots?|peyos?|pegots?|peugots?|peugeos?|pejots?|pellos? (?:20|30))\b", "peugeot"), (r"\b(renol|renolt|renold|reno|renaul|renaol)\b", "renault"), (r"\b(chebrole|chevrole|shebrole|chebi|chevi)\b", "chevrolet"), (r"\b(jiunday|yundai|hiunday|jundai|hundai|hyunday)\b", "hyundai"), (r"\b(folsvagen|volsvagen|wolsvagen|folkswagen|bolsvagen|volvagen|volsguagen|wolkswagen)\b", "volkswagen"), (r"\b(sitroen|citroe|sitroe)\b", "citroen"), (r"\b(chanan|changam|shangan|changhan|changuan|chagan)\b", "changan"), (r"\b(acent|asent|axent|aksent|accen)\b", "accent")]
             .into_iter()
             .map(|(r, b)| (crate::patron(r), b))
             .collect()
@@ -180,7 +180,7 @@ pub fn modelo(texto: &str) -> Option<String> {
     let p: Vec<&str> =
         normal.split(|c: char| !c.is_ascii_alphanumeric()).filter(|x| !x.is_empty()).map(|x| if x == "vw" { "volkswagen" } else { x }).collect();
     // «Qué onda»: saluda. No pide un Honda.
-    let p: Vec<&str> = p.iter().enumerate().filter(|(i, w)| **w != "onda" || *i == 0 || !matches!(p[i - 1], "que" | "q" | "k" | "ke" | "buena" | "mala" | "esa")).map(|x| *x.1).collect();
+    let p: Vec<&str> = p.iter().enumerate().filter(|(i, w)| **w != "onda" || *i == 0 || !matches!(p[i - 1], "que" | "q" | "k" | "ke" | "buena" | "mala" | "esa")).filter(|(_, w)| !SUENAN_A_MARCA.contains(w)).map(|x| *x.1).collect();
     let mut marca = None;
     // De a tres palabras, de a dos y sueltas: «toyota land cruiser», «x trail», «vitara».
     for n in [3, 2, 1] {
@@ -272,6 +272,10 @@ pub fn es_corriente(p: &str) -> bool {
 }
 
 /// Lo que suele seguir a una marca sin ser un modelo.
+/// Palabras de todos los días que suenan como una marca: «me llama la atención» se leía «Yamaha» y «a diario al trabajo», «Kia Rio». Salió de pasar por aquí todas las palabras
+/// de las conversaciones del negocio (25-dic).
+const SUENAN_A_MARCA: [&str; 9] = ["llama", "llamas", "llaman", "llamo", "llame", "llamar", "diario", "diaria", "diarios"];
+
 const CORRIENTES: [&str; 24] = [
     "que", "del", "de", "el", "la", "los", "las", "un", "una", "en", "por", "para", "con", "y", "o", "si", "no", "mas", "muy", "hay", "es", "ya", "tiene", "tienen",
 ];

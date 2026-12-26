@@ -27,6 +27,8 @@ jobs:
         run: npm ci && npx svelte-check --fail-on-warnings && npm run build
       - name: Clippy, sin un solo aviso
         run: rustup component add clippy && bash compilar.sh clippy --workspace --all-targets -- -D warnings
+      - name: Librerías sin vulnerabilidades conocidas
+        run: (command -v cargo-audit || cargo install cargo-audit --locked) && cargo audit && npm audit --prefix interfaz --audit-level=high
       - name: Datos, servidor y WhatsApp
         run: ORBITA_PG_BIN="$(pg_config --bindir)" bash pruebas.sh --no-fail-fast
       - name: Pantallas en Chrome

@@ -84,10 +84,31 @@ fn precisar(t: &str, vistos: &[&Vehiculo], todos: &[Vehiculo]) -> Option<String>
     Some(format!("{} {}", sin.join(" "), catalogo::para_leer(v, todos)))
 }
 
+/// La página donde se consulta cuánto debe una placa.
+pub(crate) fn es_consulta(letras: &str) -> bool {
+    let t = normalizar(letras);
+    // Nuestras fichas también dicen «valores pendientes».
+    t.contains("placa") && !t.contains("ficha") && ["ordenes de pago", "orden de pago", "por generar", "obligaciones", "valor a pagar", "total a pagar"].iter().any(|x| t.contains(x))
+}
+
+/// De quién es esa consulta, si es de uno nuestro: por la placa, o por el modelo y el año cuando la placa se leyó mal.
+pub(crate) fn el_consultado<'a>(letras: &str, v: &'a [Vehiculo]) -> Option<&'a Vehiculo> {
+    if let [uno] = en_la_imagen(letras, v)[..] {
+        return Some(uno);
+    }
+    let t = format!(" {} ", limpiar(letras));
+    let es = |x: &&Vehiculo| x.anio.is_some_and(|a| t.contains(&format!(" {a} "))) && normalizar(&x.nombre).split_whitespace().skip(1).take(1).all(|p| p.len() > 2 && t.contains(&format!(" {p} ")));
+    let mut hay = v.iter().filter(es);
+    hay.next().filter(|_| hay.next().is_none())
+}
+
 /// Lo que se ve en sus capturas pasa a la conversación como si lo hubiera escrito. Esas imágenes ya no son un comprobante ni la matrícula de nadie.
 pub(crate) fn nombrar(historia: &mut [Linea], imagenes: &mut Vec<Imagen>, todos: &[Vehiculo]) {
     // De la más vieja a la más nueva: manda la última captura.
     for i in imagenes.iter().rev() {
+        if es_consulta(i.letras.as_deref().unwrap_or_default()) {
+            continue;
+        }
         let vistos = en_la_imagen(i.letras.as_deref().unwrap_or_default(), todos);
         let Some(principal) = vistos.first() else { continue };
         let Some(n) = historia.iter().position(|l| !l.propio && l.tipo == "imagen" && l.fecha == i.fecha) else { continue };
@@ -102,7 +123,7 @@ pub(crate) fn nombrar(historia: &mut [Linea], imagenes: &mut Vec<Imagen>, todos:
             }
         }
     }
-    imagenes.retain(|i| en_la_imagen(i.letras.as_deref().unwrap_or_default(), todos).is_empty());
+    imagenes.retain(|i| es_consulta(i.letras.as_deref().unwrap_or_default()) || en_la_imagen(i.letras.as_deref().unwrap_or_default(), todos).is_empty());
 }
 
 #[cfg(test)]

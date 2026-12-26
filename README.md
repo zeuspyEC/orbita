@@ -20,6 +20,7 @@ de su canal.
 - **Ediciones, eliminaciones y confirmaciones** de lectura, aplicadas solo si vienen de quien corresponde.
 - **Entiende qué pide el cliente** (precio, fotos, crédito, su presupuesto…), aunque escriba con faltas. Reglas propias y una
   [red neuronal propia](docs/RED.md) de 1,7 MB, en la misma PC: ningún texto sale a ningún servicio.
+  Si el dueño quiere, se le suma un modelo de significado [entrenado con sus chats](docs/ENTRENAMIENTO.md) en su propio Colab.
 - **[Aprende y se mide sola](docs/CEREBRO.md):** pregunta al dueño lo que no sabe, lo recuerda, repasa dónde falló y estudia de madrugada.
 - **Lee capturas de Messenger:** saca el nombre, el teléfono, el carro y lo que pidió, y arma la conversación.
 - **[Aplicación para el teléfono](docs/MOVIL.md)** que vibra según lo urgente.
@@ -67,7 +68,7 @@ Intel HD 620, se detiene cuando no se ve y respeta «reducir movimiento».
 | `crates/whatsapp` | Traduce WhatsApp al modelo común |
 | `crates/intenciones` | Qué pide un cliente, por reglas. Solo lee texto |
 | `crates/red` | La red neuronal que entiende lo mal escrito |
-| `crates/significado` | Lee por lo que significa, con un modelo ajustado a los chats del negocio. El modelo es privado y opcional |
+| `crates/significado` | Lee por lo que significa, con un modelo ajustado a los chats del negocio. El modelo es privado y opcional ([cómo se entrenó](docs/ENTRENAMIENTO.md)) |
 | `crates/dataset` | Arma, con las charlas del negocio, lo que se estudia y lo que se examina. El resultado es privado |
 | `crates/vista` | Lee capturas de pantalla con el lector de Windows |
 | `crates/voz` | Notas de voz a texto. Un programa aparte, que solo ocupa memoria mientras escucha |

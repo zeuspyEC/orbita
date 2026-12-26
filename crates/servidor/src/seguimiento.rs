@@ -87,6 +87,32 @@ pub fn planear(p: &Posible, a: &Ajustes, reglas: &[Regla], ahora: i64) -> Result
         if matches!(estado, "confirmada" | "por_confirmar") && para > ahora && a.cerrado(a.local(para).0).is_some() {
             return Ok(plan("cerrado", 0, ahora, "Ese día no se atiende: se le avisa y se le propone otro".into()));
         }
+        // Lo de esos días, solo esos días; ofrecerle otro, hasta diez.
+        let reciente = ahora - para < 4 * 24 * HORA;
+        // Se le preguntó, o le escribió el dueño, y sigue sin saberse de él. Se quedaba callado para siempre. Unos días después, y entre semana, se le ofrece otro día,
+        // sin reclamarle nada. Una sola vez (dueño, 25-dic).
+        let segunda = || {
+            let dijo = p.suyo.as_deref().map(detectar).unwrap_or_default();
+            if p.cita_segunda {
+                return Err("Se le ofreció otro día y no contestó: no se le insiste");
+            }
+            if !p.propio {
+                return Err("Fue el último en escribir: primero se le contesta");
+            }
+            if p.espera {
+                return Err("Espera a una persona");
+            }
+            if !p.llega {
+                return Err("No le están llegando los mensajes");
+            }
+            if p.reabierto || dijo.contains(&Intencion::Descarte) || dijo[..] == [Intencion::No] {
+                return Err("Dijo que no le interesa");
+            }
+            let (mut dia, _) = a.local(p.ultimo_en.max(para) + 48 * HORA);
+            // El sábado y el domingo pasan al lunes.
+            dia += match (dia + 3).rem_euclid(7) { 5 => 2, 6 => 1, _ => 0 };
+            Ok(plan("segunda", 1, a_su_hora(a.instante(dia, a.iniciativa_desde + 60), p.suele, a, p.conversacion), "No se supo si vino: ofrecerle otro día".into()))
+        };
         match estado {
             // La noche anterior y el mismo día (dueño, 22-dic). No se le recuerda lo que se acaba de hablar.
             "confirmada" if para > ahora => {
@@ -105,16 +131,16 @@ pub fn planear(p: &Posible, a: &Ajustes, reglas: &[Regla], ahora: i64) -> Result
             }
             "por_confirmar" if para > ahora => return Err("Tiene una visita por delante"),
             // Nadie anotó si vino, y nadie habló con él después: esa misma noche se le pregunta, y si no pudo se vuelve a agendar.
-            "confirmada" if !p.cita_hecha && p.ultimo_en < para => {
+            "confirmada" if !p.cita_hecha && p.ultimo_en < para && reciente => {
                 let (dia, _) = a.local(para);
                 let noche = a.instante(dia, a.iniciativa_hasta - 60);
                 // Si esa noche la PC estuvo apagada, a la mañana siguiente.
                 let cuando = if ahora < noche + 2 * HORA { noche } else { a.instante(dia + 1, a.iniciativa_desde + 60) };
                 return Ok(plan("paso", 1, a_su_hora(cuando.max(para), None, a, p.conversacion), "Pasó su visita y no se sabe si vino".into()));
             }
-            "confirmada" | "por_confirmar" => return Err("Su visita ya pasó: anota si vino"),
-            "no_vino" if !p.cita_hecha => return Ok(plan("no_vino", 1, a_su_hora(para + 3 * HORA, None, a, p.conversacion), "No llegó a su visita".into())),
-            "cumplida" if !p.cita_hecha => {
+            "no_vino" if !p.cita_hecha && p.ultimo_en < para && reciente => return Ok(plan("no_vino", 1, a_su_hora(para + 3 * HORA, None, a, p.conversacion), "No llegó a su visita".into())),
+            "confirmada" | "por_confirmar" | "no_vino" => return segunda(),
+            "cumplida" if !p.cita_hecha && reciente => {
                 let (dia, _) = a.local(para);
                 let al_otro_dia = a.instante(dia + 1, a.iniciativa_desde + 120);
                 return Ok(plan("despues", 1, a_su_hora(al_otro_dia, p.suele, a, p.conversacion), "Vino a ver y no se ha decidido".into()));
@@ -446,6 +472,9 @@ fn decir(s: &Situacion, q: &Plan) -> Contestacion {
             let dia = q.cita_para.map_or_else(|| "hoy".into(), |p| orbita_intenciones::cuando::decir_dia(s.ajustes.local(p).0, hoy));
             con("cita_paso", &[("{dia}", dia.as_str())]).unwrap_or_else(nada)
         }
+        "segunda" => con("cita_segunda", &de_eso).unwrap_or_else(nada),
+        // Ya contó qué le pareció.
+        "despues" if s.historia.iter().take(30).filter(|l| l.propio).filter_map(|l| l.texto.as_deref()).map(orbita_intenciones::normalizar).any(|t| t.contains("carrito fue el que mas") || t.contains("vaya avisando cuando lleguen")) => nada(),
         "despues" => con("cita_despues", &de_eso).unwrap_or_else(nada),
         "llego" => {
             // Preguntó por ese mismo cuando ya no estaba: «¿se acuerda de…?».
@@ -735,7 +764,17 @@ mod pruebas {
         let paso = de("confirmada", AHORA - 2 * HORA);
         assert_eq!(va(&paso, AHORA), Ok(("paso", (20_808, noche))));
         assert_eq!(va(&paso, a.instante(20_809, a.iniciativa_desde)).map(|x| (x.0, x.1.0)), Ok(("paso", 20_809)));
-        assert!(va(&Posible { ultimo_en: AHORA - HORA, ..paso.clone() }, AHORA).is_err());
+        // Le escribió el dueño y tampoco contestó: dos días después se le ofrece otro. El 20.808 es lunes, así que toca el miércoles.
+        let hablado = Posible { ultimo_en: AHORA - HORA, ..paso.clone() };
+        assert_eq!(va(&hablado, AHORA).map(|x| (x.0, x.1.0)), Ok(("segunda", 20_810)));
+        // Si cae en fin de semana, el lunes: un jueves (20.811) → lunes 20.815.
+        let jueves = a.instante(20_811, 16 * 60);
+        let p = Posible { cita_para: Some(jueves), ultimo_en: jueves + HORA, cita_hecha: true, ..de("no_vino", jueves) };
+        assert_eq!(va(&p, jueves + 2 * HORA).map(|x| (x.0, x.1.0)), Ok(("segunda", 20_815)));
+        // Una sola vez, y nunca a quien espera respuesta, a una persona, o dijo que no.
+        for x in [Posible { cita_segunda: true, ..p.clone() }, Posible { propio: false, ..p.clone() }, Posible { espera: true, ..p.clone() }, Posible { suyo: Some("ya no me interesa".into()), ..p.clone() }] {
+            assert!(va(&x, jueves + 90 * HORA).is_err(), "{x:?}");
+        }
         let q = planear(&de("no_vino", AHORA - 2 * HORA), &a, &reglas(), AHORA).unwrap();
         assert_eq!((q.clase, a.local(q.para).0), ("no_vino", 20_808));
         let q = planear(&de("cumplida", AHORA - 2 * HORA), &a, &reglas(), AHORA).unwrap();

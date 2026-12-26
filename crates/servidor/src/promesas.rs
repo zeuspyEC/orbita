@@ -151,8 +151,51 @@ fn tras_el_patio(s: &Situacion) -> (Option<i64>, Option<Contestacion>) {
     (uno.map(|v| v.id), c)
 }
 
+/// Habló con el cliente por llamada, o le escribió primero, y le nombró uno de los que hay: «sobre el Lada… le ofrezco los 3.200». De ese no se le ha mandado nada, y sin
+/// verlo no va a venir. Órbita sigue: la información, el precio que le dijo la persona y el día (dueño, 25-dic). Si preguntaba por el del cliente, no es uno nuestro.
+fn hablo_de_uno<'a>(s: &Situacion<'a>) -> Option<&'a Vehiculo> {
+    static DEL_CLIENTE: LazyLock<regex_de_orbita::Regex> = LazyLock::new(|| {
+        regex_de_orbita::patron(r"\b(su|tu|el suyo|la suya|el tuyo|la tuya) (carr\w*|aut[oi]\w*|mot[oi]\w*|camionet\w*|vehiculo\w*)\b|\b(aun|todavia) (l[oa] )?(tiene|tienes|vende|vendes)\b|\b(el|la) (suy|tuy)[oa]\b|\bparte de pago\b|\b(se|me|te|le) l[oa] compr\w+")
+    });
+    static HABLARON: LazyLock<regex_de_orbita::Regex> = LazyLock::new(|| {
+        regex_de_orbita::patron(r"\b(llamada|llamo|llamaste|me llamo|le llame|te llame|conversamos|hablamos|(como|lo que) (ya )?(le|te) (dije|decia|comente|explique|indique))\b")
+    });
+    let mio: Vec<&Linea> = s.historia.iter().take_while(|l| l.propio).collect();
+    if !s.tratos.is_empty() || mio.iter().any(|l| matches!(l.tipo.as_str(), "imagen" | "documento" | "video")) {
+        return None;
+    }
+    let textos: Vec<&str> = mio.iter().filter_map(|l| l.texto.as_deref()).collect();
+    if textos.iter().map(|t| normalizar(t)).any(|t| DEL_CLIENTE.is_match(&t) || crate::lo_suyo::lo_nombra(&t) || lo_vendio(&t)) {
+        return None;
+    }
+    let mut ids: Vec<i64> = vec![];
+    for o in textos.iter().flat_map(|t| crate::natural::oraciones(t)) {
+        let de: Vec<i64> = catalogo::que_le_interesa(&[&o], None, s.vehiculos).into_iter().map(|x| x.0.id).collect();
+        // «¿Tiene un Lada?» pregunta: no le está hablando del nuestro.
+        if o.ends_with('?') && !de.is_empty() {
+            return None;
+        }
+        ids.extend(de);
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    let [id] = ids[..] else { return None };
+    let v = s.vehiculos.iter().find(|v| v.id == id && v.estado == "disponible" && (v.tarjeta.is_some() || !v.fotos.is_empty()))?;
+    let escribio = s.historia.iter().any(|l| !l.propio && l.texto.as_deref() != Some(orbita_datos::mensajes::LLAMADA_PERDIDA));
+    let sigue = !escribio || v.dejado_por_persona || textos.iter().any(|t| HABLARON.is_match(&normalizar(t)));
+    // Lo que se le enseñó antes, no lo que se le acaba de escribir: ahí es donde lo nombra.
+    let antes = Situacion { historia: &s.historia[mio.len()..], ..*s };
+    (sigue && !motor::ya_lo_vio(&antes, v)).then_some(v)
+}
+
 fn completar(s: &Situacion, asesor: &str, edad: i64) -> Option<Contestacion> {
     let mut p = pendiente(s.historia, s.vehiculos);
+    if p.nada()
+        && let Some(v) = hablo_de_uno(s)
+    {
+        // Puede seguir en la llamada, o estar buscando las fotos.
+        p = Promesa { de: vec![v.id], espera: 180, ..Default::default() };
+    }
     if p.nada() && solo_se_presento(s.historia, asesor) {
         p = Promesa { vehiculos: true, espera: 120, ..Default::default() };
     }
@@ -212,7 +255,16 @@ fn completar(s: &Situacion, asesor: &str, edad: i64) -> Option<Contestacion> {
         partes.push(if partes.is_empty() { t.trim_start_matches("Y ").to_owned() } else { t });
         adjunto = Some(if motor::toca_fotos(s) || s.catalogo_dado { Adjunto::Todas } else { Adjunto::Catalogo });
     }
-    if !ya_cerro {
+    // Le dijo en cuánto se lo deja: se le repite ese precio, no el publicado, y se le pregunta el día.
+    let dejado = match p.de[..] {
+        [uno] => s.vehiculos.iter().find(|v| v.id == uno && v.dejado_por_persona).and_then(|v| v.dejado),
+        _ => None,
+    };
+    if let Some(d) = dejado {
+        let (monto, hoy) = (catalogo::miles(d), s.ajustes.local(s.ahora).0);
+        let dia = s.cita.map(|(para, _)| orbita_intenciones::cuando::decir_dia(s.ajustes.local(para).0, hoy));
+        partes.extend(frase(if dia.is_some() { "te_lo_deje_con_cita" } else { "te_lo_deje" }, s, &[("{trato}", como), ("{monto}", &monto), ("{dia}", dia.as_deref().unwrap_or(""))]).map(|x| x.0));
+    } else if !ya_cerro {
         partes.extend(dice(if de_esos { "relevo_de_uno" } else if usted { "relevo_cierre_usted" } else { "relevo_cierre_tu" }));
     }
     // Quién escribe va pegado a lo primero útil, no solo (guía del live, 24-dic).
@@ -336,7 +388,7 @@ mod pruebas {
         let h = [l(true, "texto", "Ya le envío los carritos que tengo"), l(false, "texto", "hola, info")];
         let a = orbita_datos::flujos::Ajustes::default();
         let de = |h: &[Linea]| {
-            let s = Situacion { historia: h, primero: false, abierto: true, ajustes: &a, reglas: &[], respuestas: &[], vehiculos: &v, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 0, frases: &[], ganchos: &motor::SIN_GANCHOS, interes: 0, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] };
+            let s = Situacion { historia: h, primero: false, abierto: true, ajustes: &a, reglas: &[], respuestas: &[], vehiculos: &v, dichos: &[], turno: 0, casos: &[], citas: true, solo_informa: false, ahora: 0, frases: &[], ganchos: &motor::SIN_GANCHOS, interes: 0, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] };
             completar(&s, "Ana Pérez", 600).map(|c| c.texto).unwrap_or_default()
         };
         let t = de(&h);
@@ -344,6 +396,40 @@ mod pruebas {
         let hablado: Vec<Linea> = [l(true, "texto", "Ya le envío los carritos que tengo"), l(false, "texto", "me pasa los que tiene?"), l(true, "texto", "Cómo le va"), l(false, "texto", "bien gracias"), l(true, "texto", "Qué carrito busca"), l(false, "texto", "hola")].into();
         let t = de(&hablado);
         assert!(!t.contains("Mi nombre es") && !t.is_empty(), "{t}");
+    }
+
+    /// Lo llamaron, le habló de uno y le puso precio, y no salió ninguna foto: Órbita sigue desde ahí (dueño, 25-dic).
+    #[test]
+    fn despues_de_una_llamada_manda_lo_de_ese_y_agenda() {
+        let mut v = patio();
+        for x in &mut v {
+            x.fotos = vec!["/f".into()];
+        }
+        v.push(Vehiculo { id: 4, nombre: "Lada 21043".into(), anio: Some(1994), precio: Some(2800), estado: "disponible".into(), fotos: vec!["/f".into()], ..Default::default() });
+        let a = orbita_datos::flujos::Ajustes::default();
+        let de = |dejado: Option<i64>, h: &[Linea]| {
+            let mut v = v.clone();
+            (v[1].dejado, v[1].dejado_por_persona) = (dejado, dejado.is_some());
+            let s = Situacion { historia: h, primero: false, abierto: true, ajustes: &a, reglas: &[], respuestas: &[], vehiculos: &v, dichos: &[], turno: 0, casos: &[], citas: true, solo_informa: false, ahora: 0, frases: &[], ganchos: &motor::SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] };
+            (completar(&s, "Ana Pérez", 100).is_some(), completar(&s, "Ana Pérez", 200))
+        };
+        let yo = |t: &str| l(true, "texto", t);
+        for primero in ["Cómo está amigo Juan Prueba, sobre el Lada Niva", "Buenas noches amigo, le escribo por la Niva", "Amigo, el Lada Niva que conversamos", "Como le decía amigo, el Lada 21214 está bueno"] {
+            let (antes, c) = de(Some(8500), &[yo("Ahí le ofrezco los 8500 si puedo amigo"), yo(primero)]);
+            let c = c.unwrap_or_else(|| panic!("{primero}"));
+            assert!(!antes, "se le da tiempo a la persona");
+            assert!(c.adjunto == Some(Adjunto::Vehiculo(2)) && c.texto.contains("8.500") && c.texto.contains("día") && !c.texto.contains("Mi nombre"), "{primero}: {c:?}");
+        }
+        // Sin precio dicho: la información y la invitación. La llamada perdida no es que haya escrito.
+        let c = de(None, &[yo("Hola amigo, le escribo por el Lada Niva"), l(false, "texto", orbita_datos::mensajes::LLAMADA_PERDIDA)]).1.expect("sigue");
+        assert!(c.adjunto == Some(Adjunto::Vehiculo(2)) && c.texto.contains("a verlo"), "{c:?}");
+        // No: ya lo mandó, pregunta por el del cliente, habla de dos, es uno que no está, o solo comenta algo en una charla que ya lleva una persona.
+        let si = |h: &[Linea]| de(None, h).1.is_some();
+        assert!(!si(&[l(true, "imagen", ""), yo("Sobre el Lada Niva amigo")]));
+        for t in ["Todavía tiene su Lada Niva?", "Buenas, por su Lada Niva le escribo", "Le recibo el Lada Niva en parte de pago", "Tengo el Lada Niva y la D-max", "Sobre el Suzuki Forsa amigo", "Cómo está amigo Juan"] {
+            assert!(!si(&[yo(t)]), "{t}");
+        }
+        assert!(!si(&[yo("El Lada Niva está bueno mi pana"), l(false, "texto", "y qué tal ha salido?")]));
     }
 
     /// Un video lo graba una persona: a quien esperaba el de un carro se le mandaron todos los demás (24-dic).

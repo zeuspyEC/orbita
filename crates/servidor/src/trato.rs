@@ -24,7 +24,7 @@ const PALABRAS: &[(&str, &str)] = &[
     ("mira", "mire"), ("míralo", "mírelo"), ("dime", "dígame"), ("cuéntame", "cuénteme"), ("mándame", "mándeme"), ("envíame", "envíeme"), ("pásame", "páseme"), ("avísame", "avíseme"), ("déjame", "déjeme"), ("ayúdame", "ayúdeme"), ("súbele", "súbale"), ("tráeme", "tráigame"), ("llámale", "llámele"),
     ("escríbeme", "escríbame"), ("llámame", "llámeme"), ("confírmame", "confírmeme"), ("ven", "venga"), ("convérsalo", "convérselo"), ("dame", "deme"), ("disculpa", "disculpe"), ("perdona", "disculpe"), ("oye", "oiga"), ("llevártelo", "llevárselo"), ("llevártela", "llevársela"),
     ("bájate", "bájese"), ("tráelo", "tráigalo"), ("tráela", "tráigala"), ("véndelo", "véndalo"), ("véndela", "véndala"), ("coge", "coja"), ("pruébalo", "pruébelo"),
-    ("fíjate", "fíjese"), ("estés", "esté"), ("permíteme", "permítame"), ("digas", "diga"), ("hacerte", "hacerle"), ("vente", "véngase"), ("anímate", "anímese"), ("súbete", "súbase"), ("acércate", "acérquese"), ("tranquilo,", "tranquilo,"),
+    ("fíjate", "fíjese"), ("ayudas", "ayuda"), ("firmaste", "firmó"), ("canceles", "cancele"), ("preguntes", "pregunte"), ("estés", "esté"), ("permíteme", "permítame"), ("digas", "diga"), ("hacerte", "hacerle"), ("vente", "véngase"), ("anímate", "anímese"), ("súbete", "súbase"), ("acércate", "acérquese"), ("tranquilo,", "tranquilo,"),
     // De quién y a quién.
     ("tu", "su"), ("tus", "sus"), ("tuyo", "suyo"), ("tuya", "suya"), ("tuyos", "suyos"), ("tuyas", "suyas"), ("ti", "usted"), ("contigo", "con usted"), ("tú", "usted"),
 ];
@@ -175,7 +175,7 @@ mod pruebas {
     #[test]
     fn ninguna_frase_se_queda_a_medias() {
         // Terminan como si le hablaran de tú y son otra cosa. Si aquí falta una palabra, es que falta en `PALABRAS`.
-        const COSAS: [&str; 33] = ["nomás", "cuáles", "colores", "mándemelas", "unos", "antes", "después", "horas", "tres", "entregas", "ciudades", "dos", "buses", "carritos", "disculpas", "papeles", "mientras", "apenas", "detalles", "dias", "disponibles", "días", "estas", "gracias", "las", "más", "negociables", "opciones", "otras", "pendientes", "todas", "unas", "valores"];
+        const COSAS: [&str; 36] = ["felicitaciones", "responsables", "válvulas", "nomás", "cuáles", "colores", "mándemelas", "unos", "antes", "después", "horas", "tres", "entregas", "ciudades", "dos", "buses", "carritos", "disculpas", "papeles", "mientras", "apenas", "detalles", "dias", "disponibles", "días", "estas", "gracias", "las", "más", "negociables", "opciones", "otras", "pendientes", "todas", "unas", "valores"];
         const DE_TU: [&str; 12] = ["te", "ti", "tu", "tus", "contigo", "dime", "ven", "mira", "déjame", "mándame", "cuéntame", "avísame"];
         for (clave, _, texto) in crate::frases::DE_FABRICA {
             for p in usted(texto).to_lowercase().split(|c: char| !c.is_alphabetic()).filter(|p| p.chars().count() > 1) {

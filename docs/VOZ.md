@@ -94,3 +94,19 @@ prioridad baja. El máximo pasó de tres a ocho minutos.
 El modelo viene entrenado: solo son sus pesos, con licencia [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). Lo demás es
 de aquí (`crates/voz`): leer el audio, el espectro, partir los largos por un silencio, la escritura, la certeza y el arreglo para
 procesadores sin VNNI ([H-20](HISTORIAL.md)). Las operaciones las ejecuta [rten](https://crates.io/crates/rten), también en Rust.
+
+## Contra lo que tenía guardado la 0.1.0 (25-dic-2026)
+
+34 notas de voz reales vueltas a oír en esta PC (4 hilos, 8 GB, con Órbita en uso): las 19 guardadas con inglés y 15 que se oían bien.
+
+| | Guardado por la 0.1.0 | Oído de la 0.2.0 |
+|---|---:|---:|
+| 19 con inglés: palabras inglesas | 754 | **3** |
+| 19 con inglés: palabras escritas | 2.364 | **3.251** |
+| 19 con inglés: certeza media | 71,4 | **90,0** |
+| 15 bien oídas: palabras inglesas | 5 | **0** |
+| 15 bien oídas: palabras escritas | 857 | 893 |
+| 15 bien oídas: certeza media | 91,3 | 89,9 |
+
+La certeza la pone cada programa a su manera: entre versiones sirve de orientación, no de nota. No hay una transcripción hecha a mano de estos audios, así que esto mide el idioma y cuánto se escribió, no cuántas palabras son exactas.
+El veto de palabras inglesas del mismo día dio un texto idéntico en los 17 audios comparados.

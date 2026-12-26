@@ -104,6 +104,8 @@ pub fn interpretar(r: &[Renglon], nuestros: &[String]) -> Captura {
         c.anuncio = Some(t).filter(|t| !t.trim().is_empty());
     }
     let cuerpo: Vec<&Renglon> = r.iter().filter(|x| x.arriba > cuerpo && x.abajo < 0.945).collect();
+    // Encima de «Ana inició este chat» solo está el anuncio en grande: no lo escribió nadie.
+    let empieza = cuerpo.iter().filter(|x| { let n = normalizar(&x.texto); n.contains("inicio este chat") || n.contains("perfil del comprador") }).map(|x| x.arriba).fold(0.0f32, f32::max);
     // «Ana inició este chat.»
     for x in &cuerpo {
         if c.nombre.is_none()
@@ -112,6 +114,7 @@ pub fn interpretar(r: &[Renglon], nuestros: &[String]) -> Captura {
             c.nombre = Some(sin_adorno(&x.texto.chars().take(i).collect::<String>())).filter(|n| !n.is_empty());
         }
     }
+    let cuerpo: Vec<&Renglon> = cuerpo.into_iter().filter(|x| x.arriba > empieza).collect();
     // Lo del cliente arranca a la izquierda; lo nuestro llega hasta el borde derecho, y los avisos van centrados.
     let del_cliente = |x: &Renglon| x.izquierda < 0.24 && !((centro(x) - 0.5).abs() < 0.035 && x.izquierda > 0.1 && x.derecha > 0.6) && !de_la_aplicacion(&x.texto);
     let suyos: Vec<&&Renglon> = cuerpo.iter().filter(|x| del_cliente(x)).collect();
@@ -219,6 +222,8 @@ mod pruebas {
             r(0.53, 0.74, 0.15, "0980.000.002"),
             r(0.08, 0.44, 0.19, "Marcar como pendiente"),
             r(0.64, 0.85, 0.19, "Más opciones"),
+            r(0.06, 0.42, 0.28, "1.0L MANUAL"),
+            r(0.52, 0.94, 0.28, "[hidden inform..."),
             r(0.20, 0.80, 0.34, "Ana inició este chat. Ver perfil del comprador"),
             r(0.16, 0.21, 0.38, "Ana"),
             r(0.16, 0.73, 0.41, "Hola. ¿Sigue estando disponible?"),

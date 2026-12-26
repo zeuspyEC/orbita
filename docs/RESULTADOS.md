@@ -24,13 +24,16 @@ caso que estaba bien sale mal:** se comparan uno por uno, no solo el total.
 | 23-dic, 8:19 | 207 (94 %) | 115 (91 %) | 8 | 92 % |
 | 23-dic, 19:03 | 207 (94 %) | 115 (91 %) | 8 | 92 % |
 | 24-dic, 9:52 (0.2.0) | 207 (94 %) | 115 (91 %) | 8 | 92 % |
-
 | 25-dic, 7:40 (0.2.0, las redes de siempre) | 205 (93 %) | 114 (90 %) | 11 | 92 % |
 | 25-dic (0.2.0, con el modelo de significado) | 204 (93 %) | **115 (91 %)** | 12 | 92 % |
+| 25-dic, 11:14 (0.2.0, con el modelo y lo corregido en la mañana) | 203 (92 %) | **115 (91 %)** | 12 | 92 % |
 
 El 25-dic se corrieron las dos con la misma copia de la base. El total es igual, 319 de 346: el modelo gana un caso (un cobro ajeno que ahora pasa a una persona)
 y pierde otro (una pregunta de frenos sin decir de qué carro: pregunta cuál, y el examen esperaba a una persona). **Con la regla de no dañar ninguno, todavía no se
 instala.** De los tres que se perdieron desde el 24-dic, al menos uno es una falla real: a quien avisa que no puede pagar hasta fin de mes le pregunta qué carro busca.
+
+El caso que baja de 204 a 203 no lo cambió el código: el examen se corre con la fecha de hoy, y un carro que se había vendido hacía menos de 48 horas dejó de contar como «recién
+vendido». A las 10:48 sí se había dañado uno de verdad: la red se adelantaba en una charla que atendía una persona. Se limitó al primer mensaje y a las 11:14 ya estaba bien.
 
 Las dos caídas del 23-dic son reglas nuevas que hacían contestar donde tocaba callar o llamar a una persona. El examen las vio en minutos y se
 corrigieron. Del 209 al 207 hay dos casos en que ahora contesta ella y el examen esperaba a una persona: el dueño decidió el 22-dic que siguiera
@@ -72,6 +75,42 @@ El revisor daba por buena una respuesta que contestaba otra cosa. Desde entonces
 
 **La 0.2.0 no llega todavía al 90 % que se le pide para instalarse.** Lo que ya vio lo contesta bien; con lo nuevo falla una de cada tres, o más. Corregir una tanda no asegura la siguiente.
 
+### Primero los cimientos (25-dic)
+
+El dueño pidió asegurar lo más simple antes de lo complejo. Tandas nuevas, con el modelo de significado, y con lo que debe llevar cada respuesta escrito antes de verla.
+
+| Tanda nueva | Conversaciones | Bien la primera vez | Después de corregir |
+|---|---|---|---|
+| I, de un «hola» en adelante | 20 | sin anotar | 95 % |
+| J, difícil: condiciones, frases a medias, señalar sin nombrar | 25 | 52 % | 92 % |
+| K, lo básico: 26 temas dichos de 5 maneras | 130 | 86 % | 93 % |
+| L, los mismos temas con otras palabras | 130 | **90 %** | 96 % |
+| M, charlas completas de dos a seis turnos, del saludo a la cita | 20 | **70 %** | por correr |
+
+De K a L sube de 86 a 90 % con frases que nunca vio: lo aprendido sirve para más que la frase corregida. La M es más dura, porque un solo turno flojo pierde la charla entera. Y al leerla
+aparecieron tres respuestas malas que el revisor había dado por buenas; se corrigieron igual. En K, cuatro de las ocho que faltan son decisión del dueño, no falla: a quien pide hablar con una persona, o solo se despide, no se le contesta; en el primer caso se le avisa al dueño.
+
+### Las más difíciles (25-dic, en la tarde)
+
+Charlas de dos o tres turnos con conectores, señas sueltas, ideas a medias y cambios de idea. Aquí un solo turno flojo pierde la charla entera.
+
+| Tanda nueva | Conversaciones | **Bien la primera vez** | Después de corregir |
+|---|---|---|---|
+| N | 20 | **40 %** (8) | 80 % |
+| O | 20 | **35 %** (7) | 70 % |
+| P | 20 | **20 %** (4) | 55 % |
+| Q, conectores y señas | 20 | **35 %** (7) | 70 % |
+| R, mitad sencillas y mitad enredadas | 20 | **50 %** (10) | por correr |
+
+La R la había dado por buena en 14 el revisor automático; leídas una por una, cuatro de esas contestaban mal, y la nota es 10. Tiene charlas sencillas, así que tampoco se puede comparar de igual a
+igual con las otras.
+
+**La columna que cuenta es la primera, y sube poco.** Corregir una tanda la mejora a ella y menos a la siguiente: con lo simple Órbita anda cerca del 90 %, con lo enredado acierta entre una de cada
+tres y la mitad.
+
+El examen con chats reales, después de esos cambios: 203 de 220 en los que enseñan y 115 de 126 en los que solo evalúan, igual que antes y sin ninguno dañado. A media tarde se había dañado uno, H-276; se corrigió y se
+repitió el examen entero. Las tandas que ya estaban bien no bajaron: M 17 de 20, J 23 de 25, I 19 de 20.
+
 ### Con y sin el modelo de significado (25-dic)
 
 Tandas que ya se habían corrido antes: sirven para comparar las dos formas, no como nota de primera vez.
@@ -96,6 +135,10 @@ Con datos inventados y una base que se crea y se borra. Corren aquí y en GitHub
 | 24-dic, 9:50 | 419 |
 | 24-dic, 22:54 | 482 |
 | 24-dic, medianoche | 483, y los 43 casos en Chrome |
+| 25-dic, 21:56 | 514 pasan y 24 fallan: entraron de golpe las reglas de los 28 casos y las del contrato |
+| 25-dic, 22:47 | 536 pasan y 3 fallan |
+| 25-dic, 23:49 | 541 pasan y 1 falla |
+| 26-dic, 0:48 | 546 pasan, 0 fallan (1 apartada: necesita la base privada de casos), y los 44 casos en Chrome |
 
 Además, el recorrido de 43 pantallas en Chrome, en cuatro tamaños y tres ambientes.
 
@@ -132,6 +175,15 @@ de 77,3 a **90,7**, y las palabras escritas en inglés, de 122 a **1**.
 Contra modelos ya hechos y cómo aprende, en [RED.md](RED.md): 1,7 MB, 81 % de lo que las reglas no entendían, y 51 de 51 cuando está segura.
 
 Desde el 25-dic, con el modelo de significado al lado: en 199 mensajes difíciles que nunca vio, la primera opción pasa de 123 a **158**; en 201 reales, de 155 a **163**.
+
+**Cuarta ronda en Colab (25-dic, en la tarde).** 517 mensajes reales para aprender, contra 386 en la mañana, y el mismo examen de 201 que no están en lo que estudia. Media de tres semillas:
+
+| | Mañana | Tarde |
+|---|---|---|
+| Acierta el tema a la primera | 66,7 % | **71,3 %** |
+| Ya reducido, como correría en la PC | 64,2 % | **71,1 %** (143 de 201) |
+
+Cuando está seguro (0,9 o más) acertó 56 de 56; desde 0,8, 90 de 94. **Todavía no está integrado:** falta medirlo dentro de Órbita y que no dañe nada.
 
 ## Cómo se repite
 

@@ -1,7 +1,7 @@
 # Plan
 
 Una línea está «Hecha» solo si se comprobó funcionando. «Con datos inventados» significa que falta verla con un teléfono real. «En uso»: la
-usan clientes de verdad en un negocio, desde el 22-dic-2026. Puesto al día el 24-dic-2026.
+usan clientes de verdad en un negocio, desde el 22-dic-2026. Puesto al día el 25-dic-2026.
 
 ## 1. Núcleo
 
@@ -173,6 +173,7 @@ un poco de contexto.
 | 9.3 | Conocer el Ecuador: provincias, cantones, parroquias, tiempos y terminales | Hecha, con datos inventados |
 | 9.4 | Leer las capturas de las fichas propias | Hecha, con datos inventados |
 | 9.5 | Simulacro: clientes inventados que conversan de principio a fin con una copia, revisados turno por turno | En curso |
+| 9.5b | Primero los cimientos: lo más simple dicho de muchas maneras, y después razonar juntando el mensaje con lo que se venía hablando (pedido del dueño, 25-dic) | En curso: tandas I a N en [RESULTADOS.md](RESULTADOS.md) |
 | 9.6 | Aprender de lo que contesta el dueño: comparar cada respuesta suya con la que habría dado Órbita y proponerle lo que se puede repetir | Pendiente |
 | 9.7 | Elegir qué hacer con lo aprendido de conversaciones enteras (qué funcionó y qué no), no solo entender el mensaje | Pendiente |
 | 9.8 | Instalar solo si el examen independiente pasa del 90 % en **cada** tipo de caso | Regla del dueño |
@@ -185,7 +186,7 @@ Pero lo que más falla con conversaciones nuevas es entender, no redactar. Por e
 | # | Qué | Con qué | Estado |
 |---|---|---|---|
 | 9.9 | Dataset de los chats reales, repartido por conversación: ninguna está a la vez en estudio y en examen | Rust (`crates/dataset`) | Hecho el 24-dic |
-| 9.10 | Ajustar un modelo de significado y unirlo a la red de hoy | Python en Colab; en la PC, Rust (`rten`) | Hecho el 25-dic: entrenado con los chats reales y unido a la red ([RED.md](RED.md)). Sin instalar: un caso real salió peor |
+| 9.10 | Ajustar un modelo de significado y unirlo a la red de hoy | Python en Colab; en la PC, Rust (`rten`) | Hecho el 25-dic: entrenado con los chats reales y unido a la red ([RED.md](RED.md)). El caso real que salía peor quedó resuelto ese mismo día. Informe: [ENTRENAMIENTO.md](ENTRENAMIENTO.md). Falta la ronda 3 e instalarlo |
 | 9.11 | Banco de frases con el estilo del dueño, elegidas sin repetir | Python en Colab; Rust | Pendiente |
 | 9.12 | Verificador: ningún precio, vehículo, día ni promesa que no estuviera en lo decidido | Rust | Pendiente |
 | 9.13 | Redactor en vivo, solo si le gana al banco y ocupa como mucho 1,2 GB | `llama.cpp`, en un proceso aparte | Pendiente |
@@ -206,3 +207,36 @@ números, catálogo, envíos uno por uno, transcribir audios) no se repite.
 | Varias personas atendiendo, por áreas | Un negocio con más de un asesor | Cuando entre el segundo negocio |
 | Tablero por etapas, tareas, avisos internos, cumpleaños, facturación, revendedores | Son de un programa que se alquila a muchas empresas | No se adopta |
 | Constructor de flujos con cajas y flechas, robots de terceros | Órbita decide con reglas, casos y su propia red | No se adopta |
+
+## 11. Segundo plan: qué está, qué falta y qué conviene (pedido por el dueño, 25-dic-2026)
+
+«Está» quiere decir que tiene su prueba automática. Las notas, en [RESULTADOS.md](RESULTADOS.md).
+
+### Está
+
+| Qué | Detalle |
+|---|---|
+| Buscar antes de negar | Por marca, modelo, señas y cómo suena; solo se ofrecen los que tienen relación con lo que pidió |
+| Leer la frase entera y lo anterior | Conectores, descartes («que no sea»), correcciones, dinero dicho antes, saludo a media charla |
+| Segunda cita a quien no vino, y a quien cuenta que sí fue | Sin interrogarlo |
+| Capturas de Messenger | «Subir capturas de Messenger»: el carro queda guardado con el cliente |
+| Interés y carro que busca, a la derecha de cada chat | Tres barritas y el nombre del vehículo |
+| Oír sin inglés | [VOZ.md](VOZ.md) |
+
+### Falta
+
+| Orden | Qué | Por qué va ahí |
+|---|---|---|
+| 1 | Subir la nota de las conversaciones nuevas y enredadas | Es lo que decide si puede ir sola |
+| 2 | Una reserva nueva de mensajes reales y la matriz de confusión | La de 201 ya se miró varias veces |
+| 3 | Leer mejor las capturas y las fotos, con medición antes y después | Hoy no hay una nota de eso |
+| 4 | Comparar cada noche lo que contestó el dueño con lo que habría dicho Órbita (9.6) | Es como aprende sola |
+| 5 | Banco de frases con su estilo y verificador (9.11 y 9.12) | Humaniza sin inventar |
+| 6 | Redactor en vivo (9.13) y prueba a ciegas (9.14) | Solo si gana |
+
+### Conviene
+
+- Anotar en AutoPublicador el mínimo de cada carro: sin él, Órbita no baja nada y solo avisa.
+- Anotar ahí los detalles (golpes, llantas, motor): es lo que más preguntan y hoy se contesta «se lo confirmo».
+- Borrar mensajes enviados y programar uno para un día (sección 10).
+- Más memoria en la PC: con 8 GB hay que hacer una sola cosa pesada a la vez.

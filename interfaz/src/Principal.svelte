@@ -104,6 +104,8 @@
     }
     if (!conectado) v.push({ texto: "Sin conexión. Reintentando…" });
     if (sinNumeros && persona.rol === "dueno") v.push({ texto: "Conecta tu primer WhatsApp", boton: "Conectar", hacer: () => numeros?.mostrar() });
+    if (contadores?.pendientes)
+      v.push({ texto: contadores.pendientes === 1 ? "1 cliente necesita algo de ti" : `${contadores.pendientes} clientes necesitan algo de ti`, boton: "Ponerme al día", hacer: () => avance?.mostrar("aldia") });
     if (contadores?.sinPdf && persona.rol === "dueno") v.push({ texto: "Falta el catálogo en PDF: abre AutoPublicador", detalle: "AutoPublicador arma el PDF al abrir la app en tu teléfono. Mientras tanto, a quien lo pide Órbita le pregunta qué busca." });
     for (const c of caidas) {
       const entra = c.canal === "whatsapp" && c.estado === "requiere_intervencion" && persona.rol === "dueno";
@@ -520,16 +522,18 @@
                 <Avatar de={c} />
                 <span class="nombre">{#if c.prioridad}<span class={["bandera", `p${c.prioridad}`]} title={`Prioridad ${["alta", "media", "baja"][c.prioridad - 1]}`}><span class="oculto">Prioridad {["alta", "media", "baja"][c.prioridad - 1]}.</span></span>{/if}{nombreDe(c)}</span>
                 <span class="cuando">
-                  {#if c.interes !== null && c.interes >= 65 && !c.ignorado}<span class="ganas" title="Ganas de comprar, {c.interes} de 100: {c.interesPor.join(', ').toLowerCase()}"><Icono n="ganas" lado={15} /><span class="oculto">Con ganas de comprar.</span></span>{/if}
+                  {#if c.interes !== null && !c.ignorado}<span class={["ganas", { poco: c.interes < 35, medio: c.interes >= 35 && c.interes < 65 }]} title="Interés, {c.interes} de 100{c.interesPor.length ? `: ${c.interesPor.join(', ').toLowerCase()}` : ''}">{#if c.interes >= 65}<Icono n="ganas" lado={15} />{/if}<i aria-hidden="true">{#each [0, 35, 65] as desde (desde)}<b class={{ si: c.interes >= desde }}></b>{/each}</i><span class="oculto">Interés {c.interes >= 65 ? "alto" : c.interes >= 35 ? "medio" : "bajo"}.</span></span>{/if}
                   {#if c.fecha !== null}<time datetime={new Date(c.fecha).toISOString()}>{fechaCorta(c.fecha)}</time>{/if}
                 </span>
-                <span class={["resumen", { espera: esperaRespuesta(c) }]}>
+                <span class={["resumen", { espera: esperaRespuesta(c), junto: c.quiere && !c.ignorado }]}>
                   {#if esperaRespuesta(c)}<span class="oculto">Espera respuesta.</span>{/if}
                   {#if c.ultimo}
                     {c.ultimo.fallido ? "No se envió: " : c.ultimo.propio ? "Tú: " : ""}{c.ultimo.texto ?? tipoVisible(c.ultimo.tipo) ?? ""}
                   {/if}
                 </span>
-                {#if c.ayuda && !c.ignorado}<span class="quien ayuda"><i></i>{c.entregada ? "Te toca a ti" : "Necesita tu ayuda"}: {c.ayuda}</span>{/if}
+                {#if c.quiere && !c.ignorado}<span class="quiere" title="Le interesa: {c.quiere}"><span class="oculto">Le interesa: </span>{c.quiere}</span>{/if}
+                {#if c.pausaHasta && !c.ignorado}<span class="quien ayuda pausada"><i></i>En pausa por el precio: si no contestas, Órbita le escribe a las {new Date(c.pausaHasta).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })}</span>
+                {:else if c.ayuda && !c.ignorado}<span class="quien ayuda"><i></i>{c.entregada ? "Te toca a ti" : "Necesita tu ayuda"}: {c.ayuda}</span>{/if}
                 {#if buscada || c.responsable || c.etapa || c.marca || c.seguirEl || c.ignorado || c.cita}
                   <span class="quien">
                     {[
@@ -945,7 +949,51 @@
   }
   .ganas {
     display: flex;
+    align-items: center;
+    gap: 3px;
     color: var(--ganas);
+  }
+  .ganas.medio {
+    color: var(--aviso);
+  }
+  .ganas.poco {
+    color: var(--tenue);
+  }
+  .ganas i {
+    display: flex;
+    align-items: end;
+    gap: 2px;
+  }
+  .ganas b {
+    width: 3px;
+    height: 5px;
+    border-radius: 1px;
+    background: var(--borde);
+  }
+  .ganas b:nth-child(2) {
+    height: 8px;
+  }
+  .ganas b:nth-child(3) {
+    height: 11px;
+  }
+  .ganas b.si {
+    background: currentColor;
+  }
+  .resumen.junto {
+    grid-column: 2;
+  }
+  .quiere {
+    justify-self: end;
+    max-width: 128px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0 var(--e-2);
+    border: 1px solid var(--borde);
+    border-radius: 999px;
+    font-size: 11.5px;
+    line-height: 18px;
+    color: var(--tinta);
   }
   .ayuda {
     color: var(--tinta);

@@ -47,6 +47,8 @@ pub struct Posible {
     pub cita_sin_hora: bool,
     /// Ya se le recordó, o ya se le escribió después de esa visita.
     pub cita_hecha: bool,
+    /// Ya se le ofreció otro día, después de no saberse de él.
+    pub cita_segunda: bool,
     /// Ya se le recordó la noche anterior.
     pub cita_vispera: bool,
     /// Cuándo quedaron, en segundos desde 1970.
@@ -78,6 +80,7 @@ pub async fn posibles(base: &PgPool, empresa: i64) -> sqlx::Result<Vec<Posible>>
                 -- Antes de la visita, si ya se le recordó; después, si ya se le escribió por ella.
                 CASE WHEN z.para > now() THEN z.recordada_en IS NOT NULL ELSE EXISTS (SELECT 1 FROM toques q WHERE q.conversacion_id = c.id AND q.clase IN ('no_vino', 'paso', 'despues')
                   AND q.creado_en > z.para) END AS cita_hecha,
+                EXISTS (SELECT 1 FROM toques q WHERE q.conversacion_id = c.id AND q.clase = 'segunda' AND q.creado_en > z.para) AS cita_segunda,
                 coalesce(z.vispera_en IS NOT NULL, false) AS cita_vispera, extract(epoch FROM z.acordada_en)::bigint AS cita_acordada, extract(epoch FROM c.seguir_desde)::bigint AS desde
          FROM conversaciones c JOIN flujos f ON f.empresa_id = c.empresa_id
          JOIN conexiones x ON x.id = c.conexion_id AND x.canal = 'whatsapp'
@@ -88,7 +91,7 @@ pub async fn posibles(base: &PgPool, empresa: i64) -> sqlx::Result<Vec<Posible>>
             WHERE m.conversacion_id = c.id AND NOT m.propio AND m.tipo <> 'aviso' ORDER BY m.enviado_en DESC NULLS LAST, m.id DESC LIMIT 1) s ON true
          LEFT JOIN LATERAL (SELECT count(*) AS n, max(q.creado_en) AS en FROM toques q
             WHERE q.conversacion_id = c.id AND q.clase IN ('silencio', 'retomar', 'apertura') AND q.creado_en > coalesce(s.enviado_en, 'epoch')) t ON true
-         LEFT JOIN LATERAL (SELECT * FROM citas y WHERE y.conversacion_id = c.id AND y.estado <> 'cancelada' AND y.para > now() - interval '4 days'
+         LEFT JOIN LATERAL (SELECT * FROM citas y WHERE y.conversacion_id = c.id AND y.estado <> 'cancelada' AND y.para > now() - interval '10 days'
             ORDER BY y.estado IN ('por_confirmar', 'confirmada') DESC, y.para DESC LIMIT 1) z ON true
          WHERE c.empresa_id = $1 AND c.tipo = 'individual' AND c.estado <> 'resuelta' AND k.ignorado IS NULL AND u.origen = 'en_vivo'
            AND (k.etapa IS NULL OR k.etapa IN ('interesado', 'negociando', 'sin_respuesta'))
@@ -185,8 +188,9 @@ pub async fn escribir(base: &PgPool, q: &Toque<'_>, d: &Decision, ids: &[String]
     .execute(&mut *t)
     .await?;
     if enviado {
-        for ((texto, archivo), id) in piezas.iter().zip(ids) {
-            envios::poner(&mut t, q.empresa, q.conversacion, conexion, id, texto, None, archivo.as_ref()).await?;
+        for (n, ((texto, archivo), id)) in piezas.iter().zip(ids).enumerate() {
+            let mensaje = envios::poner(&mut t, q.empresa, q.conversacion, conexion, id, texto, None, archivo.as_ref()).await?;
+            envios::ofrece(&mut t, mensaje, d.ofrece.get(n)).await?;
         }
         gastar_turno(&mut t, conexion).await?;
         sqlx::query("UPDATE conversaciones SET seguir_desde = NULL, calma = $2 WHERE id = $1").bind(q.conversacion).bind(d.calma).execute(&mut *t).await?;

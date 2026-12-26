@@ -19,13 +19,15 @@ pub struct Aviso {
     pub visto: bool,
 }
 
-pub(crate) async fn anotar(t: &mut PgConnection, empresa: i64, conversacion: i64, mensaje: i64, nivel: i16, texto: &str) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO avisos (empresa_id, conversacion_id, mensaje_id, nivel, texto) VALUES ($1, $2, $3, $4, left($5, 300)) ON CONFLICT (mensaje_id, texto) DO NOTHING")
+/// `para_ti`: Órbita no contestó y le toca a una persona.
+pub(crate) async fn anotar(t: &mut PgConnection, empresa: i64, conversacion: i64, mensaje: i64, nivel: i16, texto: &str, para_ti: bool) -> sqlx::Result<()> {
+    sqlx::query("INSERT INTO avisos (empresa_id, conversacion_id, mensaje_id, nivel, texto, para_ti) VALUES ($1, $2, $3, $4, left($5, 300), $6) ON CONFLICT (mensaje_id, texto) DO NOTHING")
         .bind(empresa)
         .bind(conversacion)
         .bind(mensaje)
         .bind(nivel)
         .bind(texto)
+        .bind(para_ti)
         .execute(t)
         .await
         .map(|_| ())
@@ -34,7 +36,7 @@ pub(crate) async fn anotar(t: &mut PgConnection, empresa: i64, conversacion: i64
 /// Fuera de una decisión: algo que Órbita entendió sola.
 pub async fn avisar(base: &PgPool, empresa: i64, conversacion: i64, mensaje: i64, nivel: i16, texto: &str) -> sqlx::Result<()> {
     let mut t = base.acquire().await?;
-    anotar(&mut t, empresa, conversacion, mensaje, nivel, texto).await
+    anotar(&mut t, empresa, conversacion, mensaje, nivel, texto, false).await
 }
 
 /// El último que hay. Si el teléfono recuerda uno mayor, la PC volvió a una copia anterior y hay que empezar de nuevo.

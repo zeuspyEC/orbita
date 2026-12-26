@@ -138,22 +138,23 @@ pub async fn por_medir(base: &PgPool) -> sqlx::Result<Vec<(i64, i64)>> {
 }
 
 /// `propuso`: segundos desde 1970 de cuando dijo que venía, si lo dijo. Avisa a las pantallas solo si cambió lo que se ve: entró o
-/// salió de «Con ganas», o se movió bastante.
-pub async fn medida(base: &PgPool, conversacion: i64, puntos: i32, por: &[String], propuso: Option<i64>) -> sqlx::Result<()> {
+/// salió de «Con ganas», se movió bastante o quiere otro vehículo.
+pub async fn medida(base: &PgPool, conversacion: i64, puntos: i32, por: &[String], propuso: Option<i64>, quiere: Option<&str>) -> sqlx::Result<()> {
     let mut t = base.begin().await?;
-    let (empresa, antes): (i64, Option<i32>) =
-        sqlx::query_as("SELECT empresa_id, interes FROM conversaciones WHERE id = $1 FOR UPDATE").bind(conversacion).fetch_one(&mut *t).await?;
+    let (empresa, antes, queria): (i64, Option<i32>, Option<String>) =
+        sqlx::query_as("SELECT empresa_id, interes, quiere FROM conversaciones WHERE id = $1 FOR UPDATE").bind(conversacion).fetch_one(&mut *t).await?;
     sqlx::query(
         "UPDATE conversaciones SET interes = $2, interes_por = $3, interes_en = greatest(now(), ultimo_mensaje_en),
-                propuso_en = least(propuso_en, to_timestamp($4)) WHERE id = $1",
+                propuso_en = least(propuso_en, to_timestamp($4)), quiere = $5 WHERE id = $1",
     )
     .bind(conversacion)
     .bind(puntos)
     .bind(por)
     .bind(propuso.map(|p| p as f64))
+    .bind(quiere)
     .execute(&mut *t)
     .await?;
-    if (antes.unwrap_or(0) >= 65) != (puntos >= 65) || antes.is_some_and(|a| (a - puntos).abs() >= 10) {
+    if (antes.unwrap_or(0) >= 65) != (puntos >= 65) || antes.is_some_and(|a| (a - puntos).abs() >= 10) || queria.as_deref() != quiere {
         crate::envios::avisar(&mut t, empresa, conversacion).await?;
     }
     t.commit().await

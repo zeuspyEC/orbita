@@ -204,7 +204,12 @@ fn abrir_modelo(ruta: &Path) -> Result<Model, Falla> {
     Ok(ModelOptions::with_all_ops().load_file(&listo)?)
 }
 
+/// Palabras inglesas enteras del vocabulario con las que no empieza ninguna española. El modelo sabe 25 idiomas y no se le puede decir cuál se habla: con ruido o con prisa se pasa al inglés.
+const INGLESAS: [&str; 16] = [" the", " that", " you", " have", " with", " this", " they", " there", " what", " your", " how", " was", " my", " know", " yeah", " because"];
+
 pub struct Oyente {
+    /// Los pedazos de [`INGLESAS`].
+    vetados: Vec<usize>,
     oye: Model,
     escribe: Model,
     palabras: Vec<String>,
@@ -220,7 +225,8 @@ impl Oyente {
             palabras.resize(palabras.len().max(n + 1), String::new());
             palabras[n] = p.replace('▁', " ");
         }
-        Ok(Self { oye: abrir_modelo(&carpeta.join(OYE))?, escribe: abrir_modelo(&carpeta.join(ESCRIBE))?, palabras })
+        let vetados = (0..palabras.len()).filter(|i| INGLESAS.contains(&palabras[*i].as_str())).collect();
+        Ok(Self { vetados, oye: abrir_modelo(&carpeta.join(OYE))?, escribe: abrir_modelo(&carpeta.join(ESCRIBE))?, palabras })
     }
 
     pub fn escuchar(&self, audio: &[f32]) -> Result<Oido, Falla> {
@@ -252,8 +258,14 @@ impl Oyente {
         Ok(Oido { texto: texto.trim().to_owned(), certeza: certeza(&notas) })
     }
 
-    /// Avanza por el audio escribiendo pedazos de palabra, cada uno con su certeza.
+    /// Escribe lo que oye. Si salió inglés, lo vuelve a escribir sin permitírselo: aquí nadie lo habla.
     fn trozo(&self, audio: &[f32]) -> Result<(Vec<usize>, Vec<f32>), Falla> {
+        let (oido, total) = self.oir(audio)?;
+        let r = self.escribir(&oido, total, &[])?;
+        if r.0.iter().any(|i| self.vetados.contains(i)) { self.escribir(&oido, total, &self.vetados) } else { Ok(r) }
+    }
+
+    fn oir(&self, audio: &[f32]) -> Result<(NdTensor<f32, 3>, usize), Falla> {
         let mel = espectro(audio);
         let largo = NdTensor::from_data([1], vec![mel.size(2) as i32]);
         let o = &self.oye;
@@ -265,6 +277,11 @@ impl Oyente {
         let oido: NdTensor<f32, 3> = oido.try_into()?;
         let cuantos: Tensor<i32> = cuantos.try_into()?;
         let total = (cuantos.iter().next().copied().unwrap_or(0) as usize).min(oido.size(2));
+        Ok((oido, total))
+    }
+
+    /// Avanza por lo oído escribiendo pedazos de palabra, cada uno con su certeza. Los `vetados` no los escribe.
+    fn escribir(&self, oido: &NdTensor<f32, 3>, total: usize, vetados: &[usize]) -> Result<(Vec<usize>, Vec<f32>), Falla> {
         let e = &self.escribe;
         let entra = [e.node_id("encoder_outputs")?, e.node_id("targets")?, e.node_id("target_length")?, e.node_id("input_states_1")?, e.node_id("input_states_2")?];
         let sale = [e.node_id("outputs")?, e.node_id("output_states_1")?, e.node_id("output_states_2")?];
@@ -281,7 +298,10 @@ impl Oyente {
                 None,
             )?;
             let s: Tensor<f32> = s.try_into()?;
-            let s = s.to_vec();
+            let mut s = s.to_vec();
+            for i in vetados {
+                s[*i] = f32::NEG_INFINITY;
+            }
             let (id, p) = mayor(&s[..=nada]);
             let mut salto = mayor(&s[nada + 1..]).0;
             if id != nada {
@@ -305,6 +325,15 @@ impl Oyente {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn lo_vetado_no_se_escoge_y_ninguna_palabra_de_aqui_empieza_asi() {
+        let (i, p) = mayor(&[1.0, f32::NEG_INFINITY, 3.0]);
+        assert!(i == 2 && p > 0.8 && p <= 1.0);
+        for x in ["twingo", "toyota", "wingle", "trae", "yaris", "hay", "tiene", "muy", "matricula", "kia"] {
+            assert!(INGLESAS.iter().all(|y| !x.starts_with(y.trim())), "{x}");
+        }
+    }
 
     #[test]
     fn un_tono_cae_en_su_banda() {

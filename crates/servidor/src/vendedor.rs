@@ -250,7 +250,7 @@ fn quien_vende(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Con
 /// «¿No es estafa?», «¿los precios son de verdad?».
 fn es_de_fiar(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Contestacion> {
     use Intencion::{Disponible, Estado, Garantia, Interes, Papeles, Precio};
-    if !solo(pide, &[Disponible, Estado, Garantia, Interes, Papeles, Precio]) {
+    if !solo(pide, &[Disponible, Estado, Garantia, Interes, Intencion::Queja, Papeles, Precio]) || pide.contains(&Intencion::Queja) && !alguno(textos, pregunta::desconfia) {
         return None;
     }
     if alguno(textos, pregunta::precio_real) {
@@ -274,13 +274,15 @@ fn ofrece_y_viene(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<
     let precio = v.precio?;
     let ofrece = negociar::monto(&normalizar(&textos.join(" "))).filter(|m| m * 2 >= precio && *m < precio)?;
     let dia = crate::flujos::poner_dia(s, textos)?;
-    let clave = if negociar::cierra_con(s, precio, ofrece) { "oferta_y_viene" } else { "oferta_baja_y_viene" };
+    let cierra = negociar::cierra_con(s, v, ofrece);
+    let clave = if cierra { "oferta_y_viene" } else { "oferta_baja_y_viene" };
     let (primero, _) = frase(clave, s, &[("{trato}", promesas::trato(s.historia).0)])?;
     Some(Contestacion {
         texto: format!("{primero}\n\n{}", dia.texto),
         cita: dia.cita,
         etapa: Some("negociando"),
         aviso: Some(format!("Ofrece ${} por {}, que está en ${}, y quiere venir", catalogo::miles(ofrece), catalogo::hablado(v), catalogo::miles(precio))),
+        rebaja: cierra.then_some((v.id, ofrece)).filter(|(_, m)| v.dejado.is_none_or(|d| *m < d)),
         ..Default::default()
     })
 }
@@ -288,11 +290,17 @@ fn ofrece_y_viene(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<
 /// «¿Cuál me recomienda?»: de los que vio, lo de cada uno; si no vio ninguno, los que le alcanzan; y si no se sabe, se le pregunta.
 fn cual_recomienda(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Contestacion> {
     use Intencion::{Catalogo, Disponible, Interes, Tipo};
-    if !(alguno(textos, pregunta::pide_consejo) || pide.is_empty() && crate::lectura::dice(textos, "consejo")) || !solo(pide, &[Catalogo, Disponible, Intencion::Estado, Interes, Intencion::Tecnico, Tipo]) {
+    // «Tengo 4 mil, mi esposa quiere automático y yo manual por los repuestos, ¿usted qué me aconseja?»: lo demás es lo que cuenta para que se le aconseje.
+    let cuenta = |i: &Intencion| matches!(i, Intencion::Dato | Intencion::Presupuesto) && textos.iter().any(|t| ["aconsej", "recomien"].iter().any(|x| normalizar(t).contains(x)));
+    let sin_eso: Vec<Intencion> = pide.iter().copied().filter(|i| !cuenta(i)).collect();
+    if !(alguno(textos, pregunta::pide_consejo) || pide.is_empty() && crate::lectura::dice(textos, "consejo")) || !solo(&sin_eso, &[Catalogo, Disponible, Intencion::Estado, Interes, Intencion::Tecnico, Tipo]) {
         return None;
     }
     let mut vistos: Vec<&Vehiculo> = catalogo::que_le_interesa(&textos.iter().rev().copied().collect::<Vec<_>>(), None, s.vehiculos).into_iter().map(|x| x.0).collect();
-    if vistos.len() < 2 {
+    // «¿El Sentra es bueno?»: de ese, aunque se le acaben de mostrar otros. «¿O es mejor el Corsa?» sí compara con los que vio.
+    let junto = normalizar(&textos.join(" "));
+    let compara = ["mejor", "cual", " o ", "entre"].iter().any(|x| junto.contains(x));
+    if vistos.is_empty() || vistos.len() == 1 && compara {
         vistos = hilo::mostrados(s.historia, s.vehiculos);
     }
     vistos.retain(|v| v.estado == "disponible");
@@ -303,7 +311,7 @@ fn cual_recomienda(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option
     // «¿Qué opina de la vida?» no habla de un carro.
     let t = format!(" {} ", orbita_intenciones::limpiar(&textos.join(" ")));
     let de_carros = !catalogo::que_le_interesa(textos, None, s.vehiculos).is_empty()
-        || [" ese ", " esa ", " este ", " esta ", " esos ", " estos ", " carr", " auto", " vehiculo", " cual ", " recom", " aconsej", " opcion"].iter().any(|x| t.contains(x));
+        || [" ese ", " esa ", " este ", " esta ", " esos ", " estos ", " carr", " auto", " vehiculo", " cual ", " que tal ", " recom", " aconsej", " opcion"].iter().any(|x| t.contains(x));
     if !de_carros {
         return None;
     }
@@ -381,11 +389,17 @@ fn sincero(s: &Situacion, vistos: &[&Vehiculo]) -> Option<Contestacion> {
 
 /// «Una foto de lo interno»: la toma el dueño en ese momento, y se le dice que ya va (así lo hizo él, 24-dic).
 fn por_dentro(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Contestacion> {
-    use Intencion::{Disponible, Estado, Fotos, Interes, Tecnico};
-    if !(alguno(textos, pregunta::pide_verlo_por_dentro) || pide.is_empty() && crate::lectura::dice(textos, "interior")) || !solo(pide, &[Disponible, Estado, Fotos, Interes, Tecnico]) {
+    use Intencion::{Disponible, Estado, Fotos, Interes, Tecnico, Visita};
+    // «Quiero ver el Corsa por dentro» pide la foto; «voy a verlo por dentro» dice que viene.
+    let viene = pide.contains(&Visita) && textos.iter().any(|t| { let t = format!(" {} ", orbita_intenciones::limpiar(t)); [" voy ", " ir ", " paso ", " pasar ", " vamos ", " iria ", " visit"].iter().any(|x| t.contains(x)) });
+    if viene || !(alguno(textos, pregunta::pide_verlo_por_dentro) || pide.is_empty() && crate::lectura::dice(textos, "interior")) || !solo(pide, &[Disponible, Estado, Fotos, Interes, Tecnico, Visita]) {
         return None;
     }
-    let v = suyo(s, textos).filter(|v| v.estado == "disponible")?;
+    // Nombra un Corsa y de los dos que hubo queda uno: ese.
+    let v = suyo(s, textos).filter(|v| v.estado == "disponible").or_else(|| {
+        let van: Vec<&Vehiculo> = catalogo::que_le_interesa(textos, None, s.vehiculos).into_iter().map(|x| x.0).filter(|v| v.estado == "disponible").collect();
+        if let [uno] = van[..] { Some(uno) } else { None }
+    })?;
     se_las_tomo(s, format!("Quiere fotos de cómo está por dentro {}: tómalas y mándaselas", catalogo::sin_confundir(v, s.vehiculos)))
 }
 
@@ -432,7 +446,7 @@ pub(crate) fn mas_fotos(s: &Situacion, id: i64) -> Contestacion {
 /// «Ese tiene un golpe de aquel lado»: por eso el precio. Ni se tapa ni se discute (así contestó el dueño, 24-dic).
 fn ve_un_dano(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Contestacion> {
     use Intencion::{Disponible, Estado, Interes, Precio, Tecnico};
-    if !(alguno(textos, pregunta::ve_un_dano) || pide.is_empty() && crate::lectura::dice(textos, "dano")) || !solo(pide, &[Disponible, Estado, Interes, Precio, Tecnico]) || textos.iter().any(|t| t.contains('?')) || crate::flujos::habla_del_suyo(s) {
+    if !(alguno(textos, pregunta::ve_un_dano) || pide.is_empty() && crate::lectura::dice(textos, "dano") && !alguno(textos, pregunta::pregunta_por_un_dano)) || !solo(pide, &[Disponible, Estado, Interes, Precio, Tecnico]) || textos.iter().any(|t| t.contains('?')) || crate::flujos::habla_del_suyo(s) {
         return None;
     }
     di(s, "por_eso_el_precio", &[]).map(|c| Contestacion { etapa: Some("negociando"), ..c })
@@ -451,8 +465,18 @@ fn parecidos(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Conte
     if !alguno(textos, pregunta::pide_parecidos) || !solo(pide, &[Catalogo, Disponible, Interes, Precio, Tipo]) {
         return None;
     }
-    let de = catalogo::que_le_interesa(textos, None, s.vehiculos).first().map(|x| x.0).or_else(|| hilo::el_de_ahora(s.historia, s.vehiculos))?;
-    let van: Vec<i64> = catalogo::similares(de, s.vehiculos).iter().map(|v| v.id).collect();
+    let de = catalogo::que_le_interesa(textos, None, s.vehiculos).first().map(|x| x.0).or_else(|| hilo::el_de_ahora(s.historia, s.vehiculos)).or_else(|| {
+        // «¿Todavía tiene el Sail?» … «chuta, ¿y qué tiene parecido?»: al Sail, que ya no está, aunque después se le enseñaran otros (octava tanda del simulacro, 25-dic).
+        s.historia.iter().filter(|l| !l.propio).take(6).filter_map(|l| l.texto.as_deref()).find_map(|t| match catalogo::que_le_interesa(&[t], None, s.vehiculos)[..] { [(v, _), ..] => Some(v), [] => None })
+    })?;
+    let mut van: Vec<i64> = catalogo::similares(de, s.vehiculos).iter().map(|v| v.id).collect();
+    // Los que se le acaban de enseñar ya los tiene: otros de un precio cercano.
+    let vistos: Vec<i64> = hilo::mostrados(s.historia, s.vehiculos).iter().map(|v| v.id).collect();
+    if !van.is_empty() && van.iter().all(|x| vistos.contains(x)) && let Some(p) = de.precio {
+        let mut otros: Vec<&Vehiculo> = s.vehiculos.iter().filter(|v| v.estado == "disponible" && v.moto == de.moto && !vistos.contains(&v.id) && v.precio.is_some_and(|x| x > 0)).collect();
+        otros.sort_by_key(|v| (v.precio.unwrap_or(0) - p).abs());
+        van = otros.iter().take(3).map(|v| v.id).collect();
+    }
     if van.is_empty() {
         return None;
     }
@@ -461,14 +485,14 @@ fn parecidos(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Conte
 
 /// «Es para mi hija que está aprendiendo», «algo para trabajar»: cuenta para qué lo quiere y falta saber con cuánto cuenta.
 fn para_quien(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> Option<Contestacion> {
-    use Intencion::{Catalogo, Interes, Prueba, Tipo};
+    use Intencion::{Catalogo, Disponible, Interes, Prueba, Tipo};
     // «Está aprendiendo a manejar» no pide una prueba de manejo.
     // «Es para mi mamá, quiere uno automático»: ya dijo cómo lo quiere. Se le enseñan.
-    if !alguno(textos, pregunta::para_quien) || recomendar::pide_uno_asi(textos) || !solo(pide, &[Catalogo, Interes, Prueba, Tipo]) || orbita_intenciones::presupuesto(&normalizar(&textos.join(" "))).is_some() {
+    if !alguno(textos, pregunta::para_quien) || recomendar::pide_uno_asi(textos) || !solo(pide, &[Catalogo, Disponible, Interes, Prueba, Tipo]) || orbita_intenciones::presupuesto(&normalizar(&textos.join(" "))).is_some() {
         return None;
     }
     if catalogo::que_le_interesa(textos, None, s.vehiculos).is_empty() && hilo::el_de_ahora(s.historia, s.vehiculos).is_none() {
-        return segun_presupuesto(s, "tengo_estos").or_else(|| di(s, "para_que", &[]));
+        return segun_presupuesto(s, "tengo_estos").or_else(|| di(s, if crate::sabido::no_quiso_decir_cuanto(s) { "para_que_como" } else { "para_que" }, &[]));
     }
     if s.cita.is_some() { None } else { di(s, "para_alguien", &[]) }
 }

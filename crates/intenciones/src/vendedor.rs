@@ -30,7 +30,7 @@ fn oir(p: &str) -> Oido {
 }
 
 static CARO: LazyLock<Oido> = LazyLock::new(|| {
-    oir(r"\bno (tendria|tuviera|tendriamos) (todo |completo )?(el |la )?(dinero|plata|platita|efectivo|valor)\b|\b(muy|bien|demasiado|medio|un poco|un poquito|algo|tan|super|bastante|mas|esta|estan|es|parece|hace|veo|sale) car[oa]s?\b|\bcarisim[oa]s?\b|\b(precio|valor) (esta |es |me parece )?(muy |bien |demasiado )?(elevado|alto)\b|\b(muy|demasiado) (elevado|alto) (el|de) precio\b|\bque car[oa]s? (venden?|esta|estan|es|son|sale|salen|me parece|sus|los|las|todo)\b|^ ?(uy |huy |no |uf |ay )*que car[oa]s?[ !.]*$|\bno (vale|valen|cuesta) (ni|eso|tanto|esa plata)\b|\b(se pasan?|exagerad\w*|una exageracion|estan? loc\w+)\b.{0,24}\bprecio|\bprecio\w* (exagerad\w*|inflad\w*)\b|\b(mucha|demasiada) (plata|platita)\b|\bmucho dinero\b|\bno me alcanza\w*\b|\bno (tengo|cuento con) (el |la )?(dinero|plata|platita|efectivo) complet[oa]\b|\bno (me )?completo\b|\bme falta(n|ria|rian)? (plata|platita|dinero|un poco|un poquito|\d+)\b|\bno (tengo|cuento con|llego a|dispongo de) (tanto|tanta|esa (cantidad|plata)|ese (dinero|presupuesto|valor|monto|precio))\b|\b(pero|aunque) (\w+ )?car[oa]s?\b|\bcort[oa] de (plata|platita|dinero|presupuesto|efectivo)\b|\bfuera de(l| mi| nuestro)? (presupuesto|alcance)\b|\bse (me |nos )?(sale|va|pasa) de(l| mi| las| mis) (presupuesto|manos)\b")
+    oir(r"\bno (tendria|tuviera|tendriamos) (todo |completo )?(el |la )?(dinero|plata|platita|efectivo|valor)\b|\b(muy|bien|demasiado|medio|un poco|un poquito|algo|tan|super|bastante|mas|esta|estan|es|parece|hace|veo|sale) car[oa]s?\b|\bcarisim[oa]s?\b|\b(precio|valor) (esta |es |me parece )?(muy |bien |demasiado )?(elevado|alto)\b|\b(muy|demasiado) (elevado|alto) (el|de) precio\b|\bpor eso (me |nos )?compr(o|amos) (dos|2|otro|uno (nuevo|mejor))\b|\bque car[oa]s? (venden?|esta|estan|es|son|sale|salen|me parece|sus|los|las|todo)\b|^ ?(uy |huy |no |uf |ay )*que car[oa]s?[ !.]*$|\bno (vale|valen|cuesta) (ni|eso|tanto|esa plata)\b|\b(se pasan?|exagerad\w*|una exageracion|estan? loc\w+)\b.{0,24}\bprecio|\bprecio\w* (exagerad\w*|inflad\w*)\b|\b(mucha|demasiada) (plata|platita)\b|\bmucho dinero\b|\bno me alcanza\w*\b|\bno (tengo|cuento con) (el |la )?(dinero|plata|platita|efectivo) complet[oa]\b|\bno (me )?completo\b|\bme falta(n|ria|rian)? (plata|platita|dinero|un poco|un poquito|\d+)\b|\bno (tengo|cuento con|llego a|dispongo de) (tanto|tanta|esa (cantidad|plata)|ese (dinero|presupuesto|valor|monto|precio))\b|\b(pero|aunque) (\w+ )?car[oa]s?\b|\bcort[oa] de (plata|platita|dinero|presupuesto|efectivo)\b|\bfuera de(l| mi| nuestro)? (presupuesto|alcance)\b|\bse (me |nos )?(sale|va|pasa) de(l| mi| las| mis) (presupuesto|manos)\b")
 });
 static NO_CARO: LazyLock<Oido> = LazyLock::new(|| oir(r"\bno (\w+ ){0,2}(muy |tan |mas )?car[oa]s?\b|\bcuanto (es|esta|sale)|\b(mas|menos) caro que\b|\bpor ?que (esta |es )?(tan |muy )?car[oa]\b"));
 
@@ -235,7 +235,7 @@ pub fn molesto_por_la_atencion(texto: &str) -> bool {
         oir(r"\b(pesim[oa]|mal[oa]|fatal|que mal[oa]?) (la )?(atencion|servicio|trato)\b|\b(atencion|servicio) (es |esta |tan |muy )?(pesim[oa]|mal[oa]|fatal)\b|\bnadie (me |nos )?(contesta|responde|atiende|hace caso)\b|\bno (me |nos )?(contestan|responden|atienden|hacen caso)\b|\b(me |nos )?(dejan?|dejaron|dejo) en visto\b|\b(cuanto|hasta cuando) (mas |tiempo )*(tengo que |hay que |voy a )?esper\w+\b")
     });
     let t = normalizar(texto);
-    R.is_match(&t) && !["reclam", "denunc", "estafa", "abogad", "devuelv", "enganar", "mintier", "mentir"].iter().any(|x| t.contains(x))
+    R.is_match(&t) && !["si se me dan", "si se dan", "si me falla", "si falla", "reclam", "denunc", "estafa", "abogad", "devuelv", "enganar", "mintier", "mentir"].iter().any(|x| t.contains(x))
 }
 
 /// «Ya me mandaron eso tres veces», «otra vez lo mismo»: se cansó de recibir lo mismo.
@@ -294,19 +294,26 @@ pub fn precio_real(texto: &str) -> bool {
     R.is_match(&normalizar(texto))
 }
 
+/// Lo dice de otro: por internet, una vez, en otro patio.
+fn le_paso_en_otro_lado(t: &str) -> bool {
+    ["por internet", "en linea", "por facebook", "en facebook", "la ultima vez", "la otra vez", "una vez", "en otro", "antes"].iter().any(|x| t.contains(x)) && !["ustedes me", "usted me", "su patio"].iter().any(|x| t.contains(x))
+}
+
 /// «¿No es estafa?», «¿son de confianza?». Quien dice que lo estafaron se queja: eso lo atiende una persona.
 pub fn desconfia(texto: &str) -> bool {
     static R: LazyLock<Oido> = LazyLock::new(|| {
-        oir(r"\b(estafa|estafas|estafador\w*|fraude|de confianza|confiables?|es de confiar|son de confiar|(es|son) serios?|(es|son|seria) seguros?a?s? (comprar|pagar|el pago|las entregas|la entrega|la compra)|(pago|entregas?|compra) (es|son) segur[oa]s?|que no (entregan|cumplen)|(pierden|perder|pierda|pierde) (el|su|mi|la) (dinero|plata|platita)|me da (miedo|desconfianza))\b|\b(no me|me) (vayan?|van?) a (estafar|enganar|robar)\b|\bno me (estafen?|enganen?|enganes)\b")
+        oir(r"\b(estafa|estafas|estafador\w*|fraude|de confianza|confiables?|es de confiar|son de confiar|(es|son) serios?|(es|son|seria) seguros?a?s? (comprar|pagar|el pago|las entregas|la entrega|la compra)|(pago|entregas?|compra) (es|son) segur[oa]s?|que no (entregan|cumplen)|(pierden|perder|pierda|pierde) (el|su|mi|la) (dinero|plata|platita)|me da (miedo|desconfianza))\b|^ ?(y |pero |oiga |amigo )*(esto |eso |todo |todo esto )?(si )?(es|son|sera) (real|reales|verdad|de verdad|en serio|cierto)[ ?!.]*$|\b(no me|me) (vayan?|van?) a (estafar|enganar|robar)\b|\bno me (estafen?|enganen?|enganes)\b")
     });
     let t = normalizar(texto);
-    R.is_match(&t) && !t.contains("estafaron") && !t.contains("enganaron")
+    // «Me interesa la Fiorino, pero la última vez me estafaron por internet»: le interesa y tiene miedo. No se queja de nosotros (tanda difícil, 25-dic).
+    static LE_PASO: LazyLock<Oido> = LazyLock::new(|| oir(r"\b(interesa|interesad[oa]|quiero|quisiera|gusta|miedo|desconfi\w+|recel\w+)\b.{0,60}\bme (estafaron|enganaron|robaron)\b|\bme (estafaron|enganaron|robaron)\b.{0,60}\b(miedo|desconfi\w+|recel\w+)\b"));
+    R.is_match(&t) && !t.contains("estafaron") && !t.contains("enganaron") || le_paso_en_otro_lado(&t) && LE_PASO.is_match(&t)
 }
 
 /// «¿Cuál me recomienda?», «¿cuál es mejor?».
 pub fn pide_consejo(texto: &str) -> bool {
     static R: LazyLock<Oido> = LazyLock::new(|| {
-        oir(r"\b(cual|que|cuales) (\w+ )?(me |nos |le |les )?(recomiend\w*|recomendari\w*|aconsej\w*|convien\w*|convendria\w*|sugier\w*)\b|\bcual (de .{1,16} )?(es|seria|esta|sale|saldria) (el |la )?mejor\b|\b(recomiend[ae]me|aconsej[ae]me)\b|\bcual (me llevo|me compro|compraria usted|escogeria usted)\b|\bcomo asesor\b|\b(digame|dime|diga) la verdad\b|\b(sale|sera|saldra|es) (muy |bien )?buen[oa] ?(carr\w+|auto|compra|opcion|modelo)?[ ?!.]*$|\b(me conviene|vale la pena)\b|\b(que me dice|que opina|que piensa|que tal le parece|que dice usted|su opinion) (de |del |sobre |de la )?(ese|esa|este|esta|el|la|los|las|usted)?\b|\bes (un )?(buen|buena|bueno) (auto|carro|carrito|vehiculo|maquina|opcion|compra)\b|\b(es|sera|seria) mejor (el|la|ese|esa|este|esta|un)\b|\bvale la pena\b|\bme conviene\b|\bentre (esos|estos|los) dos\b.{0,20}\b(cual|mejor)\b")
+        oir(r"\b(cual|que|cuales) (\w+ )?(me |nos |le |les )?(recomiend\w*|recomendari\w*|aconsej\w*|convien\w*|convendria\w*|sugier\w*)\b|\bcual (de .{1,16} )?(es|seria|esta|sale|saldria) (el |la )?mejor\b|\b(recomiend[ae]me|aconsej[ae]me)\b|\bcual (me llevo|me compro|compraria usted|escogeria usted)\b|^ ?(y |pero |amigo )*que tal (sale|salen|salio|resulta|anda)\b|\bcomo asesor\b|\b(digame|dime|diga) la verdad\b|\b(sale|sera|saldra|es) (muy |bien )?buen[oa] ?(carr\w+|auto|compra|opcion|modelo)?[ ?!.]*$|\b(me conviene|vale la pena)\b|\b(que me dice|que opina|que piensa|que tal le parece|que dice usted|su opinion) (de |del |sobre |de la )?(ese|esa|este|esta|el|la|los|las|usted)?\b|\bes (un )?(buen|buena|bueno) (auto|carro|carrito|vehiculo|maquina|opcion|compra)\b|\b(es|sera|seria) mejor (el|la|ese|esa|este|esta|un)\b|\bvale la pena\b|\bme conviene\b|\bentre (esos|estos|los) dos\b.{0,20}\b(cual|mejor)\b")
     });
     // «Es mejor el lunes» habla del día.
     let t = normalizar(texto);
@@ -318,7 +325,17 @@ pub fn ve_un_dano(texto: &str) -> bool {
     static R: LazyLock<Oido> = LazyLock::new(|| {
         oir(r"\b(tiene|veo|se ve|se le ve|noto|esta|viene) (un |una |ese |esa |este |esta |unos |algo |medio |bien |como )*(dano|danad[oa]|golpe|golpead[oa]|golpecito|choque|chocad[oa]|ray[oa]n\w*|rayad[oa]|abollad\w*|deterioro|deteriorad[oa]|oxido|oxidad[oa]|hundid[oa]|topad[oa]|despintad[oa]|parchad[oa]|roto|rota|trizad[oa])\b")
     });
-    R.is_match(&normalizar(texto)) && !texto.contains('?')
+    R.is_match(&normalizar(texto)) && !texto.contains('?') && !pregunta_por_un_dano(texto)
+}
+
+/// «Está chocado el Golf», «tiene golpes»: lo pregunta, aunque no ponga el signo. Contestarle «sí, por eso el precio» era inventarle un choque (cimientos, 25-dic).
+pub fn pregunta_por_un_dano(texto: &str) -> bool {
+    static R: LazyLock<Oido> = LazyLock::new(|| {
+        oir(r"^ ?(y |pero |oiga |amigo |disculpe |hola |una pregunta |ese |ese carro |el carro )*(no )?(esta|tiene|viene|ha sido|fue|es) (un |una |algun |alguna |algo |unos |medio )*(dano|danad[oa]|golpe|golpead[oa]|choque|chocad[oa]|ray[oa]n\w*|rayad[oa]|abollad\w*|oxid\w*|topad[oa]|roto|rota)\w*")
+    });
+    static LO_VE: LazyLock<Oido> = LazyLock::new(|| oir(r"\b(ahi|aqui|aquel|lado|adelante|atras|puerta|guardafango|parachoque\w*|capot|foto|fotos|se ve|veo)\b"));
+    let t = normalizar(texto);
+    R.is_match(&t) && (texto.contains('?') || !LO_VE.is_match(&t))
 }
 
 /// «Una foto de lo interno», «cómo está por dentro», «el motor»: lo que las fotos del catálogo casi nunca enseñan.
@@ -338,7 +355,7 @@ pub fn pide_parecidos(texto: &str) -> bool {
 /// «Es para mi hija que está aprendiendo», «algo para trabajar».
 pub fn para_quien(texto: &str) -> bool {
     static R: LazyLock<Oido> = LazyLock::new(|| {
-        oir(r"\b(es|seria|sera|quiero|necesito|busco|algo|uno|carr\w+|auto|comprar) (un (carr\w+|auto) )?(para|pa) (mi (hij\w+|espos\w+|mama|papa|herman\w+|novi\w+|mujer|senora|familia|sobrin\w+|niet\w+|trabajo|negocio)|mis (hij\w+|papas|padres)|la (familia|universidad|ciudad|finca|carga)|el (trabajo|campo|diario)|trabajar\w*|taxi|uber|indrive|didi|aprender|andar|uso diario|carga|reparto|entregas|viajar)\b|\best[ae]?y? aprendiendo a (manejar|conducir)\b|\b(mi|su|nuestro|seria el|es el) primer (carr\w+|auto|vehiculo)\b")
+        oir(r"\b(es|seria|sera|quiero|necesito|busco|algo|uno|carr\w+|auto|comprar) ((un )?(carr\w+|auto) )?((urgente\w*|bueno|barato|economico|ya|rapido|resistente) )?(para|pa) (mi (hij\w+|espos\w+|mama|papa|herman\w+|novi\w+|mujer|senora|familia|sobrin\w+|niet\w+|trabajo|negocio)|mis (hij\w+|papas|padres)|la (familia|universidad|ciudad|finca|carga)|el (trabajo|campo|diario)|trabajar\w*|taxi|uber|indrive|didi|aprender|andar|uso diario|carga|reparto|entregas|viajar|ir (al|a la|a mi|a) (trabaj\w+|universidad|u|oficina|colegio|clases|finca))\b|\best[ae]?y? aprendiendo a (manejar|conducir)\b|\b(mi|su|nuestro|seria el|es el) primer (carr\w+|auto|vehiculo)\b")
     });
     R.is_match(&normalizar(texto))
 }

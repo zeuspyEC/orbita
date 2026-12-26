@@ -146,7 +146,20 @@ fn rasgos(u: &Value, motor: Option<&str>, moto: bool) -> Option<String> {
     (!v.is_empty()).then(|| v.join(" · "))
 }
 
-fn unidad(u: &Value, fotos: Option<&Value>, tarjeta: Option<&Value>) -> Option<Vehiculo> {
+/// «2026-12-25T21:40:05.000Z» en segundos desde 1970. Siempre viene en UTC.
+fn instante(t: &str) -> Option<i64> {
+    let n: Vec<i64> = t.split(|c: char| !c.is_ascii_digit()).take(6).map(|x| x.parse().unwrap_or(-1)).collect();
+    let [a, m, d, h, mi, s] = n[..] else { return None };
+    if !(2000..2200).contains(&a) || !(1..=12).contains(&m) || !(1..=31).contains(&d) || !(0..24).contains(&h) || !(0..60).contains(&mi) || !(0..61).contains(&s) {
+        return None;
+    }
+    // Días desde 1970, contando el año desde marzo.
+    let (y, mes) = if m > 2 { (a, m - 3) } else { (a - 1, m + 9) };
+    let dia = 365 * y + y / 4 - y / 100 + y / 400 + (153 * mes + 2) / 5 + d - 1 - 719_468;
+    Some(dia * 86_400 + h * 3600 + mi * 60 + s)
+}
+
+fn unidad(u: &Value, fotos: Option<&Value>, tarjeta: Option<&Value>, minimo: Option<&Value>) -> Option<Vehiculo> {
     let externo = dato(u, &["/placa", "/id"])?;
     let moto = es_moto(u, &externo);
     // Lo que corrigió una persona manda sobre lo que dice la consulta oficial.
@@ -189,6 +202,14 @@ fn unidad(u: &Value, fotos: Option<&Value>, tarjeta: Option<&Value>) -> Option<V
         se_dice_vendido: u.get("decirVendido").and_then(Value::as_bool),
         salio_en: None,
         fuera_de_venta: false,
+        detalles: crate::anotado::detalles(u),
+        visita: dato(u, &["/visita"]).map(|t| normalizar(&t)).filter(|t| ["patio", "cita", "no"].contains(&t.as_str())),
+        prueba_manejo: u.get("pruebaManejo").and_then(Value::as_bool),
+        solo_contado: u.get("soloContado").and_then(Value::as_bool),
+        vendido_en: u.get("vendidoEl").and_then(Value::as_str).and_then(instante),
+        minimo: minimo.and_then(Value::as_f64).map(|p| p.round() as i64).filter(|p| *p > 0),
+        dejado: None,
+        dejado_por_persona: false,
     };
     // Una foto con otro precio diría algo que ya no es cierto: sin ella, va la foto normal.
     let precio = |x: &Value| x.get("precio").and_then(Value::as_f64).map(|p| p.round() as i64);
@@ -210,6 +231,8 @@ struct Leido {
     negocio: (Option<String>, Option<String>),
     /// Cuándo se agregó cada uno, como lo escribe el catálogo.
     agregado: HashMap<String, String>,
+    /// Las placas vendidas hace menos de 48 horas. `None`: no lo dice, y vale lo de antes.
+    recientes: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -231,14 +254,15 @@ fn interpretar(cuerpo: &[u8]) -> Result<Leido, String> {
         .iter()
         .filter_map(|u| {
             let de = |que: &str| dato(u, &["/placa", "/id"]).and_then(|p| j.get(que)?.get(&p));
-            unidad(u, de("fotos"), de("tarjetas")).filter(|v| vistos.insert(v.externo.clone()))
+            unidad(u, de("fotos"), de("tarjetas"), de("minimos")).filter(|v| vistos.insert(v.externo.clone()))
         })
         .collect();
     let mal = lista.len() - buenos.len();
     let texto = |p: &str| j.pointer(p).and_then(Value::as_str).map(str::trim).filter(|t| (2..=80).contains(&t.chars().count())).map(str::to_owned);
     let negocio = (texto("/negocio/nombre"), texto("/negocio/asesor"));
     let agregado = lista.iter().filter_map(|u| Some((dato(u, &["/placa", "/id"])?, u.get("agregado")?.as_str()?.to_owned()))).collect();
-    Ok(Leido { lista: buenos, mal, marca: marca(&j), negocio, agregado })
+    let recientes = j.get("recienVendidos").and_then(Value::as_array).map(|v| v.iter().filter_map(Value::as_str).map(str::to_owned).take(500).collect());
+    Ok(Leido { lista: buenos, mal, marca: marca(&j), negocio, agregado, recientes })
 }
 
 /// ¿Hay algo nuevo desde la última lectura? Ante cualquier duda, sí: se lee entero y se dice lo que falle.
@@ -294,7 +318,7 @@ fn poner_alla(direccion: &str, clave: &str, placa: &str, estado: &str, dice: Opt
     let (dia, s) = (ahora.div_euclid(86_400), ahora.rem_euclid(86_400));
     let (a, m, d) = orbita_intenciones::cuando::fecha(dia);
     u["actualizado"] = json!(format!("{a:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.000Z", s / 3600, s / 60 % 60, s % 60));
-    let r = red::poner(&format!("{direccion}/catalogo/{placa}"), &[("X-Clave", clave), ("X-Edicion-Base", &edicion), ("X-Dispositivo", "orbita")], &u, TAMANO)?;
+    let r = red::poner(&format!("{direccion}/catalogo/{placa}"), &[("X-Clave", clave), ("X-Edicion-Base", &edicion), ("X-Dispositivo", "orbita-whatsapp")], &u, TAMANO)?;
     // Que conteste bien no basta: tiene que haber quedado.
     match serde_json::from_slice::<Value>(&r.cuerpo) {
         Ok(v) if r.codigo == 200 && v.get("estado").and_then(Value::as_str) == Some(estado) => Ok(true),
@@ -386,7 +410,8 @@ async fn actualizar(base: &PgPool, c: &Carpetas, empresa: i64) -> Result<(catalo
     let Some(f) = catalogo::fuente(base, empresa).await.map_err(interno)? else { return Err("No hay un catálogo conectado".into()) };
     let hecho: Result<_, String> = async {
         let clave = std::fs::read_to_string(archivo_clave(c, empresa)?).map_err(|_| "Falta su clave: vuelve a conectarlo")?;
-        let Leido { lista, mal, marca, negocio, .. } =
+        let empieza = Instant::now();
+        let Leido { lista, mal, marca, negocio, recientes, .. } =
             tokio::task::spawn_blocking(move || traer(&f.direccion, &clave)).await.map_err(|e| e.to_string())??;
         if lista.is_empty() && f.leido.is_some() {
             let habia = catalogo::listar(base, empresa).await.map_err(interno)?.iter().any(|v| v.externo.is_some());
@@ -395,6 +420,11 @@ async fn actualizar(base: &PgPool, c: &Carpetas, empresa: i64) -> Result<(catalo
             }
         }
         let cambios = catalogo::leido(base, empresa, &lista).await.map_err(interno)?;
+        if let Some(v) = recientes {
+            catalogo::recien_vendidos(base, empresa, &v).await.map_err(interno)?;
+        }
+        // Va al final: quien espera para mandar un vehículo ya encuentra los cambios guardados.
+        catalogo::comprobado(base, empresa, empieza.elapsed().as_secs_f64()).await.map_err(interno)?;
         if negocio.0.is_some() || negocio.1.is_some() {
             orbita_datos::flujos::renombrar(base, empresa, None, negocio.0.as_deref(), negocio.1.as_deref()).await.map_err(interno)?;
         }
@@ -410,10 +440,18 @@ async fn actualizar(base: &PgPool, c: &Carpetas, empresa: i64) -> Result<(catalo
     hecho
 }
 
+async fn oir(base: &PgPool) -> orbita_datos::sqlx::Result<orbita_datos::sqlx::postgres::PgListener> {
+    let mut o = orbita_datos::sqlx::postgres::PgListener::connect_with(base).await?;
+    o.listen(orbita_datos::envios::CANAL_CATALOGO).await?;
+    Ok(o)
+}
+
 /// Mientras el servidor esté encendido.
 pub async fn mantener(base: PgPool, c: Carpetas) {
     // Lo último que se leyó bien de cada uno. Tras un fallo no hay marca: se lee entero.
     let mut marcas: HashMap<i64, (Option<Marca>, Instant)> = HashMap::new();
+    // Antes de mandar un vehículo se pide confirmarlo: entonces no se espera a la próxima vuelta.
+    let mut pedidos = None;
     loop {
         match catalogo::fuentes(&base).await {
             Ok(v) => {
@@ -425,7 +463,11 @@ pub async fn mantener(base: PgPool, c: Carpetas) {
                         let clave = archivo_clave(&c, f.empresa_id).ok().and_then(|r| std::fs::read_to_string(r).ok());
                         let Some(clave) = clave else { continue };
                         let dir = f.direccion.clone();
+                        let empieza = Instant::now();
                         if !tokio::task::spawn_blocking(move || cambio(&dir, &clave, &m)).await.unwrap_or(true) {
+                            if let Err(e) = catalogo::comprobado(&base, f.empresa_id, empieza.elapsed().as_secs_f64()).await {
+                                eprintln!("catálogo: {e}");
+                            }
                             if let Err(e) = catalogo::sin_cambios(&base, f.empresa_id).await {
                                 eprintln!("catálogo: {e}");
                             }
@@ -451,7 +493,18 @@ pub async fn mantener(base: PgPool, c: Carpetas) {
             }
             Err(e) => eprintln!("catálogo: {e}"),
         }
-        tokio::time::sleep(CADA).await;
+        if pedidos.is_none() {
+            pedidos = oir(&base).await.inspect_err(|e| eprintln!("catálogo: {e}")).ok();
+        }
+        match &mut pedidos {
+            Some(p) => {
+                if let Ok(Err(e)) = tokio::time::timeout(CADA, p.recv()).await {
+                    eprintln!("catálogo: {e}");
+                    pedidos = None;
+                }
+            }
+            None => tokio::time::sleep(CADA).await,
+        }
     }
 }
 
@@ -466,7 +519,7 @@ pub fn visible(v: &Vehiculo) -> Value {
     let foto = |(n, f): (usize, &String)| format!("/api/vehiculos/{}/foto/{n}?v={}", v.id, &huella(f)[..8]);
     json!({
         "id": v.id, "externo": v.externo, "nombre": v.nombre, "anio": v.anio, "precio": v.precio, "kilometraje": v.kilometraje,
-        "color": v.color, "transmision": v.transmision, "combustible": v.combustible, "detalle": v.detalle, "matricula": v.matricula, "rasgos": v.rasgos, "estado": v.estado, "moto": v.moto, "dichoVendido": v.dicho_vendido, "diceVendido": crate::salio::se_dice_vendido(v),
+        "color": v.color, "transmision": v.transmision, "combustible": v.combustible, "detalle": v.detalle, "matricula": v.matricula, "rasgos": v.rasgos, "detalles": v.detalles, "visita": v.visita, "pruebaManejo": v.prueba_manejo, "soloContado": v.solo_contado, "estado": v.estado, "moto": v.moto, "dichoVendido": v.dicho_vendido, "diceVendido": crate::salio::se_dice_vendido(v),
         "fotos": v.fotos.iter().enumerate().map(foto).collect::<Vec<_>>(),
         // La foto con precio que le llega al cliente, si su catálogo la tiene.
         "tarjeta": v.tarjeta.as_ref().map(|t| format!("/api/vehiculos/{}/foto/{}?v={}", v.id, catalogo::TARJETA, &huella(t)[..8])),
@@ -715,6 +768,8 @@ fn suena(p: &str) -> String {
             'l' if sigue == 'l' => ('i', 2),
             'g' if suave => ('j', 1),
             'x' | 'z' => ('s', 1),
+            // «Croun», «tuingo»: ahí la «w» suena a «u».
+            'w' if i > 0 && (matches!(v[i - 1], 't' | 'd' | 'k' | 'g') || !matches!(sigue, 'a' | 'e' | 'i' | 'o' | 'u')) => ('u', 1),
             'v' | 'w' => ('b', 1),
             'y' => ('i', 1),
             c => (c, 1),
@@ -762,7 +817,7 @@ fn del_nombre(nombre: &str) -> Nombre {
         m.clear();
     }
     let normal = normalizar(nombre);
-    let sueltas: Vec<&str> = palabras(&normal).collect();
+    let sueltas: Vec<&str> = palabras(&normal).map(|p| if p == "vw" { "volkswagen" } else { p }).collect();
     // «D-Max» también se dice «dmax», y el Lada 21214 nadie lo llama por su número.
     let juntas = sueltas.windows(2).filter(|w| w[0].len() == 1).map(<[&str]>::concat);
     let apodo = sueltas.iter().any(|p| matches!(*p, "2121" | "21213" | "21214")).then(|| "niva".to_owned());
@@ -773,6 +828,19 @@ fn del_nombre(nombre: &str) -> Nombre {
     let v = Arc::new(v);
     m.insert(nombre.to_owned(), v.clone());
     v
+}
+
+/// Los disponibles que llevan esa marca o ese modelo en el nombre: «Jeep» es la Jeep Patriot; «Fiat», el Mille y el Fiorino. Es lo último que se mira antes de decir «no tengo».
+pub fn del_patio<'a>(modelo: &str, v: &'a [Vehiculo]) -> Vec<&'a Vehiculo> {
+    let pide = normalizar(modelo);
+    let pide: Vec<&str> = palabras(&pide).collect();
+    v.iter()
+        .filter(|x| {
+            let nombre = normalizar(&x.nombre);
+            let suyas: Vec<&str> = palabras(&nombre).map(|p| if p == "vw" { "volkswagen" } else { p }).collect();
+            x.estado == "disponible" && !pide.is_empty() && pide.iter().all(|p| suyas.contains(p))
+        })
+        .collect()
 }
 
 /// Iguales salvo una letra cambiada, de más o de menos.
@@ -792,7 +860,10 @@ fn parecido(texto: &Dice, v: &Vehiculo) -> usize {
     let dichas: Vec<&str> = nombre.iter().filter(|(p, son)| texto.dice(p, son)).map(|x| x.0.as_str()).collect();
     // «El C3», «la Z1»: una letra y una cifra también es un modelo. «V6» y «V8» son motores.
     let corto = |p: &str| matches!(p.as_bytes(), [l, n] if l.is_ascii_alphabetic() && *l != b'v' && n.is_ascii_digit());
-    if !dichas.iter().any(|p| corto(p) || (p.len() >= 3 && p.contains(|c: char| c.is_ascii_alphabetic()))) {
+    // «El 21043»: cinco cifras seguidas no son un año ni un precio de los que hay aquí.
+    // «Hay 306», «algún 206»: tampoco lo es una de tres que no sea redonda. «220» o «300» sí podrían ser plata.
+    let numero = |p: &str| (p.len() == 5 || p.len() == 3 && !p.ends_with('0')) && p.bytes().all(|b| b.is_ascii_digit());
+    if !dichas.iter().any(|p| corto(p) || numero(p) || (p.len() >= 3 && p.contains(|c: char| c.is_ascii_alphabetic()))) {
         return 0;
     }
     let anio = v.anio.is_some_and(|a| texto.palabras.contains(a.to_string().as_str()));
@@ -807,6 +878,13 @@ fn como_se_llaman(normal: &str, v: &[Vehiculo]) -> String {
     // El Mille es un Uno: así lo pide todo el mundo.
     let hay = |n: &str| v.iter().any(|x| del_nombre(&x.nombre).iter().any(|(p, _)| p == n));
     let normal = if normal.contains("fiat uno") && hay("mille") && !hay("uno") { std::borrow::Cow::Owned(normal.replace("fiat uno", "fiat mille")) } else { normal };
+    // «La placa del jeep»: con un solo Jeep en el patio, habla de ese. «Busco un jeep» sigue siendo el tipo.
+    let normal = match v.iter().filter(|x| x.estado == "disponible" && normalizar(&x.nombre).starts_with("jeep ")).collect::<Vec<_>>()[..] {
+        [uno] if [" el jeep ", " la jeep ", " del jeep ", " al jeep ", " ese jeep "].iter().any(|x| format!(" {} ", palabras(&normal).collect::<Vec<_>>().join(" ")).contains(x)) => {
+            std::borrow::Cow::Owned(normal.replacen("jeep", &normalizar(&uno.nombre), 1))
+        }
+        _ => normal,
+    };
     let dudosa = |p: &str| p.len() >= 5 && (p.ends_with('s') || p.ends_with("ito") || p.ends_with("ita")) && !COMUNES.contains(&p) && !CORRIENTES.contains(&p);
     if !palabras(&normal).any(dudosa) {
         return normal.into_owned();
@@ -1056,8 +1134,16 @@ pub fn de_color(texto: &str, color: &str) -> bool {
     };
     let suyo: Vec<String> = normalizar(color).split_whitespace().map(grupo).collect();
     // «El corsa gris?», «el gris, tiene aire»: el signo va pegado a la palabra.
-    let dice: Vec<String> = texto.split(|c: char| !c.is_alphanumeric()).filter(|p| !p.is_empty()).map(grupo).collect();
-    !suyo.is_empty() && suyo.iter().all(|c| dice.contains(c))
+    let palabras: Vec<&str> = texto.split(|c: char| !c.is_alphanumeric()).filter(|p| !p.is_empty()).collect();
+    // «Le llevo la plata completa» es dinero: se le mandaban seis carros plateados (decimoquinta tanda, 25-dic).
+    let dinero = |i: usize| {
+        // «No vino nadie» tampoco es el color vino.
+        palabras[i] == "vino" && i > 0 && matches!(palabras[i - 1], "no" | "ya" | "si" | "el" | "ella" | "se" | "nadie" | "quien" | "cuando" | "mi")
+            || palabras[i] == "plata" && i > 0 && matches!(palabras[i - 1], "la" | "mi" | "su" | "esa" | "tengo" | "tenga" | "tiene" | "con" | "sin" | "mas" | "menos" | "poca" | "mucha" | "harta" | "llevo" | "traigo" | "falta" | "de" | "junto" | "junte" | "hay")
+    };
+    let dice: Vec<String> = (0..palabras.len()).filter(|i| !dinero(*i)).map(|i| grupo(palabras[i])).collect();
+    // «El celeste» es el «Celeste Perlado»: el primer color es el que se dice (octava tanda del simulacro, 25-dic).
+    suyo.first().is_some_and(|c| dice.contains(c))
 }
 
 /// Nombre, año y precio.
@@ -1310,13 +1396,38 @@ mod pruebas {
         assert!(interpretar(b"<html>").is_err() && interpretar(b"{}").is_err());
     }
 
+    /// Contrato 15: campos nuevos, uno que todavía no existe, uno a medias y el contrato de antes.
+    #[test]
+    fn lee_lo_nuevo_y_tolera_lo_que_no_conoce() {
+        let j = json!({
+            "contrato": 15, "algoQueNoExiste": { "a": [1] }, "recienVendidos": ["TST0002"], "minimos": { "TST0001": 3700 },
+            "unidades": [
+                { "placa": "TST0001", "marca": "Kia", "modelo": "Rio", "precio": 4000, "estado": "disponible", "campoDelFuturo": [{ "x": 1 }], "visita": "cita", "pruebaManejo": false, "soloContado": true,
+                  "detalles": [{ "tipo": "golpe", "texto": "rayón en la puerta" }, { "tipo": "holograma", "texto": "sello raro" }, { "tipo": "motor" }, { "texto": "sin tipo" }, 7] },
+                { "placa": "TST0002", "marca": "Kia", "modelo": "Rio", "precio": 4000, "estado": "vendido", "vendidoEl": "2026-12-25T21:40:05.000Z", "visita": "quizas", "detalles": "nada", "decirVendido": false },
+                { "placa": "TST0003", "marca": "Kia", "modelo": "Rio", "precio": 4000, "estado": "disponible" },
+            ],
+        });
+        let l = interpretar(j.to_string().as_bytes()).unwrap();
+        assert_eq!((l.lista.len(), l.mal, l.recientes), (3, 0, Some(vec!["TST0002".to_owned()])));
+        let [a, b, c] = &l.lista[..] else { panic!() };
+        assert_eq!(a.detalles.as_deref().unwrap(), ["golpe: rayón en la puerta", "otro: sello raro", "otro: sin tipo"]);
+        assert_eq!((a.visita.as_deref(), a.prueba_manejo, a.solo_contado, a.minimo), (Some("cita"), Some(false), Some(true), Some(3700)));
+        assert_eq!((b.vendido_en, b.visita.as_deref(), b.detalles.as_ref()), (Some(1_798_234_805), None, None));
+        assert_eq!((&c.detalles, &c.visita, c.prueba_manejo, c.solo_contado, c.minimo, c.vendido_en), (&None, &None, None, None, None, None), "el contrato de antes");
+        assert_eq!(instante("1970"), None);
+        assert_eq!(instante("2000-03-01T00:00:00Z"), Some(951_868_800));
+        assert!(!visible(a).to_string().contains("3700"), "el mínimo no sale en ninguna pantalla");
+        assert_eq!(interpretar(br#"{"unidades":[]}"#).unwrap().recientes, None);
+    }
+
     /// Uno con otro motor que el registrado, y lo que se escribe a mano (23-dic): no llegaba a Órbita.
     #[test]
     fn lo_escrito_a_mano_llega_y_manda_sobre_el_nombre_oficial() {
         let u = |manual: Value, version: &str| {
             let j = json!({ "placa": "TST0009", "precio": 4000, "estado": "disponible", "version": version, "manual": manual,
                 "consulta": { "sri": { "base": { "descripcionMarca": "MARCA", "descripcionModelo": "FARO SX 1.4I", "anioAuto": 2005 } } } });
-            let v = unidad(&j, None, None).unwrap();
+            let v = unidad(&j, None, None, None).unwrap();
             (v.nombre, v.rasgos.unwrap_or_default())
         };
         assert_eq!(u(json!({ "cilindraje": "1.6", "puertas": "5", "traccion": "4X4", "carroceria": "SUV" }), "SX"), ("Marca Faro SX 1.6".into(), "motor 1.6 · 5 puertas · 4x4 · SUV".into()));

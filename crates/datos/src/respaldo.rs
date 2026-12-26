@@ -14,7 +14,7 @@ type Fallo = Box<dyn std::error::Error + Send + Sync>;
 
 /// En el orden en que se pueden volver a cargar, con la versión en que apareció cada una: una copia antigua se
 /// comprueba con las que existían entonces. Las sesiones abiertas y los códigos para vincular no se guardan.
-const TABLAS: [(&str, i64); 41] = [
+const TABLAS: [(&str, i64); 43] = [
     // En orden de carga: cada una después de las que nombra.
     ("empresas", 1), ("usuarios", 1), ("conexiones", 1), ("contactos", 1), ("identidades", 1), ("listas", 17), ("conversaciones", 1),
     ("mensajes", 1), ("archivos", 1), ("tareas", 1), ("auditoria", 1), ("respuestas", 7), ("perfiles", 10),
@@ -23,7 +23,7 @@ const TABLAS: [(&str, i64); 41] = [
     ("etiquetas", 19), ("etiquetas_chats", 19), ("etiquetas_pedidos", 19),
     ("frases", 21), ("citas", 21), ("modelos", 21), ("sugerencias", 21), ("toques", 22), ("faltas_catalogo", 24),
     ("saberes", 33), ("preguntas", 33), ("palabras", 33), ("fallos", 33), ("pedidos", 34), ("avisos", 34), ("lo_dicho", 35), ("dias_especiales", 36),
-    ("tratos", 37), ("trato_pagos", 37), ("trato_movimientos", 37),
+    ("tratos", 37), ("trato_pagos", 37), ("trato_movimientos", 37), ("rebajas", 43), ("rebaja_pasos", 43),
 ];
 const FUERA: [&str; 3] = ["sesiones", "vinculaciones", "_sqlx_migrations"];
 const MANIFIESTO: &str = "manifiesto.txt";

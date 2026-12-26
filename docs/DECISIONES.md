@@ -64,3 +64,53 @@ clientes son botones de verdad, no dibujos: se pueden recorrer con el teclado y 
 **Un hilo para compilar en Windows.** `compilar.sh` usa uno por defecto y se detiene si queda poco disco: en una PC con poca
 memoria, varios a la vez llenan el archivo de paginación. Compila siempre con `--workspace`; pedir una pieza con `-p` cambia
 las opciones de las dependencias y las recompila.
+
+**La red no manda sobre la regla (25-dic).** Con 386 mensajes reales se miró qué pasa cuando no coinciden: la regla acertó siete veces por cada una de la red. La red contesta donde ninguna regla
+dice nada, que es donde más se gana.
+
+**Antes de decir «no lo tengo», se busca otra vez (25-dic).** Negar un vehículo que está en el catálogo pierde una venta. Se busca por marca, por modelo y por cómo suena, y solo entonces se niega.
+
+**Se junta y se descarta, no se manda todo (25-dic).** Marca, color, año y precio se suman entre este mensaje y los anteriores. Si queda uno, se habla de ese; si quedan varios, van esos.
+
+**El oído no escribe en inglés (25-dic).** El modelo sabe 25 idiomas y no deja escoger uno. Cuando un trozo sale con palabras inglesas que en español no existen, se vuelve a escribir sin permitirlas. Medido después con 34 audios: quien quita el inglés es el oído de la 0.2.0; esto no cambió ninguno de los 17 comparados y se queda solo como red de seguridad.
+No se prohíben desde el principio: así, lo que ya se oía bien no cambia.
+
+**Lo que no está anotado no se da por bueno (25-dic).** AutoPublicador ya dice los detalles de cada vehículo, si se puede ver y probar y si es solo de contado. Se repite lo anotado, tal cual. Si falta, se dice
+que se confirma y se le pregunta al dueño: que un golpe no esté en la lista no quiere decir que no lo tenga.
+
+**Una sola rebaja, y nunca por debajo del mínimo (25-dic, dueño).** Al que pide rebaja se le bajan $200, o lo que haya hasta el mínimo de ese vehículo si es menos. Sin mínimo anotado se mantiene el precio y se le
+avisa al dueño. Queda guardada por cliente y por vehículo: si vuelve otro día, se le mantiene. El mínimo es privado: no se le dice al cliente ni sale en ninguna pantalla.
+
+**Si insiste con el último precio, espera al dueño 10 minutos (25-dic, dueño).** Se detiene solo ese chat y se le avisa. Si él escribe, no se mete. Si nadie contestó, dice la frase que él dictó y el chat vuelve a la
+normalidad. Son 10 y no 30 porque así lo prefirió: cuando contesta una persona, el 72 % de las veces lo hace antes de 10 minutos y el 82 % antes de 30. Se cambia en los ajustes, de 5 a 120.
+
+**La pausa siempre termina (25-dic).** Escriba el dueño o no. Fuera del horario espera a que abra, y justo antes de enviar comprueba otra vez que nadie haya contestado y que el vehículo siga a la venta.
+
+
+**Negocia sola hasta el mínimo, por pasos (25-dic, 21:10, dueño; reemplaza lo de «una sola rebaja»).** Cada vez que el cliente insiste en el momento baja un paso ($200, se cambia en las frases). Si pone un precio:
+se le acepta cuando alcanza, se parte la diferencia cuando está cerca, y si está por debajo del mínimo se le dice que ese valor no se puede confirmar y decide el dueño. No baja sin mínimo anotado, ni de un precio
+que haya puesto una persona en el chat. Volver días después no es otra rebaja: primero se mantiene lo dicho. Cada paso queda en `rebaja_pasos` con el precio publicado, el descuento, en cuánto quedó y el mensaje que
+lo motivó. El mínimo sigue siendo privado.
+
+**De noche se contesta y la pausa no espera a que abra (25-dic, 19:55, dueño; corrige lo anterior).** Fuera de horario se da información; no se negocia ni se confirma una visita, y se dice el horario. Si la pausa
+por el precio se cumple a las dos de la mañana, se contesta a las dos. Se apaga en Ajustes. Esa misma noche dos de los tres clientes a los que se escribió después de las nueve contestaron en menos de cinco minutos.
+
+**El mismo mensaje no se repite el mismo día (25-dic, dueño).** Otro día sí, si tiene sentido. La ubicación va con la visita: si la piden sin decir día, primero se pregunta el día.
+
+**Una autorización vale para esa persona, no para la cola (25-dic, dueño).** Con lo que sale por iniciativa propia en pausa, se escribe solo a una lista cerrada de clientes aprobados. Antes de cada envío se vuelve a mirar
+que la conversación no haya cambiado, que el cliente no esté apartado, que el vehículo siga a la venta y que la pausa siga puesta. Van de uno en uno, cada dos a cuatro minutos y con el tope diario de siempre.
+**Tres cobros que no se mezclan (25-dic, 22:20, dueño).** *Comisión:* por vender el vehículo de un cliente se cobra un valor fijo, que se descuenta cuando se vende; al inicio no paga nada. *Diferencia:* lo que un
+cliente ofrece encima de su vehículo para llevarse otro es solo de su trato, y lo decide el dueño. *Papeles:* se cobran siempre al adquirir un carro o una moto, salvo que en ese trato vayan incluidos. La comisión y
+los papeles se escriben en los ajustes, nunca en el código. Dos de esos valores coincidieron una vez, y tres documentos los contaban distinto.
+
+**Después de una llamada, Órbita sigue (25-dic, 22:36, dueño).** Si una persona habló con el cliente, escribió de cuál vehículo y no le llegó nada, Órbita manda la foto con el precio, las demás fotos y la ficha, repite
+el precio que dijo esa persona y pregunta el día. Espera tres minutos por si la persona sigue. La llamada contestada no queda guardada en ninguna parte: se sabe por lo que se escribió después. Por eso exige que se nombre
+un solo vehículo disponible y que el cliente no haya escrito, o que se mencione la llamada, o que se le haya dado un precio.
+
+**Quien pide una característica recibe todos los que la cumplan (25-dic, 23:23, dueño).** «En rojo», «1.6», «automático»: van uno o varios, aunque ya se le hayan enviado, porque ahora pregunta otra cosa. Si no hay
+ninguno así, se le dice y se le manda lo más parecido, nunca como si fuera lo que pidió. Lo que no se parece en nada no se manda: queda anotado para avisarle. El tipo y el dinero no se cambian por un parecido. Es la
+excepción a «el mismo mensaje no se repite el mismo día» y afina el caso 17: el tipo se pregunta cuando no hay ninguno de ese color.
+
+**Lo que Órbita no puede dar se queda en «Ponerme al día» hasta que se atiende (25-dic, 23:50, dueño).** Verlo no es atenderlo: el aviso del teléfono se apaga al abrir el chat, la tarea no. Si el cliente pidió algo que se
+manda (un papel, una foto, un video), se quita cuando una persona le manda una imagen, un video o un documento; escribirle «ya se la busco» no basta. Si pidió una respuesta o una llamada, cuando una persona le escribe. Lo
+hecho fuera del chat se marca con «Ya lo atendí». Se miran todos los chats, también los que Órbita no contesta. De cada tarea queda con qué mensaje se atendió: de ahí se aprende.

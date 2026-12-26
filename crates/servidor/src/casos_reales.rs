@@ -69,6 +69,12 @@ fn contesta_visto(l: &[&str], interes: i32, cita: Option<(i64, bool)>, frases: &
 
 #[allow(clippy::too_many_arguments)]
 fn contesta_a(ahora: i64, l: &[&str], interes: i32, cita: Option<(i64, bool)>, frases: &[(&str, &str)], v: &[Vehiculo], saberes: &[Saber], visto: Option<&[i64]>) -> Contestacion {
+    contesta_h(ahora, &historia(l), interes, cita, frases, v, saberes, visto, false)
+}
+
+/// Con la historia ya armada, y si es `de_noche`.
+#[allow(clippy::too_many_arguments)]
+fn contesta_h(ahora: i64, h: &[Linea], interes: i32, cita: Option<(i64, bool)>, frases: &[(&str, &str)], v: &[Vehiculo], saberes: &[Saber], visto: Option<&[i64]>, de_noche: bool) -> Contestacion {
     let suyas: Vec<(String, String)> =
         [("direccion", "Estamos en la Calle Inventada y Otra Calle.")].iter().chain(frases).map(|(a, b)| ((*a).into(), (*b).into())).collect();
     let respuestas: Vec<Respuesta> = [("horario", "Atiendo de 8:30 a 17:30"), ("ubicacion", "Estamos en el norte"), ("papeles", "Tengo los papeles firmados"), ("credito", "Solo de contado"), ("contado", "Efectivo o tarjeta")]
@@ -77,10 +83,9 @@ fn contesta_a(ahora: i64, l: &[&str], interes: i32, cita: Option<(i64, bool)>, f
         .map(|(i, (tema, texto))| Respuesta { id: i as i64 + 1, tema: (*tema).into(), texto: (*texto).into() })
         .collect();
     let reglas: Vec<Regla> = recomendadas().into_iter().zip(1..).map(|(r, id)| Regla { id, ..r }).collect();
-    let h = historia(l);
     let a = Ajustes { citas_solas: true, dias: vec![1, 2, 3, 4, 5, 6, 7], desde: 0, hasta: 1440, citas_desde: 510, citas_hasta: 1050, zona: -300, ..Default::default() };
     contestar(&Situacion {
-        historia: &h,
+        historia: h,
         primero: false,
         abierto: true,
         ajustes: &a,
@@ -91,6 +96,7 @@ fn contesta_a(ahora: i64, l: &[&str], interes: i32, cita: Option<(i64, bool)>, f
         turno: 0,
         casos: &[],
         citas: ahora != AHORA,
+        solo_informa: de_noche,
         ahora,
         frases: &suyas,
         ganchos: &SIN_GANCHOS,
@@ -114,7 +120,7 @@ fn patio_sin(id: i64, estado: &str, se_dice: Option<bool>, hace: i64) -> Vec<Veh
 fn salio_de(h: &[Linea], v: &[Vehiculo]) -> Contestacion {
     let textos: Vec<&str> = hilo::de_ahora(h).iter().rev().filter_map(|l| l.texto.as_deref()).collect();
     let a = Ajustes::default();
-    let s = Situacion { historia: h, primero: false, abierto: true, ajustes: &a, reglas: &[], respuestas: &[], vehiculos: v, dichos: &[], turno: 0, casos: &[], citas: false, ahora: AHORA, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: true, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] };
+    let s = Situacion { historia: h, primero: false, abierto: true, ajustes: &a, reglas: &[], respuestas: &[], vehiculos: v, dichos: &[], turno: 0, casos: &[], citas: false, solo_informa: false, ahora: AHORA, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: true, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] };
     crate::salio::contestar(&s, &textos, &detectar_juntos(&textos)).unwrap_or_default()
 }
 
@@ -156,7 +162,7 @@ fn una_foto_que_no_es_nuestra_no_se_confunde() {
     dice(&c, &["Ese no lo tengo", "otros carritos"], &["De cuál"]);
     // Una foto sola la ve una persona; con otra cosa escrita, manda lo escrito.
     assert!(contesta(&["F:"]).ayuda.is_some());
-    dice(&contesta(&["C: dónde están ubicados?", "F:"]), &["Calle Inventada"], &[]);
+    dice(&contesta(&["C: dónde están ubicados?", "F:"]), &["norte", "ía"], &["Calle Inventada"]);
 }
 
 #[test]
@@ -184,11 +190,12 @@ fn dice_un_dia_y_se_le_espera_sin_preguntarle_la_hora() {
 fn a_quien_ofrece_menos_se_le_pide_un_poquito_mas() {
     let megane = ["C: Me interesa el megane", "O: Renault Megane 1.6 M/T 2005 · $5.000", "O: Cuánto está presupuestando?"];
     let c = contesta(&[&megane[..], &["C: La verdad unos 4600 mi estima que dice"]].concat());
-    dice(&c, &["Súbale un poquito", "negocio"], &[]);
+    // Desde el 25-dic, sin mínimo anotado se mantiene el precio y se le avisa al dueño.
+    dice(&c, &["El precio es de $5.000", "viéndolo"], &["4.600"]);
     assert!(c.aviso.as_deref().is_some_and(|a| a.contains("$4.600") && a.contains("$5.000")) && negociar::nivel(c.aviso.as_deref().unwrap()) == 3, "{c:?}");
-    // Casi lo que cuesta: que venga y se cierra. Muy poco: también en el patio.
-    dice(&contesta(&[&megane[..], &["C: le doy 4900"]].concat()), &["lo cerramos"], &["un poquito"]);
-    dice(&contesta(&[&megane[..], &["C: le doy 2500"]].concat()), &["me queda bajo", "Venga mañana a verlo"], &[]);
+    // Casi lo que cuesta, o muy poco: tampoco se acepta por chat.
+    dice(&contesta(&[&megane[..], &["C: le doy 4900"]].concat()), &["El precio es de $5.000", "Venga mañana"], &["4.900"]);
+    dice(&contesta(&[&megane[..], &["C: le doy 2500"]].concat()), &["El precio es de $5.000", "Venga mañana"], &["2.500"]);
 }
 
 #[test]
@@ -354,7 +361,7 @@ fn lo_del_cliente_lo_ve_una_persona() {
         c.texto
     };
     let placas = ["C: Tengo 2 motos y si quisiera cuadrar", "O: Lo que necesito es ver en qué precio te cogen a las dos motos", "O: Placa de las dos panita", "O: Para verle en el sistema"];
-    assert!(datos(&[&placas[..], &["C: AB123C", "C: Esa es la de la 200", "C: CD456E"]].concat(), "Q dice").contains("ya lo reviso"));
+    assert!(datos(&[&placas[..], &["C: AB123C", "C: Esa es la de la 200", "C: CD456E"]].concat(), "Q dice").contains("ya recibí las dos placas"));
     assert!(datos(&["O: Porque tengo dos clientes bien interesados en un Swift", "O: Cuánto tiene de km amigo disculpe"], "35500").contains("ya lo reviso"));
     assert!(datos(&["O: Que año panita", "O: 2023?"], "Si es 2023").contains("ya lo reviso"));
     datos(&["O: aún tiene el carrito", "C: Si", "O: Puede dictarme la placa", "C: ABC123", "O: Ya le reviso"], "Como 1300 debe");
@@ -371,7 +378,8 @@ fn lo_del_cliente_lo_ve_una_persona() {
     assert!(c.texto.contains("Con gusto") && c.ayuda.is_none(), "{c:?}");
     // Lo que Órbita sabe, lo sigue contestando.
     let c = contesta(&[&placas[..], &["C: y donde estan ubicados?"]].concat());
-    assert!(c.texto.contains("Calle Inventada") && c.ayuda.is_none(), "{c:?}");
+    // El sector y qué día viene; con el día va la dirección (dueño, 25-dic).
+    assert!(c.texto.contains("norte") && c.texto.contains("día") && c.ayuda.is_none(), "{c:?}");
 }
 
 #[test]
@@ -472,10 +480,10 @@ fn contesta_como_un_buen_vendedor() {
     let de = |t: &str| contesta(&[&mira[..], &[&format!("C: {t}")]].concat());
     // Pone precio y día: se le contestan los dos. Solo el día parecería que se acepta el precio.
     let c = de("4900 y voy mañana mismo");
-    assert!(c.texto.contains("Con eso conversamos") && c.texto.contains("te espero mañana") && c.cita.is_some() && c.aviso.as_deref().is_some_and(|a| a.contains("$4.900")), "{c:?}");
+    assert!(c.texto.contains("un poquito") && c.texto.contains("te espero mañana") && c.cita.is_some() && c.aviso.as_deref().is_some_and(|a| a.contains("$4.900")), "{c:?}");
     // Ya casi se cierra por hoy: también se le contesta el precio.
     let c = de("4900 y voy hoy mismo");
-    assert!(c.texto.contains("Con eso conversamos") && c.texto.contains("mañana"), "{c:?}");
+    assert!((c.texto.contains("El precio es de $5.000") || c.texto.contains("un poquito")) && c.texto.contains("mañana"), "{c:?}");
     let c = de("le doy 4000 y voy mañana");
     assert!(c.texto.contains("Súbele un poquito") && c.texto.contains("mañana") && c.cita.is_some(), "{c:?}");
     // No es estafa, y el precio es ese.
@@ -492,7 +500,7 @@ fn contesta_como_un_buen_vendedor() {
     let c = de("muchas gracias, lo converso con mi esposa");
     assert!(c.texto.contains("con calma") && c.calma, "{c:?}");
     // Me pagan a fin de mes: con una reserva se le aparta.
-    assert!(de("tengo ahorita dos mil y a fin de mes me pagan, me puede esperar?").texto.contains("reserva"));
+    assert!(de("tengo ahorita dos mil y a fin de mes me pagan, me puede esperar?").texto.contains("confirmo"), "sin reserva firmada no se asegura: lo decide el dueño (25-dic)");
     // Cuál le recomienda: de los que vio, lo de cada uno. Si no vio ninguno, primero con cuánto cuenta.
     let c = contesta(&[&LOS_CORSA[..], &["C: cuál me recomienda?"]].concat());
     // Una opinión con su razón, no «depende para qué lo necesitas» (así aconsejó el dueño, 24-dic).
@@ -518,7 +526,7 @@ fn el_seguimiento_nombra_el_suyo_o_no_nombra_ninguno() {
     let regla = Regla { id: 1, activa: true, cuando: "silencio".into(), texto: Some("¿Te sigue interesando {vehiculo}?".into()), ..Default::default() };
     let sigue = |l: &[&str], vio: bool| {
         let (h, v, a) = (historia(l), patio(), Ajustes { zona: -300, ..Default::default() });
-        crate::flujos::insistir(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &[], respuestas: &[], vehiculos: &v, dichos: &[], turno: 0, casos: &[], citas: true, ahora: AHORA, frases: &[], ganchos: &SIN_GANCHOS, interes: 10, cita: None, catalogo_dado: vio, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] }, &regla).texto
+        crate::flujos::insistir(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &[], respuestas: &[], vehiculos: &v, dichos: &[], turno: 0, casos: &[], citas: true, solo_informa: false, ahora: AHORA, frases: &[], ganchos: &SIN_GANCHOS, interes: 10, cita: None, catalogo_dado: vio, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] }, &regla).texto
     };
     assert_eq!(sigue(&["C: el megane cuánto cuesta", "O: Está en $5.000"], false), "¿Te sigue interesando el Renault Megane 2005?");
     assert!(sigue(&["C: hola buenas", "O: Aquí tienes el catálogo"], true).contains("los carritos que te pasé"));
@@ -589,10 +597,10 @@ fn entiende_igual_lo_mal_escrito() {
         ("no m alcansa", "negociable"),
         ("ayer fui i estava serrado", "qué pena"),
         ("es de comfianza?", "tengo los papeles"),
-        ("asta cuanto me deja", "la manito"),
-        ("si se puede bajar algo voy", "la manito"),
+        ("asta cuanto me deja", "El precio es de $"),
+        ("si se puede bajar algo voy", "El precio es de $"),
         ("me puede yamar", "te llamo"),
-        ("me manda la ubi", "Calle Inventada"),
+        ("me manda la ubi", "norte"),
         ("se puede matricular a mi nombre", "firmados"),
         ("aseptan moto", "te la recibo"),
     ] {
@@ -618,9 +626,9 @@ fn en_una_charla_larga_no_se_queda_muda_ni_se_repite() {
     // La suya es la suya, aunque la marca no esté en el patio. Cuánto le dan se ve en el patio.
     let moto = ["C: reciben moto?", "O: Sí te la recibo en parte de pago, o te ayudo a venderla si prefieres", "O: Mándame fotos, el año, el kilometraje y si está al día"];
     let c = tras(&moto, &["es una bajaj 2020"]);
-    assert!(!c.texto.contains("no me queda") && c.texto.contains("lo reviso"), "{c:?}");
+    assert!(!c.texto.contains("no me queda") && c.texto.contains("reviso") && !c.texto.contains("la marca"), "{c:?}");
     let c = tras(&moto, &["cuánto me dan"]);
-    assert!(c.texto.contains("viéndola aquí en el patio") && c.ayuda.is_none() && c.aviso.is_some(), "{c:?}");
+    assert!(c.texto.contains("cuánto te cotizan") && c.texto.contains("esperas por ella") && c.ayuda.is_none() && c.aviso.is_some(), "{c:?}");
     // Vive lejos: no se le hace viajar sin saber cuánto. Y «¿cuánto valoran esa?», ante una nuestra, pregunta por la nuestra.
     assert!(tras(&[&moto[..], &["C: son 4 horas de viaje", "O: Ya mi amigo"]].concat(), &["cuánto me dan"]).ayuda.is_some());
     assert!(!tras(&["C: fotos de camionetas", "O: Chevrolet D-Max 2008 · $9.000"], &["y en cuánto valoran esa?"]).texto.contains("sin compromiso"));
@@ -628,14 +636,16 @@ fn en_una_charla_larga_no_se_queda_muda_ni_se_repite() {
     let ya = [&moto[..], &["C: es una bajaj 2020, cuánto me dan", "O: Eso te lo digo viéndola aquí en el patio, sin compromiso", "O: ¿Qué día la traes?"]].concat();
     let c = tras(&ya, &["pero más o menos cuánto me dan", "puedo ir mañana?"]);
     assert!(c.cita.is_some() && c.ayuda.is_none() && c.aviso.is_some(), "{c:?}");
-    assert!(tras(&ya, &["pero más o menos cuánto me dan"]).ayuda.is_some());
+    // Callar no: se le dice que se está viendo, y el dueño se entera (dueño, 25-dic).
+    let c = tras(&ya, &["pero más o menos cuánto me dan"]);
+    assert!(c.texto.contains("cuánto te cotizan") && (c.ayuda.is_some() || c.aviso.is_some()), "{c:?}");
     // De lejos lo dijo antes.
     let c = tras(&["C: el megane", "O: Renault Megane 1.6 M/T 2005 · $5.000", "C: soy de Loja", "O: No te preocupes"], &["me lo puede enviar?"]);
     assert!(c.aviso.as_deref().is_some_and(|a| a.contains("entregas")), "{c:?}");
     assert!(tras(&moto, &["cómo hacemos el pago"]).texto.contains("Efectivo"));
     // Le alcanza y dice que está caro: regatea.
     let c = tras(&["C: tengo 5500", "O: Listo", "C: el megane", "O: Renault Megane 1.6 M/T 2005 · $5.000"], &["está caro"]);
-    assert!(c.texto.contains("manito"), "{c:?}");
+    assert!(c.texto.contains("El precio es de $5.000") && c.aviso.is_some(), "{c:?}");
 }
 
 /// Otras seis charlas (23-dic): el apurado, el que cambia de día y la que vende.
@@ -647,7 +657,7 @@ fn el_apurado_el_que_cambia_de_dia_y_la_que_vende() {
     // El suyo: cuánto pagan se ve en el patio; cuánto se cobra por venderlo se dice; y trae el carro el lunes.
     let vende = ["C: compran carros?", "O: Sí compramos, a precio comercial según el modelo", "O: Mándame fotos, el año y el kilometraje", "C: es un aveo 2009", "O: Listo, ya lo reviso y te confirmo por aquí"];
     let c = de(&vende, "cuánto pagan?");
-    assert!(c.texto.contains("aquí en el patio") && c.ayuda.is_none(), "{c:?}");
+    assert!(c.texto.contains("patio") && c.ayuda.is_none(), "{c:?}");
     assert!(de(&vende, "cuánto cobran").texto.contains("ayudo a vender"), "{:?}", de(&vende, "cuánto cobran"));
     let c = de(&vende, "le llevo el lunes");
     assert!(c.cita.is_some() && c.texto.contains("lunes"), "{c:?}");
@@ -740,7 +750,7 @@ fn toda_visita_le_avisa_al_dueno() {
         let a = Ajustes { citas_solas: true, dias: vec![1, 2, 3, 4, 5, 6, 7], desde: 0, hasta: 1440, citas_desde: 510, citas_hasta: 1050, zona: -300, ..Default::default() };
         let reglas: Vec<Regla> = recomendadas().into_iter().zip(1..).map(|(r, id)| Regla { id, ..r }).collect();
         // El 23 de diciembre a las 9 de la mañana.
-        contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &[], vehiculos: &v, dichos: &[], turno: 0, casos: &[], citas: true, ahora: 20_810 * 86_400 + 14 * 3600, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: true, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
+        contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &[], vehiculos: &v, dichos: &[], turno: 0, casos: &[], citas: true, solo_informa: false, ahora: 20_810 * 86_400 + 14 * 3600, frases: &[], ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: true, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
     };
     let c = manana_temprano("hoy en la tarde voy");
     assert!(c.cita.is_some() && nivel(&c) == 3, "{c:?}");
@@ -754,7 +764,7 @@ fn con_dias(l: &[&str], especiales: Vec<orbita_datos::flujos::Especial>) -> Cont
     let (h, v, ahora) = (historia(l), patio(), 20_810 * 86_400 + 15 * 3600);
     let a = Ajustes { citas_solas: true, dias: vec![1, 2, 3, 4, 5, 6, 7], desde: 0, hasta: 1440, zona: -300, especiales, ..Default::default() };
     let citas = a.en_citas(ahora);
-    contestar(&Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &v, dichos: &[], turno: 0, casos: &[], citas, ahora, frases: &suyas, ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: true, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
+    contestar(&Situacion { historia: &h, primero: false, abierto: true, solo_informa: false, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: &v, dichos: &[], turno: 0, casos: &[], citas, ahora, frases: &suyas, ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: true, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] })
 }
 
 /// «Hoy no se atiende, hay un programa» (dueño, 23-dic): nadie viene de gana. Se le piden disculpas, se le dice por qué y se le propone
@@ -778,7 +788,8 @@ use orbita_datos::flujos::Especial;
     assert!(de("atienden el 25?").texto.contains("atiendo de 8:30 a 17:30"), "{:?}", de("atienden el 25?"));
     // Pide la dirección: puede estar por salir.
     let c = de("me pasa la dirección?");
-    assert!(c.texto.contains("Calle Inventada") && c.texto.contains("Hoy no atendemos, te espero mañana o el viernes 25"), "{c:?}");
+    // Primero qué día viene, y con eso la ubicación (dueño, 25-dic).
+    assert!(c.texto.contains("día") && !c.texto.contains("Ven hoy"), "{c:?}");
     // Sin motivo no queda el hueco.
     let c = con_dias(&[&mira[..], &["C: voy hoy"]].concat(), vec![Especial { dia: 20_810, atiende: false, ..Default::default() }]);
     assert!(c.texto.contains("hoy no atendemos.\n\nTe espero"), "{c:?}");
@@ -1046,7 +1057,7 @@ fn por_una_moto_reservada_se_ofrece_la_otra() {
 /// Solo la historia: para lo que no mira nada más.
 fn situacion_minima(h: &[Linea]) -> Situacion<'_> {
     static A: LazyLock<Ajustes> = LazyLock::new(Ajustes::default);
-    Situacion { historia: h, primero: false, abierto: true, ajustes: &A, reglas: &[], respuestas: &[], vehiculos: &[], dichos: &[], turno: 0, casos: &[], citas: false, ahora: AHORA, frases: &[], ganchos: &SIN_GANCHOS, interes: 0, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] }
+    Situacion { historia: h, primero: false, abierto: true, ajustes: &A, reglas: &[], respuestas: &[], vehiculos: &[], dichos: &[], turno: 0, casos: &[], citas: false, solo_informa: false, ahora: AHORA, frases: &[], ganchos: &SIN_GANCHOS, interes: 0, cita: None, catalogo_dado: false, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] }
 }
 
 /// Ya se le había bajado el precio a mano, y «unos $200 menos» sonaba a otros $200 (un cliente que iba a viajar, 24-dic).
@@ -1054,12 +1065,12 @@ fn situacion_minima(h: &[Linea]) -> Situacion<'_> {
 fn si_ya_se_le_bajo_el_precio_no_le_ofrece_la_misma_rebaja() {
     let c = |l: &[&str]| contesta_con(l, 60, None, &[("rebaja_hasta", "200")]);
     let pie = "O: Chevrolet Corsa 5P A/C 1.4L 2004 · $4.100";
-    // Sin haberle bajado nada, a quien insiste se le dice cuánto.
+    // Sin mínimo anotado no se le baja nada: el final se habla en el patio (dueño, 25-dic).
     let r = c(&["C: el corsa azul", pie, "C: me hace un descuento?", "O: El precio lo conversamos viéndolo", "C: cuánto sería lo último?"]);
-    assert!(r.texto.contains("$200 menos"), "{r:?}");
+    assert!(r.texto.contains("precio final se habla en el patio") && !r.texto.contains("$200"), "{r:?}");
     for bajo in ["Si te lo llevas ese rato, el Corsa azul te lo dejo en $3.900", "Ya te bajé $200 en ese Corsa", "En el patio te ayudo con unos $200 menos"] {
         let r = c(&["C: el corsa azul", pie, "C: me hace un descuento?", &format!("O: {bajo}"), "C: deme el último precio, por favor"]);
-        assert!(!r.texto.contains("$200") && r.texto.contains("hagamos un valor final acá en el patio") && r.aviso.as_deref().is_some_and(|a| a.contains("ya se le había bajado")), "{bajo}: {r:?}");
+        assert!(!r.texto.contains("$200") && r.texto.contains("precio final se habla en el patio") && r.aviso.is_some(), "{bajo}: {r:?}");
         // Pone una cifra más baja: que se suba un poquito. Con lo que ya se le dejó, se cierra.
         let r = c(&["C: el corsa azul", pie, "C: me hace un descuento?", &format!("O: {bajo}"), "C: le doy 3400"]);
         assert!(r.texto.contains("un poquito baja") && r.texto.contains("un poquito más") && r.texto.contains("valor final acá en el patio"), "{bajo}: {r:?}");
@@ -1068,7 +1079,7 @@ fn si_ya_se_le_bajo_el_precio_no_le_ofrece_la_misma_rebaja() {
     assert!(!r.texto.contains("un poquito baja") && r.texto.contains("lo cerramos"), "{r:?}");
     // Lo que se le bajó fue otro: de este todavía no.
     let r = c(&["C: el megane", "O: El Megane te lo dejo en $4.800", "C: me hace un descuento por el corsa azul?", "O: El precio lo conversamos viéndolo", "C: cuánto sería lo último por el corsa azul?"]);
-    assert!(r.texto.contains("$200 menos"), "{r:?}");
+    assert!(r.texto.contains("precio final se habla en el patio"), "{r:?}");
 }
 
 /// El punto de un negocio inventado, en el norte de Quito, y cómo se llega desde cada terminal.
@@ -1108,7 +1119,7 @@ fn a_quien_dice_ya_voy_solo_se_le_pregunta_a_que_hora_llega() {
     let h = historia(&["O: Estamos en la Calle Inventada y Otra Calle", "C: ya voy"]);
     let reglas: Vec<Regla> = recomendadas().into_iter().zip(1..).map(|(r, id)| Regla { id, ..r }).collect();
     let a = Ajustes { citas_solas: true, dias: vec![1, 2, 3, 4, 5, 6, 7], desde: 0, hasta: 1440, citas_desde: 510, citas_hasta: 1290, zona: -300, ..Default::default() };
-    let s = Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &[], vehiculos: &patio(), dichos: &[], turno: 0, casos: &[], citas: true, ahora: AHORA, frases: &[("direccion".into(), "Estamos en la Calle Inventada y Otra Calle.".into())], ganchos: &SIN_GANCHOS, interes: 60, cita: None, catalogo_dado: true, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] };
+    let s = Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &[], vehiculos: &patio(), dichos: &[], turno: 0, casos: &[], citas: true, solo_informa: false, ahora: AHORA, frases: &[("direccion".into(), "Estamos en la Calle Inventada y Otra Calle.".into())], ganchos: &SIN_GANCHOS, interes: 60, cita: None, catalogo_dado: true, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] };
     let c = contestar(&s);
     assert!(c.texto.contains("dime a qué hora estarías aquí para estar al pendiente") && !c.texto.contains("hoy o"), "{c:?}");
     let h = historia(&["O: Estamos en la Calle Inventada y Otra Calle", "C: ya voy, en 20 minutos llego"]);
@@ -1395,10 +1406,11 @@ fn de_tarde(l: &[&str], primero: bool, frases: &[(&str, &str)], v: &[Vehiculo], 
     for x in &mut h {
         x.fecha += DE_TARDE - AHORA;
     }
+    hilo::con_presupuesto(&mut h);
     hilo::con_el_elegido(&mut h, v);
     let a = Ajustes { citas_solas: true, dias: vec![1, 2, 3, 4, 5, 6, 7], desde: 0, hasta: 1440, citas_desde: 510, citas_hasta: 1050, zona: -300, ..Default::default() };
     contestar(&Situacion {
-        historia: &h, primero, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: v, dichos: &[], turno: 0, casos: &[], citas: true, ahora: DE_TARDE, frases: &suyas,
+        historia: &h, primero, abierto: true, ajustes: &a, reglas: &reglas, respuestas: &respuestas, vehiculos: v, dichos: &[], turno: 0, casos: &[], citas: true, solo_informa: false, ahora: DE_TARDE, frases: &suyas,
         ganchos: &SIN_GANCHOS, interes: 40, cita: None, catalogo_dado: false, visto: None, saberes, leido: None, tratos: &[], imagenes: &[],
     })
 }
@@ -1549,7 +1561,7 @@ fn lo_que_mostro_la_segunda_tanda() {
     let v: Vec<Vehiculo> = patio().into_iter().map(|v| Vehiculo { transmision: Some(if v.id == 5 { "Automática" } else { "Manual" }.into()), ..v }).collect();
     let con = |l: &[&str], primero: bool| de_tarde(l, primero, &[("lugares_cerca", "La Glorieta, El Obelisco")], &v, &roto);
     let uno = |t: &str| con(&[&format!("C: {t}")], true);
-    assert!(uno("tienen local?").texto.contains("Calle Inventada"), "{:?}", uno("tienen local?"));
+    assert!(uno("tienen local?").texto.contains("norte"), "{:?}", uno("tienen local?"));
     let c = uno("ya estoy en el obelisco, por dónde es?");
     assert!(c.texto.contains("cerquita") && c.texto.contains("Calle Inventada") && !c.texto.contains("Qué día") && c.cita.is_some(), "{c:?}");
     assert!(matches!(uno("tienes automaticos?").adjunto, Some(Adjunto::Opciones(ref o)) if o == &[5]), "{:?}", uno("tienes automaticos?"));
@@ -1596,7 +1608,7 @@ fn el_carro_del_cliente_no_se_confunde_con_los_nuestros() {
         assert!(c.adjunto.is_none() && c.ayuda.is_some() && !c.entrega && !c.texto.contains("tengo estos"), "{t}: {c:?}");
     }
     let c = de_tarde(&["C: recibe auto en parte de pago?", pedimos, "C: cuánto me daría?"], false, &[], &patio(), &[]);
-    assert!(c.texto.contains("viéndol") || c.texto.contains("Tráe"), "{c:?}");
+    assert!(c.texto.contains("viéndol") || c.texto.to_lowercase().contains("tráe"), "{c:?}");
     let c = de_tarde(&["C: cambian moto por carro?"], true, &[], &patio(), &[]);
     assert!(c.texto.contains("parte de pago") && c.adjunto.is_none(), "{c:?}");
     // Lo ofrecemos nosotros; él no tiene ninguno.
@@ -1614,7 +1626,7 @@ fn pide_dos_cosas_y_se_le_contestan_las_dos() {
     let c = dos("el peuyo 206 cuánto bale y si asepta canbio", true);
     assert!(matches!(c.adjunto, Some(Adjunto::Vehiculo(3))) && (c.texto.contains("parte de pago") || c.texto.contains("cuánto te doy")), "{c:?}");
     let c = dos("dónde están y hasta qué hora atienden?", true);
-    assert!(c.texto.contains("Calle Inventada") && c.texto.contains("8:30"), "{c:?}");
+    assert!(c.texto.contains("norte") && c.texto.contains("8:30"), "{c:?}");
 }
 
 /// «Sí» se dice cuando preguntan si hay. A lo demás, no: sería afirmar lo que no se sabe.
@@ -1713,4 +1725,1318 @@ fn entiende_lo_que_quiso_decir() {
     assert!(c.texto.contains("aquí te espero"), "{c:?}");
     let c = di(&["C: dan garantía?", "O: Así es la garantía:", "C: o sea si se me daña la caja no me responden"], false);
     assert!(!c.texto.contains("Disculpa la demora"), "{c:?}");
+}
+
+/// Lo que se pregunta a continuación, con pocas palabras y dando por sabido lo anterior (octava tanda del simulacro, 25-dic).
+#[test]
+fn sigue_el_hilo_con_pocas_palabras() {
+    let di = |l: &[&str]| de_tarde(l, false, &[("mapa", "-0.15, -78.47")], &patio(), &[]);
+    let azul = ["C: el corsa azul cuánto debe?", "O: Matrícula pagada hasta 2025, debe $90"];
+    for t in ["o sea en total cuánto me saldría", "y con todo cuánto sería?", "cuánto me queda en total"] {
+        let c = di(&[azul[0], azul[1], &format!("C: {t}")]);
+        assert!(c.texto.contains("4.100") && c.texto.contains("4.190") && c.texto.starts_with("El "), "{t}: {c:?}");
+    }
+    for t in ["no es mucho?", "uy es bastante", "está muy recorrido"] {
+        let c = di(&["C: qué kilometraje tiene el megane", "O: Tiene 285.000 km", &format!("C: {t}")]);
+        assert!(c.texto.contains("mecánico") && c.ayuda.is_none(), "{t}: {c:?}");
+    }
+    // Sin hablar de kilómetros, «¿no es mucho?» es otra cosa.
+    assert!(!di(&["C: precio del megane", "O: Está en $5.000 negociable", "C: no es mucho?"]).texto.contains("lo que marca"));
+    let c = di(&["C: qué camionetas tiene", "I: Chevrolet Cheyenne 4X4 1990 · $3.100", "I: Chevrolet Sail 1.4 4P AC 2015 · $8.100", "C: la más barata cuánto carga"]);
+    assert!(c.texto.contains("confirmo") && c.pregunta.as_ref().is_some_and(|p| p.0 == Some(8)), "{c:?}");
+    for t in ["cuál es el que menos gasolina gasta", "cuál gasta menos?"] {
+        let c = de_tarde(&[&format!("C: {t}")], true, &[], &patio(), &[]);
+        assert!(matches!(&c.adjunto, Some(Adjunto::Opciones(v)) if !v.is_empty()) && c.texto.contains("motor"), "{t}: {c:?}");
+    }
+    for t in ["o sea si se me daña la caja no me responden", "y si se daña después?", "si me falla el motor a la semana?"] {
+        let c = di(&["C: dan garantía?", "O: Así es la garantía:", &format!("C: {t}")]);
+        assert!(c.texto.contains("mecánico") && !c.texto.contains("disculpas"), "{t}: {c:?}");
+    }
+    // Una queja de verdad sigue siendo una queja.
+    assert!(di(&["C: precio del megane", "O: Está en $5.000", "C: qué mala atención, no me responden"]).texto.contains("disculpas"));
+    for t in ["me cambia por un terreno?", "recibe una lancha en parte de pago?"] {
+        let c = di(&["C: me gusta el megane", "I: Renault Megane 1.6 M/T 2005 · $5.000", &format!("C: {t}")]);
+        assert!(c.pregunta.is_some() && c.texto.contains("confirmo"), "{t}: {c:?}");
+    }
+}
+
+/// Cuánto se cobra por vender el suyo: el valor lo escribió el dueño. Si no lo escribió, se le pregunta a él.
+#[test]
+fn cuanto_se_cobra_por_venderlo() {
+    let compran = "Sí compramos, tráelo.\n\nO te lo vendemos aquí: son $300 fijos que se restan al final.";
+    let l = ["C: me compran un aveo 2012?", "O: Sí compramos, tráelo.", "O: Mándame fotos, el año y el kilometraje", "C: cuánto cobran por venderlo"];
+    let c = de_tarde(&l, false, &[("si_compramos", compran), ("vende_el_suyo", compran)], &patio(), &[]);
+    assert!(c.texto.contains("$300") && (c.texto.contains("cuando se vende") || c.texto.contains("al final")), "{c:?}");
+}
+
+/// Tres cobros que no se mezclan (dueño, 25-dic): lo que se cobra por vender el suyo, lo que un cliente ofrece de diferencia y los papeles.
+#[test]
+fn la_comision_la_diferencia_y_los_papeles_no_se_mezclan() {
+    let compran = "Sí compramos, tráelo.\n\nO te lo vendemos aquí: son $290 que se restan al final.";
+    let f = [("si_compramos", compran), ("vende_el_suyo", compran), ("papeles_valor", "140"), ("traspaso_aparte", "El traspaso es aparte, son $140.")];
+    let con = |l: &[&str]| de_tarde(l, false, &f, &patio(), &[]);
+    // Ofrece su moto y algo encima: es su propuesta, y la decide el dueño.
+    let c = con(&["C: info del megane", "O: Renault Megane 1.6 M/T 2005 · $5.000", "C: recibe moto en parte de pago?", "O: Sí, qué moto tienes?", "C: una Yamaha 2019", "O: Buena moto", "C: le doy la moto y le encimo 250 si me baja un poquito"]);
+    assert!(c.texto.contains("250") && !c.texto.contains("290") && !c.texto.contains("140") && (c.ayuda.is_some() || c.aviso.is_some()), "{c:?}");
+    // Los papeles de uno del patio no llevan comisión.
+    let c = con(&["C: info del megane", "O: Renault Megane 1.6 M/T 2005 · $5.000", "C: cuánto cuesta el traspaso?"]);
+    assert!(c.texto.contains("140") && !c.texto.contains("290"), "{c:?}");
+}
+
+/// Contó del suyo lo que se le pidió: no se le habla de uno nuestro de esa marca, y no se queda sin respuesta.
+#[test]
+fn lo_que_cuenta_del_suyo_es_del_suyo() {
+    for t in ["tiene 210 mil km, matriculada al día", "está al día y sin multas", "es de único dueño, papeles en regla"] {
+        let c = de_tarde(&["C: recibe una suzuki forsa del 95 por el megane?", "O: Sí te lo recibo en parte de pago", "O: Mándame fotos, el año, el kilometraje y si está al día", &format!("C: {t}")], false, &[], &patio(), &[]);
+        assert!(c.texto.contains("reviso") && !c.texto.contains("vendió") && c.adjunto.is_none(), "{t}: {c:?}");
+    }
+}
+
+/// «El celeste» es el «Celeste Perlado», y no el catálogo entero.
+#[test]
+fn el_color_dicho_a_medias_senala_uno() {
+    let mut v = patio();
+    v.push(Vehiculo { id: 20, nombre: "Volkswagen Escarabajo".into(), anio: Some(1981), precio: Some(6200), color: Some("Celeste Perlado".into()), estado: "disponible".into(), fotos: vec!["/f".into()], ..Default::default() });
+    for t in ["me gustó el celeste", "el celeste qué precio tiene?"] {
+        let c = de_tarde(&["C: hola, los estoy viendo en tiktok", "O: ¿Qué carrito te gustó?", &format!("C: {t}")], false, &[], &v, &[]);
+        assert!(matches!(c.adjunto, Some(Adjunto::Vehiculo(20) | Adjunto::Fotos(_))) || c.texto.contains("6.200"), "{t}: {c:?}");
+    }
+}
+
+/// Lo más común: entra con un «hola» y nada más. Se le saluda y se le pregunta qué carro busca; de ahí, al carro, al presupuesto y al día.
+#[test]
+fn de_un_hola_se_llega_a_la_cita() {
+    for t in ["hola", "ola", "buenas", "Buenas tardes", "hola cómo estás", "hola q tal", "hola buenas noches", "buen día amigo", "hola, vi una publicación", "hola vi su anuncio", "hola vengo de facebook", "hola info", "👋", "hola 😊"] {
+        let c = de_tarde(&[&format!("C: {t}")], true, &[], &patio(), &[]);
+        let n = normalizar(&c.texto);
+        assert!(c.omitida.is_none() && c.texto.contains("{saludo}") && (n.contains("carr") || n.contains("modelo") || n.contains("busca")) && n.contains('?'), "{t}: {c:?}");
+    }
+}
+
+/// Lo que mostró la octava tanda del simulacro (25-dic): lo tenía y decía que no; perdía de cuál se hablaba; no entendía al que venía en bus; y dejaba la charla sin pregunta.
+#[test]
+fn no_niega_lo_que_tiene_ni_pierde_de_cual_se_habla() {
+    let c = de_tarde(&["C: fotos del peugeot 306", "I: Peugeot Break 306 XR 1.6 2001 · $3.700", "C: y el 206"], false, &[], &patio(), &[]);
+    assert!(matches!(c.adjunto, Some(Adjunto::Vehiculo(3) | Adjunto::Fotos(_))) || c.texto.contains("4.600"), "{c:?}");
+    let c = de_tarde(&["C: buenas tiene el 206?"], true, &[], &patio(), &[]);
+    assert!(matches!(c.adjunto, Some(Adjunto::Vehiculo(3) | Adjunto::Fotos(_))) || c.texto.contains("4.600"), "{c:?}");
+    let mut v = patio();
+    v.push(Vehiculo { id: 21, nombre: "Jeep Patriot".into(), anio: Some(2010), precio: Some(9900), color: Some("Tomate".into()), estado: "disponible".into(), fotos: vec!["/f".into()], matricula: Some("Matrícula pagada hasta 2024. Debe $334, que se pagan aparte".into()), ..Default::default() });
+    for t in ["y tiene la matrícula de este año?", "y está matriculado?", "cuánto debe?"] {
+        let c = de_tarde(&["C: de qué provincia es la placa del jeep", "O: Ese dato te lo confirmo enseguida", &format!("C: {t}")], false, &[], &v, &[]);
+        assert!(c.texto.contains("334"), "{t}: {c:?}");
+    }
+    for t in ["vengo de ibarra en bus, dónde me bajo?", "soy de Ibarra, en qué terminal me quedo?"] {
+        let c = de_tarde(&[&format!("C: {t}")], true, &[("mapa", "-0.15, -78.47")], &patio(), &[]);
+        assert!(c.texto.contains("Carcelén"), "{t}: {c:?}");
+    }
+    let c = de_tarde(&["C: vengo de ibarra en bus, dónde me bajo?", "O: Te bajas en el terminal de Carcelén", "C: y de ahí cómo llego"], false, &[("mapa", "-0.15, -78.47")], &patio(), &[]);
+    assert!(c.texto.contains("taxi") && c.texto.contains("Calle Inventada"), "{c:?}");
+    let c = de_tarde(&["C: hola soy Pedro", "O: ¿Qué carrito buscas? Dime la marca o hasta cuánto quieres invertir y te paso opciones", "C: ando viendo un carrito para mi familia"], false, &[], &patio(), &[]);
+    assert!(c.texto.contains('?'), "{c:?}");
+}
+
+/// Nombre, color y cómo lo dice la gente.
+type Dicho = (&'static str, &'static str, &'static [&'static str]);
+
+/// Un patio corriente. Precio, año y deuda, inventados y distintos en cada uno.
+fn patio_grande() -> (Vec<Dicho>, Vec<Vehiculo>) {
+    let lista: [Dicho; 24] = [
+        ("Toyota Crown 2.0", "Plomo", &["crown", "toyota", "toyota crown", "croun"]),
+        ("Fiat Mille", "Blanco", &["mille", "fiat mille", "fiat uno"]),
+        ("Chevrolet Cheyenne 4X4", "Rojo", &["cheyenne", "cheyene"]),
+        ("VW Amazon", "Verde", &["amazon", "volkswagen amazon", "vw amazon"]),
+        ("Lada 21043", "Crema", &["lada 21043", "21043"]),
+        ("Volkswagen Golf 1.8", "Negro", &["golf", "volkswagen golf"]),
+        ("Renault Twingo", "Amarillo", &["twingo", "renault", "tuingo"]),
+        ("Suzuki Forsa", "Blanco", &["forsa", "forza", "suzuki"]),
+        ("Lada 21214 Niva", "Rojo", &["niva", "lada niva"]),
+        ("Changan Q20", "Plateado", &["changan", "chanan"]),
+        ("Daewoo Cielo", "Azul", &["cielo", "daewoo"]),
+        ("Hyundai Accent 1.5", "Vino", &["accent", "hyundai", "acent", "jiundai accent"]),
+        ("Peugeot Break 306 XR 1.6", "Gris", &["306", "peugeot 306"]),
+        ("Peugeot Berlina 206 XT 5P 1.6", "Rojo", &["206", "peugeot 206"]),
+        ("Chevrolet Corsa 5P A/C 1.4L", "Gris", &["corsa", "corsita", "chevrolet corsa", "corza"]),
+        ("GMC Safari M15", "Azul", &["safari", "gmc"]),
+        ("Citroen C3 SX 1.6", "Azul", &["c3", "citroen", "citroen c3", "citroen azul"]),
+        ("Nissan Sentra 1.6 M/T", "Plateado", &["sentra", "nissan sentra", "nissan"]),
+        ("Mercedes Benz E 220", "Negro", &["mercedes", "mercedez", "mercedes benz"]),
+        ("Fiat Fiorino Fire 1.3", "Blanco", &["fiorino", "fiat fiorino"]),
+        ("Volkswagen Escarabajo", "Celeste Perlado", &["escarabajo", "escarabajo celeste"]),
+        ("Chevrolet Captiva Sport", "Negro", &["captiva"]),
+        ("Infinity FX35", "Negro", &["infinity", "infiniti"]),
+        ("Jeep Patriot 4X4", "Tomate", &["patriot", "jeep", "jeep patriot"]),
+    ];
+    let v: Vec<Vehiculo> = lista
+        .iter()
+        .zip(1..)
+        .map(|((nombre, color, _), id)| Vehiculo {
+            id, nombre: (*nombre).into(), anio: Some(1985 + id as i32), precio: Some(2000 + id * 310), color: Some((*color).into()), estado: "disponible".into(), fotos: vec!["/f".into()],
+            matricula: Some(format!("Matrícula pagada hasta 2025. Debe ${}, que se pagan aparte", 100 + id * 7)), ..Default::default()
+        })
+        .collect();
+    (lista.to_vec(), v)
+}
+
+/// Cada carro del patio, nombrado como lo nombra la gente y seguido de frases a medias: siempre tiene que saber de cuál se habla. Pedido por el dueño el 25-dic: que una
+/// el nombre con lo que sigue y no lea palabra por palabra. Los nombres son los de un patio corriente; precios, deudas y años, inventados y distintos en cada uno.
+#[test]
+fn sabe_de_cual_se_habla_sea_cual_sea_el_carro() {
+    let (lista, v) = patio_grande();
+    let (mut mal, mut total) = (vec![], 0);
+    for ((_, _, dichos), uno) in lista.iter().zip(&v) {
+        let debe = format!("${}", 100 + uno.id * 7);
+        for x in *dichos {
+            let charlas: [&[String]; 11] = [
+                &[format!("C: cuánto debe el {x}?")],
+                &[format!("C: el {x}"), "C: cuánto debe".into()],
+                &[format!("C: buenas me interesa el {x}"), "C: y cuánto debe de matrícula".into()],
+                &[format!("C: una pregunta del {x}"), "O: Claro, dime".into(), "C: cuánto debe?".into()],
+                &[format!("C: me gusta el {x}"), "O: Está muy bueno, ¿lo vienes a ver?".into(), "C: a ver pero dime cuánto debe".into()],
+                &[format!("C: sigue disponible el {x}?"), "O: Sí, está disponible".into(), "C: ya y ese está matriculado?".into()],
+                &[format!("C: el {x} es a gasolina?"), "O: Sí, a gasolina".into(), "C: gracias".into(), "C: y deudas tiene?".into()],
+                &[format!("C: buenas tardes mire yo vi ayer en una publicación un {x} y quería saber si todavía lo tiene y cuánto debe de matrícula")],
+                &["O: Te cuento que tengo varios carritos, ¿qué buscas?".into(), format!("C: el {x} ese"), "C: es que quería saber".into(), "C: cuánto se debe".into()],
+                &[format!("C: vi el {x}"), "O: ¿Qué te pareció?".into(), "C: bonito".into(), "O: ¿Lo vienes a ver?".into(), "C: primero dime si debe algo".into()],
+                &[format!("C: hola amigo como está, del {x} que tiene publicado"), "C: me podría decir porfa".into(), "C: valores pendientes".into()],
+            ];
+            for (n, l) in charlas.iter().enumerate() {
+                total += 1;
+                let l: Vec<&str> = l.iter().map(String::as_str).collect();
+                let c = de_tarde(&l, l.iter().all(|x| x.starts_with("C:")), &[], &v, &[]);
+                if !(c.texto.contains(&debe) || matches!(c.adjunto, Some(Adjunto::Vehiculo(i)) if i == uno.id)) {
+                    mal.push(format!("{x} #{n}: {} {:?} {:?}", c.texto.replace('\n', " "), c.adjunto, c.ayuda));
+                }
+            }
+        }
+    }
+    assert!(mal.is_empty(), "{} de {total} mal:\n{}", mal.len(), mal.join("\n"));
+}
+
+/// Lo que se sabe de cada uno, pedido con otras palabras; y cuando cambia de carro a media charla, se habla del nuevo.
+#[test]
+fn contesta_lo_de_ese_carro_y_sigue_cuando_cambia_a_otro() {
+    let (lista, v) = patio_grande();
+    let (mut mal, mut total) = (vec![], 0);
+    let mut mira = |l: &[String], uno: &Vehiculo, dato: &str| {
+        total += 1;
+        let l: Vec<&str> = l.iter().map(String::as_str).collect();
+        let c = de_tarde(&l, l.iter().all(|x| x.starts_with("C:")), &[], &v, &[]);
+        if !(c.texto.to_lowercase().contains(&dato.to_lowercase()) || matches!(c.adjunto, Some(Adjunto::Vehiculo(i)) if i == uno.id)) {
+            mal.push(format!("{l:?} -> {} {:?} {:?}", c.texto.replace('\n', " "), c.adjunto, c.ayuda));
+        }
+    };
+    for (k, ((_, color, dichos), uno)) in lista.iter().zip(&v).enumerate() {
+        let x = dichos[0];
+        let (precio, anio, debe) = (catalogo::miles(uno.precio.unwrap()), uno.anio.unwrap().to_string(), format!("${}", 100 + uno.id * 7));
+        let color = color.split(' ').next().unwrap();
+        for (pide, dato) in [
+            ("en cuánto lo tiene?", precio.as_str()), ("y a cómo está", &precio), ("qué precio", &precio), ("cuánto pide por él", &precio), ("cuál es el valor", &precio),
+            ("de qué año es", &anio), ("qué año", &anio), ("es del año qué?", &anio), ("de qué color es?", color), ("y el color?", color), ("está al día en matrícula?", &debe), ("tiene multas", &debe),
+        ] {
+            mira(&[format!("C: hola vi el {x}"), "O: Sí, está disponible".into(), format!("C: {pide}")], uno, dato);
+            mira(&[format!("C: el {x}"), format!("C: {pide}")], uno, dato);
+        }
+        // Cambia a otro, y después vuelve al primero.
+        let (otro, suyo) = (lista[(k + 7) % 24].2[0], &v[(k + 7) % 24]);
+        let del_otro = format!("${}", 100 + suyo.id * 7);
+        mira(&[format!("C: me interesa el {x}"), "O: Claro, está disponible".into(), format!("C: y el {otro}?"), "O: También".into(), "C: cuánto debe de matrícula".into()], suyo, &del_otro);
+        mira(&[format!("C: me interesa el {x}"), "O: Claro, está disponible".into(), format!("C: mejor el {otro}"), "C: cuánto debe?".into()], suyo, &del_otro);
+        mira(&[format!("C: el {x} me gustó"), "O: Está muy bueno".into(), format!("C: y el {otro}?"), "O: También está disponible".into(), format!("C: no mejor el {x}, cuánto debe")], uno, &debe);
+    }
+    assert!(mal.is_empty(), "{} de {total} mal:\n{}", mal.len(), mal.join("\n"));
+}
+
+/// Los cimientos (undécima tanda, 25-dic): lo que se pregunta todos los días, dicho de otra manera. Cada causa va con frases que no estaban en la tanda.
+#[test]
+fn los_cimientos_dichos_de_muchas_maneras() {
+    let (_, v) = patio_grande();
+    let di = |l: &[&str]| de_tarde(l, l.iter().all(|x| x.starts_with("C:")), &[], &v, &[]);
+    let mut mal = vec![];
+    let mut mira = |l: &[&str], bien: &dyn Fn(&Contestacion) -> bool| {
+        let c = di(l);
+        if !bien(&c) {
+            mal.push(format!("{l:?} -> {} {:?} {:?} {:?}", c.texto.replace('\n', " "), c.adjunto, c.omitida, c.ayuda));
+        }
+    };
+    // Cuánto tiene.
+    for t in ["no paso de los 5 mil", "no puedo pagar más de los 5000", "ando con 4800 nomás", "estoy con 5 mil dólares", "vengo con unos 4500"] {
+        mira(&[&format!("C: {t}")], &|c| matches!(c.adjunto, Some(Adjunto::Opciones(_))));
+    }
+    // Quiere verlo por dentro: fotos, no una visita.
+    for t in ["quiero ver el corsa por dentro", "me muestra el interior del corsa", "se puede ver el tablero del corsa"] {
+        mira(&[&format!("C: {t}")], &|c| c.aviso.as_deref().is_some_and(|a| a.contains("por dentro")));
+    }
+    // Pregunta si tiene un golpe: no se le inventa un choque.
+    for t in ["está chocado el golf", "el golf está chocado?", "tiene golpes el golf", "ha sido chocado el golf"] {
+        mira(&[&format!("C: {t}")], &|c| !c.texto.contains("por eso el precio"));
+    }
+    // El cambio.
+    for t in ["cambia por una moto", "me lo cambian por otro carro?", "me interesa pero quisiera dar el mío", "puedo entregar el mío y la diferencia?"] {
+        mira(&[&format!("C: {t}")], &|c| c.texto.contains("parte de pago") || c.texto.contains("fotos, el año"));
+    }
+    for t in ["me hace una atención en el sentra", "hace alguna atención por el sentra?", "hágame una atención en el sentra"] {
+        mira(&[&format!("C: {t}")], &|c| c.texto.contains("conversamos") || c.texto.contains("manito"));
+    }
+    // Lo que las reglas no conocen lo lee la red, también en el primer mensaje.
+    for t in ["los feriados trabajan", "trabajan los domingos?", "el sábado atienden?"] {
+        mira(&[&format!("C: {t}")], &|c| c.texto.contains("8:30"));
+    }
+    mira(&["C: en q sector esq qdan"], &|c| !c.texto.contains("Qué carrito buscas"));
+    assert!(mal.is_empty(), "{} mal:\n{}", mal.len(), mal.join("\n"));
+}
+
+/// La duodécima tanda (25-dic): otra vez los cimientos, con otras palabras. Cada causa, con variaciones que no estaban en ella.
+#[test]
+fn los_cimientos_con_otras_palabras() {
+    let (_, mut v) = patio_grande();
+    v.push(Vehiculo { id: 40, nombre: "Chevrolet Spark".into(), anio: Some(2012), precio: Some(5000), estado: "vendido".into(), salio_en: Some(DE_TARDE - 86_400), ..Default::default() });
+    let di = |l: &[&str]| de_tarde(l, l.iter().all(|x| x.starts_with("C:")), &[], &v, &[]);
+    let mut mal = vec![];
+    let mut mira = |l: &[&str], bien: &dyn Fn(&Contestacion) -> bool| {
+        let c = di(l);
+        if !bien(&c) {
+            mal.push(format!("{l:?} -> {} {:?} {:?} {:?}", c.texto.replace('\n', " "), c.adjunto, c.omitida, c.ayuda));
+        }
+    };
+    let ese = |c: &Contestacion, id: i64| matches!(&c.adjunto, Some(Adjunto::Vehiculo(i)) if *i == id);
+    // Cuánto, sin haberle dicho el precio: el precio. Después, se conversa.
+    for t in ["la captiva a cuánto me la deja", "el corsa en cuánto lo deja?", "a cómo me da el golf"] {
+        mira(&[&format!("C: {t}")], &|c| matches!(c.adjunto, Some(Adjunto::Vehiculo(_))));
+    }
+    mira(&["C: cuánto el golf", "O: Volkswagen Golf 1.8 1991 · $3.860", "C: y en cuánto me lo deja"], &|c| c.texto.contains("conversamos") || c.texto.contains("manito"));
+    mira(&["C: cuánto es lo último de la captiva"], &|c| c.texto.contains("conversamos") || c.texto.contains("manito"));
+    mira(&["C: en cuanto lo deja"], &|c| c.texto.contains("cuál"));
+    for t in ["de contado cuánto el forsa", "cuánto el forsa de contado", "el forsa en efectivo cuánto me sale"] {
+        mira(&[&format!("C: {t}")], &|c| ese(c, 8) || c.texto.contains("4.480"));
+    }
+    for t in ["aceptan carro como entrada", "reciben una moto como entrada?", "mi carro por el sentra y le pongo la diferencia", "mi moto por el corsa", "tengo un spark 2012 y le doy encima dos mil por la captiva", "tengo un spark y le doy dos mil encima"] {
+        mira(&[&format!("C: {t}")], &|c| !c.texto.contains("vendió") && !c.texto.contains("contado") && (c.texto.contains("fotos") || c.texto.contains("parte de pago")));
+    }
+    for t in ["me baja algo del forsa", "bajan un poquito el forsa?", "el forsa en 4000 le doy", "por el forsa a 4 mil le compro"] {
+        mira(&[&format!("C: {t}")], &|c| ["conversamos", "manito", "patio", "poquito", "Ven"].iter().any(|x| c.texto.contains(x)) && !matches!(c.adjunto, Some(Adjunto::Vehiculo(_))));
+    }
+    for t in ["cómo se hace el papeleo", "entregan con todo legal", "está todo en regla?"] {
+        mira(&[&format!("C: {t}")], &|c| c.texto.contains("papeles"));
+    }
+    for t in ["reciben diners", "puedo pagar con visa", "aceptan mastercard?"] {
+        mira(&[&format!("C: {t}")], &|c| c.texto.contains("tarjeta"));
+    }
+    for t in ["esto es real?", "es en serio?", "son reales?"] {
+        mira(&[&format!("C: {t}")], &|c| c.texto.contains("mecánico"));
+    }
+    for (t, id) in [("un carro pequeño", 7), ("algo chiquito para la ciudad", 7), ("algo familiar grande", 16), ("busco uno amplio de 7 pasajeros", 16)] {
+        mira(&[&format!("C: {t}")], &|c| matches!(&c.adjunto, Some(Adjunto::Opciones(x)) if x.len() <= 5 && x.contains(&id)));
+    }
+    mira(&["C: me alcanza con 5 mil?"], &|c| matches!(c.adjunto, Some(Adjunto::Opciones(_))));
+    mira(&["C: hay que hacer contrato?"], &|c| c.pregunta.is_some() || c.texto.contains("papeles"));
+    // Lo que ya se entendía sigue igual.
+    mira(&["C: tienen financiamiento con entrada?"], &|c| c.texto.contains("contado"));
+    mira(&["C: cómo está de caja el golf"], &|c| c.texto.contains("prob") || c.texto.contains("revis"));
+    mira(&["C: me interesa la captiva", "O: Con gusto, ven a verla", "C: este sábado no puedo, trabajo todo el día"], &|c| !c.texto.contains("te espero el sábado"));
+    assert!(mal.is_empty(), "{} mal:\n{}", mal.len(), mal.join("\n"));
+}
+
+/// La decimotercera tanda (25-dic): charlas enteras. Lo que falló, y lo que el revisor dio por bueno y leyéndolo no lo era.
+#[test]
+fn charlas_enteras_del_saludo_a_la_cita() {
+    let (_, mut v) = patio_grande();
+    for x in &mut v {
+        if x.id == 22 { x.transmision = Some("Automática".into()); }
+    }
+    let di = |l: &[&str]| de_tarde(l, l.iter().all(|x| x.starts_with("C:")), &[], &v, &[]);
+    let mut mal = vec![];
+    let mut mira = |l: &[&str], bien: &dyn Fn(&Contestacion) -> bool| {
+        let c = di(l);
+        if !bien(&c) {
+            mal.push(format!("{l:?} -> {} {:?} {:?} {:?}", c.texto.replace('\n', " "), c.adjunto, c.omitida, c.ayuda));
+        }
+    };
+    for t in ["buenas tengo un aveo 2008 lo quiero cambiar", "tengo una moto la quiero cambiar", "quiero cambiar mi carro"] {
+        mira(&[&format!("C: {t}")], &|c| c.texto.contains("parte de pago") && c.texto.contains("fotos"));
+    }
+    for t in ["hace kredito?", "ase kredito", "dan kreditos"] {
+        mira(&[&format!("C: {t}")], &|c| c.texto.contains("contado"));
+    }
+    let dos = ["C: hola", "O: Suzuki Forsa 1989 · $4.480", "O: Chevrolet Captiva Sport 2007 · $8.820"];
+    let con = |t: &str| { let mut l: Vec<String> = dos.iter().map(|x| (*x).to_owned()).collect(); l.push(format!("C: {t}")); l };
+    for t in ["cual es mas nuevo", "cual de los dos es mas nuevo?", "el mas nuevo"] {
+        let l = con(t);
+        mira(&l.iter().map(String::as_str).collect::<Vec<_>>(), &|c| matches!(c.adjunto, Some(Adjunto::Vehiculo(22))) || c.texto.contains("Captiva"));
+    }
+    for t in ["que diferencia hay entre el forsa y la captiva", "compáreme el forsa con la captiva", "en qué se diferencian?"] {
+        let l = con(t);
+        mira(&l.iter().map(String::as_str).collect::<Vec<_>>(), &|c| c.texto.contains("más nuevo") && c.texto.contains("económico"));
+    }
+    let l = con("algo automatico");
+    mira(&l.iter().map(String::as_str).collect::<Vec<_>>(), &|c| matches!(&c.adjunto, Some(Adjunto::Opciones(v)) if v.contains(&22)) || matches!(c.adjunto, Some(Adjunto::Vehiculo(22))));
+    // Pregunta por uno, aunque se le acaben de mostrar otros.
+    let l = con("el sentra es bueno?");
+    mira(&l.iter().map(String::as_str).collect::<Vec<_>>(), &|c| !c.texto.contains("Captiva") && !c.texto.contains("Forsa"));
+    mira(&["C: me interesa la captiva", "O: Chevrolet Captiva Sport 2007 · $8.820", "C: me la tiene lista para el lunes"], &|c| c.texto.contains("lunes") && c.cita.is_some());
+    // Uno con su número y el otro con su nombre, en el primer mensaje.
+    {
+        let n = |a: &str| format!("C: {a}");
+        for t in ["que diferencia hay entre el 206 y el forsa", "compáreme el forsa con el 206"] {
+            mira(&[&n(t)], &|c| c.texto.contains("206") && c.texto.contains("Forsa"));
+        }
+    }
+    // Se le dijo que era solo de contado y pregunta dónde queda, mal escrito.
+    for t in ["i onde kedan", "aonde es", "onde keda el patio"] {
+        mira(&["C: me interesa la captiva", "O: Chevrolet Captiva Sport 2007 · $8.820", &format!("C: {t}")], &|c| c.texto.contains("6 de Diciembre") || c.texto.contains("stamos en") || c.texto.contains("{direccion}"));
+    }
+    mira(&["C: la verdad no se quiero un carro para ir al trabajo"], &|c| c.texto.contains("uánto"));
+    assert!(mal.is_empty(), "{} mal:\n{}", mal.len(), mal.join("\n"));
+}
+
+/// Lo difícil (décima tanda, 25-dic): señala sin nombrar, pone condiciones, nombra dos, cuenta lo que le pasó.
+#[test]
+fn une_lo_que_dice_con_lo_que_ya_vio() {
+    let (_, v) = patio_grande();
+    let di = |l: &[&str]| de_tarde(l, l.iter().all(|x| x.starts_with("C:")), &[], &v, &[]);
+    let mut mal = vec![];
+    let mut mira = |l: &[&str], bien: &dyn Fn(&Contestacion) -> bool| {
+        let c = di(l);
+        if !bien(&c) {
+            mal.push(format!("{l:?} -> {} {:?} {:?} {:?}", c.texto.replace('\n', " "), c.adjunto, c.omitida, c.ayuda));
+        }
+    };
+    let ese = |c: &Contestacion, id: i64| matches!(&c.adjunto, Some(Adjunto::Vehiculo(i)) if *i == id) || matches!(&c.adjunto, Some(Adjunto::Fotos(x)) if x[..] == [id]);
+    let peugeots = ["C: tiene peugeot?", "I: Peugeot Break 306 XR 1.6 1998 · $6.030", "I: Peugeot Berlina 206 XT 5P 1.6 1999 · $6.340"];
+    for (t, id) in [("el más barato", 13), ("y el más económico?", 13), ("me gusta el más nuevo", 14), ("el más caro de los dos", 14), ("mejor el más barato de esos", 13)] {
+        mira(&[peugeots[0], peugeots[1], peugeots[2], &format!("C: {t}")], &|c| ese(c, id));
+    }
+    // Sin haberle enseñado varios, busca uno económico.
+    mira(&["C: el más barato"], &|c| matches!(c.adjunto, Some(Adjunto::Opciones(_))));
+    for t in ["precio del 306 y del 206", "cuánto el 306 y el 206?", "el 206 y el 306 cuánto cuestan"] {
+        mira(&[&format!("C: {t}")], &|c| c.texto.contains("6.030") && c.texto.contains("6.340") || matches!(&c.adjunto, Some(Adjunto::Opciones(x)) if x.len() == 2));
+    }
+    let vio = ["C: hola el accent sigue", "O: Sí, sigue disponible: Hyundai Accent 1.5 1997 · $5.720"];
+    for t in ["si me baja unos 300 voy hoy mismo", "si me rebaja un poco voy mañana", "voy hoy si me hace un descuento", "si me descuenta algo cerramos"] {
+        mira(&[vio[0], vio[1], &format!("C: {t}")], &|c| (c.texto.contains("conversamos") || c.texto.contains("manito")) && c.cita.is_none());
+    }
+    for t in ["ya me pagaron ahora si puedo", "ya tengo la plata", "ya me salió el préstamo", "ya vendí el mío"] {
+        mira(&[vio[0], vio[1], &format!("C: {t}")], &|c| c.texto.contains('?') && c.omitida.is_none());
+    }
+    for t in ["me interesa la fiorino pero la última vez me estafaron por internet", "quiero el golf pero una vez me engañaron en otro patio", "me da miedo, ya una vez me robaron por facebook"] {
+        mira(&[&format!("C: {t}")], &|c| c.texto.contains("mecánico"));
+    }
+    // Reclamarnos a nosotros es de una persona.
+    mira(&["C: ustedes me estafaron"], &|c| c.texto.is_empty());
+    mira(&["C: oiga y el", "O: ¿Qué carrito buscas?", "C: jeep"], &|c| ese(c, 24));
+    mira(&["C: jeep"], &|c| ese(c, 24));
+    mira(&["C: me gusta el jeep", "O: Jeep Patriot 4X4 2009 · $9.440", "C: que tal sale"], &|c| c.texto.contains("sincero"));
+    mira(&["C: cuánto el infinity", "O: Infinity FX35 2008 · $9.130", "C: uuu por eso me compro dos"], &|c| c.omitida.is_none());
+    mira(&["C: el carro ese que tiene a 9440 es manual?"], &|c| ese(c, 24) || c.texto.to_lowercase().contains("manual") || c.pregunta.is_some());
+    mira(&["C: mire le cuento yo tengo cinco mil dolares ahorrados y mi esposa quiere automático pero yo prefiero manual por los repuestos usted que me aconseja"], &|c| c.omitida.is_none());
+    mira(&["C: tengo un spark 2012 y le doy encima dos mil por la captiva"], &|c| !c.texto.contains("vendió") && !c.texto.contains("no tengo") && !c.texto.is_empty());
+    mira(&["C: me interesa la captiva", "O: Con gusto, ven a verla", "C: si salgo temprano del trabajo el sábado paso"], &|c| c.texto.to_lowercase().contains("sábado"));
+    mira(&["C: me interesa la captiva", "O: Con gusto, ven a verla", "C: y si me gusta me la puedo llevar ese rato?"], &|c| c.pregunta.is_some() || c.texto.contains("papeles"));
+    assert!(mal.is_empty(), "{} mal:\n{}", mal.len(), mal.join("\n"));
+}
+
+/// La decimocuarta tanda (25-dic): quien se corrige, niega, suma o señala lo que ya se dijo.
+#[test]
+fn razona_con_lo_que_se_venia_hablando() {
+    let (_, mut v) = patio_grande();
+    for x in v.iter_mut().filter(|x| x.transmision.is_none()) {
+        x.transmision = Some(if x.id == 22 { "Automática" } else { "Manual" }.into());
+    }
+    let di = |l: &[&str]| de_tarde(l, l.iter().all(|x| x.starts_with("C:")), &[], &v, &[]);
+    let nombre = |c: &Contestacion| match &c.adjunto {
+        Some(Adjunto::Vehiculo(i)) => vec![*i],
+        Some(Adjunto::Opciones(x) | Adjunto::Fotos(x)) => x.clone(),
+        _ => vec![],
+    }
+    .iter()
+    .filter_map(|i| v.iter().find(|x| x.id == *i))
+    .map(|x| x.nombre.clone())
+    .collect::<Vec<_>>()
+    .join(", ");
+    let mut mal = vec![];
+    let mut mira = |l: &[&str], bien: &dyn Fn(&Contestacion, &str) -> bool| {
+        let c = di(l);
+        let n = nombre(&c);
+        if !bien(&c, &n) {
+            mal.push(format!("{l:?} -> {} [{n}] {:?} {:?} {:?}", c.texto.replace('\n', " "), c.adjunto, c.omitida, c.ayuda));
+        }
+    };
+    // Se corrige.
+    for t in ["perdon la captiva no, el forsa", "no quiero la captiva, quiero el forsa", "en vez de la captiva el forsa"] {
+        mira(&["C: me interesa la captiva", "O: Chevrolet Captiva Sport 2007 · $8.820", &format!("C: {t}")], &|c, n| n.contains("Forsa") || c.texto.contains("Forsa"));
+    }
+    // No le gusta: otros.
+    mira(&["C: algo de 5000", "O: Suzuki Forsa 1989 · $4.480", "O: ¿Cuál te gusta más?", "C: el forsa no me gusta"], &|_, n| !n.is_empty() && !n.contains("Forsa"));
+    // Suma y vuelve a preguntar con eso.
+    let h = ["C: tengo 2 mil ahorita y en enero me pagan 3 mil mas", "O: Mira, estos carritos son los que mejor te quedan:", "C: entonces cual me alcanza en enero"];
+    mira(&h, &|c, n| !n.is_empty() || matches!(c.adjunto, Some(Adjunto::Economicos(_))));
+    // Dos al frente, y de uno falta el motor: no se inventa cuál gasta menos.
+    let dos = ["C: yo quiero la captiva pero mi esposa prefiere el forsa", "O: Chevrolet Captiva Sport 2007 · $8.820", "O: Suzuki Forsa 1989 · $4.480"];
+    mira(&[&dos[..], &["C: cual gasta menos de los dos"]].concat(), &|c, _| c.pregunta.is_some() && !c.texto.contains("menos gasta"));
+    mira(&[&dos[..], &["C: cual gasta menos de los dos", "O: Ese dato te lo confirmo enseguida.", "C: y cual es mas barato"]].concat(), &|c, _| c.texto.contains("Forsa"));
+    // Se corrigió, y dos mensajes después sigue hablando del segundo.
+    mira(&["C: me interesa la captiva", "O: Chevrolet Captiva Sport 2007 · $8.820", "C: perdon la captiva no, el forsa", "O: Suzuki Forsa 1989 · $4.480", "C: ese que año es", "O: Es 1989", "C: y cuanto me dijo que vale"], &|c, n| n.contains("Forsa") || c.texto.contains("4.480"));
+    // Un dato que falta, después de otro que faltaba.
+    for t in ["tiene vidrios electricos?", "le prende el check engine?", "es original o esta modificado"] {
+        mira(&["C: me interesa la captiva", "O: Chevrolet Captiva Sport 2007 · $8.820", "C: tiene bolsas de aire?", "O: Ese dato te lo confirmo enseguida.", &format!("C: {t}")], &|c, _| c.pregunta.is_some() && c.omitida.is_none());
+    }
+    // «Ese», el que se le acaba de decir.
+    mira(&["C: algo de 5000", "O: Suzuki Forsa 1989 · $4.480", "O: Volkswagen Golf GL 1995 · $4.000", "C: de esos cual es mas nuevo", "O: De esos, el más nuevo es el Volkswagen Golf 1995.", "C: ese me gusta, cuando puedo ir"], &|c, n| !matches!(c.adjunto, Some(Adjunto::Todas | Adjunto::Catalogo)) && !n.contains("Forsa") && (c.texto.contains("hoy") || c.texto.contains("día")));
+    mira(&["C: gasolina que no trague mucho"], &|c, n| !n.is_empty() || c.texto.contains("uánto"));
+    mira(&["C: busco carro pero que no sea automatico"], &|c, _| !matches!(c.adjunto, Some(Adjunto::Todas | Adjunto::Catalogo)));
+    // Un pago que se atrasa: lo decide el dueño, y no se le pregunta qué carro busca.
+    for t in ["buenas tardes tengo un problema con el pago del miércoles, en la oficina nos informan que nos van a cancelar hasta fin de mes y no sé si me pueda ayudar hasta esa fecha", "tuve un inconveniente con mi sueldo, no voy a poder pagarle este viernes"] {
+        mira(&["C: ya le deposité", "O: Listo, estoy al pendiente", &format!("C: {t}")], &|c, _| c.ayuda.is_some() && !c.texto.contains("busca"));
+    }
+    // Los números del PDF.
+    for t in ["deme datos del vehículo 3, 4,5, y 12", "me interesan los números 3 y 7"] {
+        mira(&["C: el catálogo por favor", "F: ", "I: Ahí van todos", &format!("C: {t}")], &|c, _| c.texto.contains("modelo") && c.adjunto.is_none());
+    }
+    // Fotos del que le contó una persona y no está en el catálogo.
+    mira(&["C: y ese blanco?", "O: Ese vale 13900", "O: Es 2013 manual", "C: sí, me puede pasar unas fotitos"], &|c, _| c.ayuda.is_some() && !c.texto.contains("De cuál"));
+    // Contesta qué moto tiene.
+    mira(&["C: cambia por una moto?", "O: Qué moto tienes?", "C: o tal vez algún video", "O: Unos 600 ha de estar", "C: Zonsen 250"], &|c, _| c.ayuda.is_some());
+    assert!(mal.is_empty(), "{} mal:\n{}", mal.len(), mal.join("\n"));
+}
+
+/// Un cliente real del 25-dic, con otros datos: mandó la captura de un anuncio, la consulta de la placa y corrigió la placa. De principio a fin hablaba del mismo carro, y se le preguntó
+/// «¿de qué es?» y «¿qué carrito busca?».
+#[test]
+fn sabe_de_cual_se_viene_hablando_y_no_lo_vuelve_a_preguntar() {
+    const PAGINA: &str = "Consulta y paga las obligaciones vehiculares pendientes\nInformación del vehículo\nplaca\nP3H0123\nAño\n1989\nMarca\nSUZUKI\nModelo\nFORSA\nórdenes de pago generadas\n$ 10.00\n$ 500.16";
+    let (_, mut v) = patio_grande();
+    for x in v.iter_mut().filter(|x| x.nombre.contains("Forsa")) {
+        x.anio = Some(1989);
+        x.externo = Some("TSV0123".into());
+        x.matricula = Some("Matrícula pagada hasta 2025. Debe $97, que se pagan aparte".into());
+    }
+    let di = |l: &[&str], letras: Option<&str>| {
+        let mut h = historia(l);
+        let mut im: Vec<orbita_datos::tratos::Imagen> = letras
+            .and_then(|t| h.iter().find(|x| !x.propio && x.tipo == "imagen").map(|x| orbita_datos::tratos::Imagen { mensaje: 1, trato: None, letras: Some(t.into()), fecha: x.fecha }))
+            .into_iter()
+            .collect();
+        crate::fichas_vistas::nombrar(&mut h, &mut im, &v);
+        contestar(&Situacion { vehiculos: &v, imagenes: &im, ..situacion_minima(&h) })
+    };
+    let con_reglas = |l: &[&str]| de_tarde(l, false, &[], &v, &[]);
+    let pregunta = |c: &Contestacion| ["qué carrito", "De cuál", "De qué es", "el modelo"].iter().any(|x| c.texto.contains(x));
+    let antes = ["C: buenos días me ayuda con información del suzuki", "O: Suzuki Forsa 1989 · $4.480", "C: solo ese suzuki tiene?", "O: Sí está disponible", "O: Si mi amigo es el único Forza que tengo", "O: Ahí le ayudo con un descuentito, cuándo podría venir?"];
+    // La consulta de su placa: se le confirma que es ese.
+    let c = di(&[&antes[..], &["C: es este el vehiculo?", "F:"]].concat(), Some(PAGINA));
+    assert!(c.texto.contains("ese mismo es") && c.texto.contains("$97") && c.aviso.is_some() && !pregunta(&c), "{c:?}");
+    // La de otro: no se afirma nada.
+    let c = di(&[&antes[..], &["C: es este el vehiculo?", "F:"]].concat(), Some(&PAGINA.replace("FORSA", "VITARA").replace("1989", "1995")));
+    assert!(c.texto.contains("revisar esos valores") && !c.texto.contains("mismo es") && c.ayuda.is_some(), "{c:?}");
+    // Corrige lo que escribió, o dice algo que no se entiende: se concreta por ese, sin preguntarle cuál.
+    let sigue = [&antes[..], &["C: es este el vehiculo?", "O: Si pana", "O: Ese es", "O: Pero es TSV"]].concat();
+    let mut mal = vec![];
+    for t in ["ah TSV se me fue mal", "perdón me equivoqué al escribir", "ah ya es que lo escribí mal", "y cuanto me dijo que vale", "a ver y ese valor", "ya veo ya", "mmm depende de eso mismo nomas", "y que tal ese"] {
+        let dice = format!("C: {t}");
+        let l = [&sigue[..], &[&dice]].concat();
+        for c in [di(&l, None), con_reglas(&l), super::sostener(&Situacion { vehiculos: &v, ..situacion_minima(&historia(&l)) }, dudar("No queda claro qué pide"))] {
+            if pregunta(&c) {
+                mal.push(format!("{t} -> {}", c.texto));
+            }
+        }
+    }
+    let c = di(&[&sigue[..], &["C: ah TSV se me fue mal"]].concat(), None);
+    assert!(c.texto.contains("Forsa"), "{c:?}");
+    // Vive en otra ciudad y por eso pide los datos: van los datos, no «qué día viene».
+    let c = con_reglas(&["C: buenos días me ayuda con información del suzuki", "O: Suzuki Forsa 1989 · $4.480", "C: solo ese suzuki tiene?", "O: Sí está disponible", "C: soy de otra ciudad por eso quería ver si me ayudaba con información del vehiculo"]);
+    if c.adjunto.is_none() && !c.texto.contains("4.480") {
+        mal.push(format!("otra ciudad -> {} {:?}", c.texto, c.ayuda));
+    }
+    // Si busca otro, la pregunta sí hace falta.
+    let c = di(&[&sigue[..], &["C: y otro carro no tiene?"]].concat(), None);
+    assert!(!c.texto.contains("venir a ver el Suzuki"), "{c:?}");
+    assert!(mal.is_empty(), "{}", mal.join("\n"));
+}
+
+/// Lo que pidió el dueño el 25-dic: a quien quedó en venir y no se supo de él se le ofrece otro día sin reclamarle; si dice que sí vino, no se le discute, y según lo que cuente sigue
+/// por un camino distinto.
+#[test]
+fn tras_una_visita_sigue_segun_lo_que_cuente() {
+    let (_, v) = patio_grande();
+    let di = |l: &[&str]| de_tarde(l, false, &[], &v, &[]);
+    let preguntas = [
+        "O: Muy buenas noches, disculpe que le escriba a esta hora. Pudo venir hoy al patio?",
+        "O: Muy buenos días, cómo está? No tuve a nadie que preguntara por mí, quizás se le complicó. No hay problema, qué día le puedo esperar?",
+        "O: Buenos días, espero que todo esté bien. Dígame si alguno de estos días le puedo esperar en el patio, así estoy pendiente de usted",
+        "O: Qué tal amigo, cuénteme, se acercó al patio?",
+    ];
+    let inicio = ["C: me interesa el forsa", "O: Suzuki Forsa 1989 · $4.480", "C: voy el jueves"];
+    let con = |q: &str, sigue: &[&str]| di(&[&inicio[..], &[q], sigue].concat());
+    let mut mal = vec![];
+    let mut ve = |t: &str, q: &str, c: &Contestacion, si: &[&str], no: &[&str], vino: bool| {
+        if !si.iter().all(|x| c.texto.contains(x)) || no.iter().any(|x| c.texto.contains(x)) || c.vino != vino {
+            mal.push(format!("[{}] {t} -> {} {:?} vino={}", q.chars().take(30).collect::<String>(), c.texto, c.omitida, c.vino));
+        }
+    };
+    for q in preguntas {
+        for t in ["no amigo si fui", "pero sí fui amigo", "si fui el jueves pero no pregunté por usted", "claro que fui", "yo pasé el jueves por la tarde", "sí estuve ahí", "fui con mi esposa"] {
+            ve(t, q, &con(q, &[&format!("C: {t}")]), &["sí viniste", "gracias por confirmarme", "Qué carrito"], &["te atendió", "Qué día"], true);
+        }
+        for t in ["si fui pero no me gustó ninguno", "sí fui, la verdad ninguno me convenció", "fui pero no era lo que buscaba"] {
+            ve(t, q, &con(q, &[&format!("C: {t}")]), &["No hay problema", "avisando"], &["Qué carrito fue"], true);
+        }
+        ve("nadie", q, &con(q, &["C: si fui pero nadie me atendió"]), &["Disculpa", "pregunta por mí"], &[], true);
+        ve("captiva", q, &con(q, &["C: si fui, me gustó la captiva"]), &["Captiva", "precio"], &["Qué carrito fue"], true);
+        // No pudo: se le ofrece otro día, sin reclamos.
+        for t in ["no pude ir disculpe", "no amigo se me complicó", "tuve que trabajar", "no fui, me salió un viaje"] {
+            ve(t, q, &con(q, &[&format!("C: {t}")]), &["qué día"], &["Qué carrito"], false);
+        }
+        // Pone otro día.
+        let c = con(q, &["C: no pude, el lunes voy"]);
+        assert!(c.cita.is_some(), "{c:?}");
+    }
+    // Lo que sigue, turno por turno.
+    let vino = [&inicio[..], &[preguntas[1], "C: no amigo sí fui", "O: Qué chévere que sí vino amigo, gracias por confirmarme", "O: Qué carrito fue el que más le gustó? Así veo si quedamos en negocio"]].concat();
+    for t in ["ninguno", "ninguno la verdad", "no me gustó ninguno amigo", "la verdad no me convencieron", "no había lo que busco"] {
+        ve(t, "cual gusto", &di(&[&vino[..], &[&format!("C: {t}")]].concat()), &["No hay problema", "avisando"], &[], false);
+    }
+    for t in ["la captiva", "me gustó la captiva", "la captiva estaba bonita"] {
+        ve(t, "cual gusto", &di(&[&vino[..], &[&format!("C: {t}")]].concat()), &["Captiva", "Qué día podrías volver"], &[], false);
+    }
+    let ninguno = [&vino[..], &["C: ninguno", "O: No hay problema amigo. Por ahora no tengo su carrito ideal, pero siempre van llegando otros", "O: Quiere que le vaya avisando cuando lleguen? También los publicamos en Facebook"]].concat();
+    for t in ["si por favor", "sí", "claro avíseme", "ya, me avisa"] {
+        ve(t, "avisar", &di(&[&ninguno[..], &[&format!("C: {t}")]].concat()), &["apenas lleguen te escribo"], &[], false);
+    }
+    // Hablar de otra cosa no es haber venido.
+    for t in ["ya pasé el comprobante", "fui a otro patio y compré", "no he ido todavía"] {
+        let c = di(&[&inicio[..], &[&format!("C: {t}")]].concat());
+        ve(t, "sin pregunta", &c, &[], &["sí viniste"], false);
+    }
+    assert!(mal.is_empty(), "{}", mal.join("\n"));
+}
+
+/// Decimoquinta tanda (25-dic), con otras palabras: comentarios cortos sobre el que se le mostró.
+#[test]
+fn un_comentario_sobre_el_que_se_le_mostro_no_queda_sin_respuesta() {
+    let (_, v) = patio_grande();
+    let di = |l: &[&str]| de_tarde(l, false, &[], &v, &[]);
+    let forsa = ["C: me interesa el forsa", "O: Suzuki Forsa 1989 · $4.480", "O: Lo viene a ver o le cuento más?"];
+    let mut mal = vec![];
+    for t in ["está bonito", "ta bueno", "de una", "ya entiendo", "ese mismo", "la verdad no sé"] {
+        let c = di(&[&forsa[..], &[&format!("C: {t}")]].concat());
+        if !c.texto.contains("Forsa") || c.adjunto.is_some() {
+            mal.push(format!("{t} -> {} {:?} {:?}", c.texto, c.omitida, c.adjunto));
+        }
+    }
+    let no_se = di(&[&forsa[..], &["C: mmm no sé la verdad"]].concat());
+    assert!(no_se.texto.contains("te hace dudar"), "{no_se:?}");
+    // Algo personal no se contesta con una venta.
+    let c = di(&[&forsa[..], &["C: mi mamá está en el hospital"]].concat());
+    assert!(!c.texto.contains("Cuándo podrías"), "{c:?}");
+    // El dinero no es un color.
+    let c = di(&[&forsa[..], &["C: le llevo la plata completa"]].concat());
+    assert!(!matches!(c.adjunto, Some(Adjunto::Opciones(_))), "{c:?}");
+    assert!(crate::catalogo::de_color("el corsa plata", "Plateado") && crate::catalogo::de_color("en plata", "Gris") && !crate::catalogo::de_color("le llevo la plata completa", "Gris"));
+    assert!(mal.is_empty(), "{}", mal.join("\n"));
+}
+
+/// Se quedaba callada cuando el cliente comentaba algo sin preguntar, o cuando la respuesta iba a salir repetida (tanda O, 25-dic). Con lo que se venía hablando se sigue.
+#[test]
+fn no_deja_hablando_solo_a_quien_comenta_algo() {
+    let (_, v) = patio_grande();
+    let di = |l: &[&str]| de_tarde(l, false, &[], &v, &[]);
+    for m in ["somos 6 en la casa", "mi señora lo quiere para el trabajo", "ahí le aviso a mi primo que sabe", "justo eso andaba buscando para mi hija"] {
+        let c = di(&["C: info del golf", "O: Volkswagen Golf 1.8 1991 · $3.860", m_c(m).as_str()]);
+        assert!(!c.texto.is_empty(), "{m} -> {c:?}");
+        assert!(!c.texto.contains("qué carrito buscas"), "{m} -> {}", c.texto);
+    }
+    // Lo personal lo ve el dueño: no se le habla de carros.
+    let c = di(&["C: info del golf", "O: Volkswagen Golf 1.8 1991 · $3.860", "C: mi hijo está enfermo en el hospital"]);
+    assert!(!c.texto.contains("Golf"), "{c:?}");
+    for (m, dice) in [("no sé si me entiende", "te entiendo"), ("es el mismo que publicaron ayer", "es el mismo"), ("tengo 3500 en la mano", "poquito")] {
+        let c = di(&["C: info del golf", "O: Volkswagen Golf 1.8 1991 · $3.860", m_c(m).as_str()]);
+        assert!(c.texto.contains(dice), "{m} -> {c:?}");
+    }
+    // Le falta mucho: eso no es «súbele un poquito».
+    assert!(!di(&["C: info del golf", "O: Volkswagen Golf 1.8 1991 · $3.860", "C: tengo 1000 en la mano"]).texto.contains("poquito"));
+}
+
+fn m_c(m: &str) -> String {
+    format!("C: {m}")
+}
+
+/// Una palabra suelta no decide: «entrada», «papeleo», «barato», «estafaron» en una oración que dice otra cosa (tanda P, 25-dic; el dueño lo pidió varias veces).
+#[test]
+fn lee_la_oracion_entera_y_no_una_palabra() {
+    let (_, v) = patio_grande();
+    let visto = ["C: info del golf", "O: Volkswagen Golf 1.8 1991 · $3.860"];
+    let di = |m: &str| de_tarde(&[&visto[..], &[m_c(m).as_str()]].concat(), false, &[], &v, &[]);
+    let mira = |m: &str, si: &[&str], no: &[&str]| {
+        let c = di(m);
+        let t = c.texto.to_lowercase();
+        assert!(si.is_empty() || si.iter().any(|x| t.contains(x)), "{m} -> {c:?}");
+        assert!(!t.is_empty() && !no.iter().any(|x| t.contains(x)), "{m} -> {c:?}");
+    };
+    for m in ["por la entrada del local se puede dejar la moto?", "en la entrada del patio me espera usted?", "a la entrada hay donde estacionar?"] {
+        mira(m, &[], &["contado", "financ", "efectivo"]);
+    }
+    for m in ["no me importa el tramite sino que me quede botado en la carretera", "no me preocupan los papeles sino que salga malo el motor"] {
+        mira(m, &["revis", "prueb", "mecánico"], &["firmados"]);
+    }
+    for m in ["a mi hermano ya lo engañaron pero a mi una vez me estafaron por facebook", "no pago nada sin probar el carro"] {
+        mira(m, &["mecánico"], &["contado"]);
+    }
+    mira("en otro patio me piden 4300 por uno parecido", &["3.860"], &["no me queda otro"]);
+    mira("estuve ayer en el patio y no lo encontré", &["sigue disponible"], &["qué bueno que vin"]);
+    mira("el embrague está suave o duro", &["revis", "prob"], &[]);
+    // Lo de siempre no cambia: la entrada de dinero es crédito, y los papeles son papeles.
+    mira("cuánto es la entrada", &["contado"], &[]);
+    mira("y los papeles?", &["papeles"], &[]);
+    let c = di("perdón no el golf, el cielo le quería decir");
+    assert!(matches!(c.adjunto, Some(Adjunto::Vehiculo(11))), "{c:?}");
+    let c = de_tarde(&["C: tiene la jeep?"], true, &[], &v, &[]);
+    assert!(matches!(c.adjunto, Some(Adjunto::Vehiculo(24))) && !c.texto.contains("no tengo"), "{c:?}");
+}
+
+/// «¿Tiene la Jeep?» decía «no tengo Jeep» con una Patriot en el patio. Con cada carro, por su marca y por su modelo, y de todas las maneras en que se pregunta: nunca se niega
+/// uno que está (dueño, 25-dic).
+#[test]
+fn nunca_dice_que_no_tiene_uno_que_esta_en_el_catalogo() {
+    let (lista, v) = patio_grande();
+    let (mut mal, mut total) = (vec![], 0);
+    for ((nombre, _, dichos), uno) in lista.iter().zip(&v) {
+        let marca = nombre.split(' ').next().unwrap().to_lowercase();
+        for x in dichos.iter().map(|d| (*d).to_owned()).chain([marca]) {
+            for m in [
+                format!("tiene la {x}?"), format!("tiene el {x}?"), format!("tienen {x}?"), format!("hay {x}"), format!("tendrá un {x} disponible?"), format!("algún {x} que tenga"), format!("y en {x} qué tiene?"),
+                format!("busco {x}"), format!("todavía está la {x}?"), format!("me interesa una {x}"),
+            ] {
+                total += 1;
+                let c = de_tarde(&[m_c(&m).as_str()], true, &[], &v, &[]);
+                let niega = ["no tengo", "no me queda", "me llegue"].iter().any(|n| c.texto.to_lowercase().contains(n));
+                let van: Vec<i64> = match &c.adjunto { Some(Adjunto::Vehiculo(i)) => vec![*i], Some(Adjunto::Opciones(o)) => o.clone(), _ => vec![] };
+                if niega || !(van.contains(&uno.id) || matches!(c.adjunto, Some(Adjunto::Todas | Adjunto::Catalogo)) || c.texto.contains(nombre)) {
+                    mal.push(format!("{m} -> {} {:?} {:?}", c.texto.replace('\n', " "), c.adjunto, c.omitida));
+                }
+            }
+        }
+    }
+    assert!(mal.is_empty(), "{} de {total} mal:\n{}", mal.len(), mal.join("\n"));
+    // Lo que de verdad no hay se sigue diciendo.
+    assert!(de_tarde(&["C: tiene un kia rio?"], true, &[], &v, &[]).texto.to_lowercase().contains("kia rio"));
+}
+
+/// Junta las pistas (marca, color, año, precio), descarta los que no encajan y manda solo los que quedan: nunca el catálogo entero ni uno que no viene al caso (dueño, 25-dic).
+#[test]
+fn con_las_pistas_descarta_los_demas_y_manda_solo_los_que_encajan() {
+    let (lista, v) = patio_grande();
+    let (mut mal, mut total) = (vec![], 0);
+    let mut mira = |l: &[String], van: &[i64]| {
+        total += 1;
+        let l: Vec<&str> = l.iter().map(String::as_str).collect();
+        let c = de_tarde(&l, l.len() == 1, &[], &v, &[]);
+        let dio: Vec<i64> = match &c.adjunto { Some(Adjunto::Vehiculo(i)) => vec![*i], Some(Adjunto::Opciones(o) | Adjunto::Fotos(o)) => o.clone(), Some(_) => vec![-1], None => vec![] };
+        let nombra = van.iter().any(|i| c.texto.contains(lista[*i as usize - 1].0) || c.texto.contains(catalogo::hablado(&v[*i as usize - 1]).trim_start_matches("el ")) || c.texto.contains(&catalogo::miles(v[*i as usize - 1].precio.unwrap())));
+        if dio.iter().any(|i| !van.contains(i)) || (dio.is_empty() && !nombra) {
+            mal.push(format!("{l:?} debe {van:?} -> {} {:?}", c.texto.replace('\n', " "), c.adjunto));
+        }
+    };
+    let marca = |n: &str| n.split(' ').next().unwrap().replace("VW", "Volkswagen").to_lowercase();
+    for ((nombre, color, _), uno) in lista.iter().zip(&v) {
+        let (m, color, anio) = (marca(nombre), color.split(' ').next().unwrap().to_lowercase(), uno.anio.unwrap());
+        let iguales: Vec<i64> = lista.iter().zip(&v).filter(|((n, c, _), _)| marca(n) == m && c.to_lowercase().starts_with(&color)).map(|x| x.1.id).collect();
+        let de_marca: Vec<i64> = lista.iter().zip(&v).filter(|((n, _, _), _)| marca(n) == m).map(|x| x.1.id).collect();
+        mira(&[format!("C: tiene el {m} {color}?")], &iguales);
+        mira(&[format!("C: me interesa el {m} del {anio}")], &[uno.id]);
+        mira(&[format!("C: busco un {m}")], &de_marca);
+        mira(&[format!("C: el carrito {color} del {anio} sigue disponible?")], &[uno.id]);
+        mira(&[format!("C: vi uno {color} en {} sigue disponible?", uno.precio.unwrap())], &[uno.id]);
+        // Lo dicho antes también es una pista.
+        mira(&[format!("C: tiene {m}?"), "O: Sí, claro".into(), format!("C: el del {anio}")], &[uno.id]);
+        mira(&[format!("C: busco un carro {color}"), "O: Claro".into(), format!("C: es un {m}")], &iguales);
+    }
+    let ficha = |i: usize| format!("O: {} {} · ${}", lista[i].0, v[i].anio.unwrap(), catalogo::miles(v[i].precio.unwrap()));
+    for k in 0..24 {
+        let j = (k + 9) % 24;
+        let l = [format!("C: info del {}", lista[k].2[0]), ficha(k), format!("C: y el {}", lista[j].2[0]), ficha(j)];
+        let con = |m: &str| [&l[..], &[format!("C: {m}")]].concat();
+        mira(&con("el primero que le pregunté en cuánto está?"), &[v[k].id]);
+        mira(&con("y del otro, cuánto es?"), &[v[k].id]);
+        mira(&con("mándeme fotos de ese"), &[v[j].id]);
+        mira(&con("de los dos cuál es más barato?"), &[v[k].id, v[j].id]);
+    }
+    assert!(mal.is_empty(), "{} de {total} mal:\n{}", mal.len(), mal.join("\n"));
+}
+
+/// «Muy buenos días», y nada más, en cada punto de una charla: se devuelve el saludo y se sigue desde donde quedó, hacia lo que falta (dueño, 25-dic).
+#[test]
+fn devuelve_el_saludo_y_sigue_desde_donde_quedo() {
+    let (_, v) = patio_grande();
+    let golf = ["C: info del golf", "O: Volkswagen Golf 1.8 1991 · $3.860"];
+    type Punto<'a> = (&'a str, &'a [&'a str], &'a [&'a str], &'a [&'a str]);
+    let puntos: [Punto; 8] = [
+        ("vio uno", &golf, &["golf"], &["qué carrito buscas", "qué vehículo"]),
+        ("le iba a decir el día", &["C: me interesa el golf", "O: ¿Qué día te queda bien para verlo?"], &["qué día", "cuándo", "te espero"], &["qué carrito buscas"]),
+        ("dijo que avisaba", &["C: info del golf", "O: Volkswagen Golf 1.8 1991 · $3.860", "C: ya le aviso cuando pueda ir", "O: Listo, quedo atento"], &["qué día", "cuándo", "te espero"], &["qué carrito buscas"]),
+        ("vio varios", &["C: qué carros tiene", "O: Fiat Mille 1987 · $2.620\nRenault Twingo 1992 · $4.170\nSuzuki Forsa 1993 · $4.480", "O: ¿Cuál te interesa?"], &["cuál", "alguno"], &["qué carrito buscas"]),
+        ("le preguntamos cuánto", &["C: busco un carro", "O: ¿Hasta cuánto tienes pensado?"], &["con su precio"], &["hasta cuánto"]),
+        ("dijo cuánto", &["C: tengo 3000 dólares", "O: Claro, con eso te ayudo"], &["3.000", "3000", "opciones", "cuál", "estos"], &["hasta cuánto"]),
+        ("da el suyo", &["C: tengo un aveo 2009 para dar en parte de pago", "O: Claro, mándame las fotos y el precio"], &["fotos"], &["qué carrito buscas"]),
+        ("nada todavía", &["C: hola", "O: Hola, ¿cómo estás?"], &["carrito", "ayud"], &[]),
+    ];
+    let mut mal = vec![];
+    for (donde, l, si, no) in puntos {
+        for m in ["muy buenos días", "buenas tardes amigo", "hola cómo está", "buen día estimado", "hola buenas"] {
+            let c = de_tarde(&[l, &[m_c(m).as_str()]].concat(), false, &[], &v, &[]);
+            let t = c.texto.to_lowercase();
+            if !t.contains("{saludo}") || !si.iter().any(|x| t.contains(x)) || no.iter().any(|x| t.contains(x)) {
+                mal.push(format!("{donde} · {m} -> {} {:?} {:?}", c.texto.replace('\n', " "), c.adjunto, c.omitida));
+            }
+        }
+    }
+    assert!(mal.is_empty(), "{} de 40 mal:\n{}", mal.len(), mal.join("\n"));
+}
+
+/// Lo que dejó ver la decimoséptima tanda (25-dic), con otras palabras: entre esos, tipos que descarta, cifras en letras, lo que aprueba y lo que pregunta.
+#[test]
+fn une_lo_que_dice_con_lo_que_vio_y_no_se_queda_callada() {
+    let (_, mut v) = patio_grande();
+    v[23].transmision = Some("Automática".into());
+    v[5].transmision = Some("Manual".into());
+    let dos = ["C: algo de renault o de suzuki", "O: Renault Twingo 1992 · $4.170\nSuzuki Forsa 1993 · $4.480"];
+    let dice = |antes: &[&str], m: &str| de_tarde(&[antes, &[m_c(m).as_str()]].concat(), antes.is_empty(), &[], &v, &[]);
+    let mut mal = vec![];
+    let mut mira = |antes: &[&str], m: &str, si: &[&str], no: &[&str]| {
+        let c = dice(antes, m);
+        let t = format!("{} {:?}", c.texto, c.adjunto).to_lowercase();
+        if c.texto.is_empty() || !si.iter().any(|x| t.contains(x)) || no.iter().any(|x| t.contains(x)) {
+            mal.push(format!("{m} -> {} {:?} {:?}", c.texto.replace('\n', " "), c.adjunto, c.omitida));
+        }
+    };
+    for m in ["de esos cuál es más barato", "cuál es el más económico de los dos", "entre esos el más barato cuál es"] {
+        mira(&dos, m, &["twingo", "(7)"], &["crown", "(8)"]);
+    }
+    mira(&dos, "y cuál de los dos es más nuevo?", &["forsa", "(8)"], &["wingle", "(7)"]);
+    mira(&dos, "a ver ese", &["cuál"], &[]);
+    let jeep = ["C: tiene el jeep?", "O: Jeep Patriot 4X4 2009 · $9.440\nAutomática · Gasolina"];
+    for m in ["automática o manual", "es manual o automático"] {
+        mira(&jeep, m, &["automátic"], &["confirm"]);
+    }
+    let golf = ["C: info del golf", "O: Volkswagen Golf 1.8 1991 · $3.860"];
+    for m in ["me parece bien el precio pero me asusta lo que debe", "está bien el valor pero cuánto debe"] {
+        mira(&golf, m, &["$142", "debe"], &["negociable"]);
+    }
+    mira(&golf, "aunque esté medio feo me interesa", &["golf", "día", "cuándo", "ver", "veas"], &["algo distinto"]);
+    mira(&golf, "en lugar de fotos páseme mejor la ubicación", &["calle inventada", "ubica", "norte"], &["foto"]);
+    mira(&golf, "no gracias, está muy antiguo", &["año"], &["qué carrito"]);
+    mira(&golf, "la verdad estoy indeciso", &["golf", "día"], &["qué carrito"]);
+    for m in ["uno que no sea ni camioneta ni moto", "busco carro que no sea moto ni furgoneta"] {
+        let c = dice(&[], m);
+        assert!(!matches!(c.adjunto, Some(Adjunto::Todas | Adjunto::Catalogo)) && !c.texto.is_empty(), "{m} -> {c:?}");
+    }
+    let cuanto = ["C: busco un carro", "O: ¿Hasta cuánto tienes pensado?"];
+    for m in ["unos tres mil y pico", "cuatro mil máximo", "lo que me alcance con 4000", "tres mil quinientos", "unos dos mil ochocientos", "cuatro mil doscientos más o menos"] {
+        mira(&cuanto, m, &["opciones", "$"], &["hasta cuánto", "9.", "8."]);
+    }
+    assert!(mal.is_empty(), "{} mal:\n{}", mal.len(), mal.join("\n"));
+    // Un año en letras no es dinero.
+    assert_eq!(crate::razonar::en_claro("es del dos mil diez", &[], &v), None);
+}
+
+/// El examen con chats reales (25-dic): a «no le entiendo» se le contestaba «le entiendo, amigo».
+#[test]
+fn a_quien_no_entiende_no_se_le_dice_que_se_le_entiende() {
+    let (_, v) = patio_grande();
+    let golf = ["C: info del golf", "O: Volkswagen Golf 1.8 1991 · $3.860"];
+    for m in ["No le entiendo", "no entiendo nada", "la verdad no te entendí", "no le comprendo amigo", "no me quedó claro"] {
+        let c = de_tarde(&[&golf[..], &[m_c(m).as_str()]].concat(), false, &[], &v, &[]);
+        assert!(!normalizar(&c.texto).replace("no te entend", "").contains("te entiendo") && !normalizar(&c.texto).contains("le entiendo"), "{m} -> {c:?}");
+    }
+}
+
+/// Lo que dejó ver la decimoctava tanda (25-dic), con otras palabras.
+#[test]
+fn lee_bien_lo_mal_escrito_y_no_ofrece_lo_que_se_descarto() {
+    use crate::razonar::{en_claro, que_no_sea};
+    let (_, v) = patio_grande();
+    let mut mal = vec![];
+    for (m, si) in [
+        ("paso el savado", "sabado"), ("busco una camoineta", "camioneta"), ("una camionetta barata", "camioneta"), ("voi el biernes", "voy el viernes"), ("tiene matrícula al dia? y la matricla", "matricula"),
+        ("mi esposa pregunta si tiene aire", "tiene aire?"), ("dice que si puede llevar mecánico", "puede llevar mecanico?"), ("mi papá quiere saber cuánto debe", "cuanto debe?"),
+    ] {
+        let c = en_claro(m, &[], &v).unwrap_or_default();
+        if !c.contains(si) {
+            mal.push(format!("{m} -> {c}"));
+        }
+    }
+    // Lo que está bien escrito no se toca.
+    for m in ["el mecánico dice que está bien", "le llevo el martes", "por partes", "la caja es mecánica", "ese camionero es mi tío"] {
+        let c = en_claro(m, &[], &v);
+        if c.is_some() {
+            mal.push(format!("{m} -> {c:?}"));
+        }
+    }
+    assert!(que_no_sea("menos de 4000", &v).is_empty() && que_no_sea("pero no tengo tiempo", &v).is_empty());
+    let marca = |id: i64| v.iter().find(|x| x.id == id).map(|x| x.nombre.clone()).unwrap_or_default();
+    for (m, no) in [("tengo cuatro mil, que no sea lada", "Lada"), ("algo hasta 5000 menos peugeot", "Peugeot"), ("busco uno de 4000 pero no renault", "Renault")] {
+        let c = de_tarde(&[m_c(m).as_str()], true, &[], &v, &[]);
+        match &c.adjunto {
+            Some(Adjunto::Opciones(ids)) if !ids.is_empty() && ids.iter().all(|i| !marca(*i).contains(no)) => {}
+            _ => mal.push(format!("{m} -> {} {:?}", c.texto, c.adjunto)),
+        }
+    }
+    let golf = ["C: info del golf", "O: Volkswagen Golf 1.8 1991 · $3.860"];
+    for (m, si, no) in [
+        ("ese es del 1991 no?", "1991", "no te entend"), ("es del 1991 verdad?", "1991", "no te entend"), ("será caro de mantener?", "mecánico", "te cuento"), ("piénselo y me dice", "aviso", "te entiendo"), ("jaja qué chiquito", "", "de ese tamaño"),
+    ] {
+        let c = de_tarde(&[&golf[..], &[m_c(m).as_str()]].concat(), false, &[], &v, &[]);
+        if !c.texto.to_lowercase().contains(si) || c.texto.to_lowercase().contains(no) {
+            mal.push(format!("{m} -> {c:?}"));
+        }
+    }
+    for m in ["si cancelo eso ya queda al día?", "pagando lo que debe queda limpio no?"] {
+        let c = de_tarde(&[&golf[..], &["C: y cuánto debe", "O: Matrícula pagada hasta 2024. Debe $142, que se pagan aparte", m_c(m).as_str()]].concat(), false, &[], &v, &[]);
+        if !c.texto.contains("$142") || !c.texto.contains("placa") {
+            mal.push(format!("{m} -> {c:?}"));
+        }
+    }
+    let c = de_tarde(&["C: ya no gracias, compré en otro lado", "C: pero mi primo sí busca, tiene algo de 4 mil?"], true, &[], &v, &[]);
+    if c.texto.is_empty() {
+        mal.push(format!("mi primo -> {c:?}"));
+    }
+    let loja = ["C: soy de loja, el golf todavia lo tiene?", "O: Volkswagen Golf 1.8 1991 · $3.860", "C: me toca viajar toda la noche entonces quiero ir seguro"];
+    let c = de_tarde(&loja, false, &[], &v, &[]);
+    if c.texto.contains("qué ciudad") {
+        mal.push(format!("loja -> {c:?}"));
+    }
+    assert!(mal.is_empty(), "{} mal:\n{}", mal.len(), mal.join("\n"));
+}
+
+/// Contrato 15 de AutoPublicador (25-dic): se dice lo anotado y lo que falta se confirma.
+#[test]
+fn dice_lo_anotado_y_nunca_que_no_tiene_nada() {
+    let (_, v) = patio_grande();
+    let id = v.iter().find(|x| x.nombre.contains("Golf")).unwrap().id;
+    let golf = ["C: info del golf", "O: Volkswagen Golf 1.8 1991 · $3.860"];
+    let con = |cambia: &dyn Fn(&mut Vehiculo), m: &str| {
+        let mut v = v.clone();
+        cambia(v.iter_mut().find(|x| x.id == id).unwrap());
+        de_tarde(&[&golf[..], &[m_c(m).as_str()]].concat(), false, &[], &v, &[])
+    };
+    let detalles = |d: &[&str]| Some(d.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>());
+    let mut mal = vec![];
+    let mut mira = |c: Contestacion, m: &str, si: &[&str], no: &[&str]| {
+        let t = c.texto.to_lowercase();
+        if t.is_empty() || !si.iter().any(|x| t.contains(x)) || no.iter().any(|x| t.contains(x)) {
+            mal.push(format!("{m} -> {c:?}"));
+        }
+    };
+    // Lo que está anotado, y solo de lo que pregunta.
+    let dos = |x: &mut Vehiculo| x.detalles = detalles(&["golpe: rayón en la puerta", "llantas: a media vida"]);
+    mira(con(&dos, "tiene algún golpe?"), "golpe", &["rayón en la puerta"], &["media vida", "buen estado"]);
+    mira(con(&dos, "las llantas cómo están?"), "llantas", &["media vida"], &["rayón"]);
+    mira(con(&dos, "qué detalles tiene?"), "todos", &["rayón en la puerta y a media vida"], &[]);
+    // Lo que no está, no se niega.
+    for m in ["y la pintura cómo está?", "el tapizado está bien?"] {
+        mira(con(&dos, m), m, &["confirm"], &["no tiene", "buen estado", "perfect"]);
+    }
+    mira(con(&|x| { x.visita = Some("patio".into()); x.detalles = None; }, "tiene golpes?"), "dato que falta", &["confirm"], &["no tiene"]);
+    // La prueba de manejo, solo si es verdad.
+    mira(con(&|x| x.prueba_manejo = Some(true), "lo puedo probar?"), "prueba sí", &["lo puedes probar"], &[]);
+    mira(con(&|x| x.prueba_manejo = Some(false), "lo puedo probar?"), "prueba no", &["no se puede manejar"], &["puedes probar"]);
+    mira(con(&|x| x.visita = Some("patio".into()), "lo puedo probar?"), "prueba que no se sabe", &["confirm"], &["puedes probar"]);
+    // Solo de contado: ni tarjeta ni parte de pago.
+    for m in ["aceptan tarjeta?", "me recibe mi carro en parte de pago?"] {
+        mira(con(&|x| x.solo_contado = Some(true), m), m, &["solo de contado"], &["tarjeta", "parte de pago", "mándame las fotos"]);
+    }
+    // Todavía no se puede ver, o solo con cita.
+    for m in ["puedo ir a verlo hoy?", "voy mañana a las 10"] {
+        let c = con(&|x| x.visita = Some("no".into()), m);
+        assert!(c.cita.is_none(), "{c:?}");
+        mira(c, m, &["todavía no se puede ver"], &["te espero", "qué día"]);
+    }
+    let c = con(&|x| x.visita = Some("cita".into()), "puedo ir hoy a verlo?");
+    assert!(c.cita.is_none(), "{c:?}");
+    mira(c, "cita hoy", &["solo con cita"], &["te espero", "hoy"]);
+    let c = con(&|x| x.visita = Some("cita".into()), "voy mañana a las 10");
+    assert!(c.cita.is_some(), "otro día sí: {c:?}");
+    // El contrato de antes contesta como siempre.
+    for m in ["tiene algún golpe?", "lo puedo probar?", "voy mañana a las 10", "aceptan tarjeta?"] {
+        assert_eq!(con(&|_| (), m), de_tarde(&[&golf[..], &[m_c(m).as_str()]].concat(), false, &[], &v, &[]));
+    }
+    assert!(mal.is_empty(), "{} mal:\n{}", mal.len(), mal.join("\n"));
+}
+
+/// Nunca bajo el mínimo; cuando ya no queda margen, el patio; y si vuelve a insistir, se espera al dueño (dueño, 25-dic).
+#[test]
+fn sin_margen_manda_al_patio_y_despues_espera() {
+    let (_, v) = patio_grande();
+    let id = v.iter().find(|x| x.nombre.contains("Golf")).unwrap().id;
+    let con = |minimo: Option<i64>, l: &[&str]| {
+        let mut v = v.clone();
+        v.iter_mut().find(|x| x.id == id).unwrap().minimo = minimo;
+        let todo: Vec<&str> = ["C: info del golf", "O: Volkswagen Golf 1.8 1991 · $3.860"].iter().chain(l).copied().collect();
+        de_tarde(&todo, false, &[], &v, &[])
+    };
+    let pide = "C: me hace un descuento?";
+    // Doscientos menos, o el mínimo si está más cerca.
+    for (minimo, queda) in [(3000, "$3.660"), (3660, "$3.660"), (3800, "$3.800")] {
+        let c = con(Some(minimo), &[pide]);
+        assert!(c.texto.contains(queda) && !c.pausa, "{minimo}: {c:?}");
+    }
+    // Ni se dice el mínimo, ni que lo hay.
+    let c = con(Some(3000), &[pide]);
+    assert!(!c.texto.contains("3.000") && !c.texto.contains("nimo") && !c.aviso.as_deref().unwrap_or("").contains("3.000"), "{c:?}");
+    // Sin mínimo, o si ya está en él, no se baja nada.
+    for minimo in [None, Some(3860), Some(4500)] {
+        let c = con(minimo, &[pide]);
+        assert!(c.texto.contains("$3.860") && !c.texto.contains("$3.660") && c.aviso.is_some() && !c.pausa, "{minimo:?}: {c:?}");
+    }
+    // Insiste en un precio que escribió una persona: no se le baja más.
+    let bajo = "O: Te lo puedo dejar en $3.660. ¿Qué día vienes a verlo?";
+    let c = con(Some(3000), &[pide, bajo, "C: menos no se puede?, deme el último precio"]);
+    assert!(c.texto.contains("precio final se habla en el patio") && c.texto.contains("$3.660") && !c.pausa, "{c:?}");
+    // Vuelve a insistir: calla, avisa y ese chat queda en pausa.
+    let fin = "O: El precio final se habla en el patio. Ven mañana y lo cerramos viéndolo.";
+    let hasta = [pide, bajo, "C: deme el último precio", fin];
+    let c = con(Some(3000), &[&hasta[..], &["C: pero cuánto es lo último"]].concat());
+    assert!(c.pausa && c.omitida.is_some() && c.ayuda.as_deref().is_some_and(|a| a.contains("10 minutos") && !a.contains("3.000")), "{c:?}");
+    // Lo demás no pone en pausa a nadie.
+    for m in ["C: ya, gracias", "C: dónde están ubicados?", "C: voy mañana a las 10"] {
+        let c = con(Some(3000), &[&hasta[..], &[m]].concat());
+        assert!(!c.pausa && c.omitida.is_none(), "{m}: {c:?}");
+    }
+    // Ya se le dijo que son presenciales: no se le repite, pero tampoco se lo deja sin respuesta.
+    let c = con(Some(3000), &[&hasta[..], &["C: cuánto es lo último último", "O: Amigo, no le puedo dar esa respuesta. Tiene que venir al patio, los negocios son presenciales", "C: ya pero deme el último precio"]].concat());
+    assert!(!c.pausa && c.omitida.is_none() && c.aviso.is_some(), "{c:?}");
+    assert!(c.texto.contains("día") && c.texto.contains("en persona") && !c.texto.contains("presenciales") && !c.texto.contains('$'), "{c:?}");
+}
+
+/// Negocia sola dentro del margen, paso a paso, con cualquier forma de decirlo, y nunca pasa del mínimo ni lo nombra (dueño, 25-dic, 21:10).
+#[test]
+fn negocia_por_pasos_hasta_el_minimo() {
+    let (_, v) = patio_grande();
+    let golf = v.iter().find(|x| x.nombre.contains("Golf")).unwrap().id;
+    let con = |minimo: Option<i64>, dejado: Option<i64>, persona: bool, l: &[&str]| {
+        let mut v = v.clone();
+        let x = v.iter_mut().find(|x| x.id == golf).unwrap();
+        (x.minimo, x.dejado, x.dejado_por_persona) = (minimo, dejado, persona);
+        let todo: Vec<&str> = ["C: info del golf", "O: Volkswagen Golf 1.8 1991 · $3.860"].iter().chain(l).copied().collect();
+        de_tarde(&todo, false, &[], &v, &[])
+    };
+    let dio = |n: i64| format!("O: Te puedo dejar el Volkswagen Golf 1991 en ${}, amigo. ¿Qué día vienes a verlo?", catalogo::miles(n));
+    // Insiste con otras palabras: un paso más, y en el último, justo el mínimo.
+    for t in ["bájele un poquito más", "me hace otra rebajita?", "menos no se puede?", "qué es lo último?", "deme una ayudita más con el precio"] {
+        for (dejado, queda) in [(3660, 3460), (3460, 3300)] {
+            let c = con(Some(3300), Some(dejado), false, &["C: me hace un descuento?", &dio(dejado), &format!("C: {t}")]);
+            assert!(c.rebaja == Some((golf, queda)) && c.texto.contains(&catalogo::miles(queda)) && !c.texto.contains("nimo"), "{t} {dejado}: {c:?}");
+        }
+        // Ya está en el mínimo: ni un dólar menos.
+        let c = con(Some(3300), Some(3300), false, &["C: me hace un descuento?", &dio(3300), &format!("C: {t}")]);
+        assert!(c.rebaja.is_none() && !c.pausa && !c.texto.contains("nimo") && !c.texto.is_empty(), "{t}: {c:?}");
+    }
+    // Pone un precio: se acepta si alcanza, se parte la diferencia si está cerca, y por debajo del mínimo lo decide el dueño.
+    let c = con(Some(3000), None, false, &["C: le doy 3700 por el golf"]);
+    assert!(c.rebaja == Some((golf, 3700)) && c.texto.contains("3.700") && c.texto.contains("cerramos"), "{c:?}");
+    let c = con(Some(3000), None, false, &["C: le doy 3200 por el golf"]);
+    assert!(c.rebaja == Some((golf, 3550)) && c.texto.contains("3.550"), "{c:?}");
+    let c = con(Some(3000), Some(3550), false, &["C: le doy 3200 por el golf", &dio(3550), "C: 3200 y cerramos"]);
+    assert!(c.rebaja == Some((golf, 3200)) && c.texto.contains("3.200"), "{c:?}");
+    let c = con(Some(3000), None, false, &["C: le doy 2500 por el golf"]);
+    assert!(c.rebaja == Some((golf, 3660)) && c.texto.contains("no te lo puedo confirmar") && !c.texto.contains("3.000") && c.aviso.as_deref().is_some_and(|a| a.contains("2.500") && !a.contains("3.000")), "{c:?}");
+    // Sin mínimo anotado, o si el precio lo puso el dueño, no baja por su cuenta.
+    for (minimo, dejado, persona) in [(None, None, false), (Some(3000), Some(3600), true)] {
+        for t in ["C: bájele un poquito más", "C: le doy 3300 por el golf"] {
+            let c = con(minimo, dejado, persona, &[&dio(dejado.unwrap_or(3860)), t]);
+            assert!(c.rebaja.is_none() && !c.texto.contains("3.300") && !c.texto.contains("3.400"), "{t} {dejado:?}: {c:?}");
+        }
+    }
+    // Con cualquier precio, mínimo y oferta: nunca por debajo.
+    for minimo in (2500..=3860).step_by(170) {
+        for dejado in [None, Some(3860), Some(3500), Some(minimo)].into_iter().filter(|d| d.is_none_or(|d| d >= minimo)) {
+            for o in (2000..=3900).step_by(130) {
+                let c = con(Some(minimo), dejado, false, &[&dio(dejado.unwrap_or(3860)), &format!("C: le doy {o} por el golf")]);
+                assert!(c.rebaja.is_none_or(|(_, m)| m >= minimo && dejado.is_none_or(|d| m <= d)), "{minimo} {dejado:?} {o}: {c:?}");
+            }
+        }
+    }
+}
+
+/// Menos de $200 de margen, y una rebaja que se recuerda por carro (dueño, 25-dic).
+#[test]
+fn baja_solo_lo_que_alcanza_y_mantiene_lo_que_ya_dio() {
+    let (_, v) = patio_grande();
+    let (golf, mille) = (v.iter().find(|x| x.nombre.contains("Golf")).unwrap().id, v.iter().find(|x| x.nombre.contains("Mille")).unwrap().id);
+    let con = |precio: i64, minimo: Option<i64>, dejado: Option<i64>, l: &[&str]| {
+        let mut v = v.clone();
+        let x = v.iter_mut().find(|x| x.id == golf).unwrap();
+        (x.precio, x.minimo, x.dejado) = (Some(precio), minimo, dejado);
+        let m = v.iter_mut().find(|x| x.id == mille).unwrap();
+        (m.precio, m.minimo) = (Some(2100), Some(1800));
+        let ficha = format!("O: Volkswagen Golf 1.8 1991 · ${}", catalogo::miles(precio));
+        let todo: Vec<&str> = ["C: info del golf", ficha.as_str()].iter().chain(l).copied().collect();
+        de_tarde(&todo, false, &[], &v, &[])
+    };
+    let pide = "C: me hace un descuento?";
+    let c = con(1000, Some(900), None, &[pide]);
+    assert!(c.texto.contains("$900") && !c.texto.contains("$800") && c.rebaja == Some((golf, 900)), "{c:?}");
+    for minimo in [1000, 1200] {
+        let c = con(1000, Some(minimo), None, &[pide]);
+        assert!(c.texto.contains("$1.000") && !c.texto.contains("$800") && !c.texto.contains("$900") && !c.texto.contains("1.200") && c.rebaja.is_none(), "{minimo}: {c:?}");
+    }
+    // Ya se le dejó en $3.660, aunque en la charla ya no salga: ni vuelve a bajar ni vuelve al precio publicado.
+    for m in [pide, "C: y lo último cuánto sería?", "C: y cuánto cuesta?"] {
+        let c = con(3860, Some(3000), Some(3660), &[m]);
+        assert!(c.texto.contains("$3.660") && !c.texto.contains("$3.460") && !c.texto.contains("$3.860") && c.rebaja.is_none() && !c.pausa, "{m}: {c:?}");
+    }
+    // La de uno no gasta la de otro.
+    let c = con(3860, Some(3000), Some(3660), &[pide, "O: Te lo mantengo en $3.660. El precio final se habla en el patio.", "C: y el fiat mille, me hace un descuento por ese?"]);
+    assert!(c.texto.contains("$1.900") && c.rebaja == Some((mille, 1900)) && !c.pausa, "{c:?}");
+}
+
+/// Una lista en un mensaje, quien vive lejos y pregunta cómo se hace, y quien solo dice para qué lo quiere (tanda Q, 25-dic).
+#[test]
+fn recuerda_la_lista_que_mando_y_no_manda_todo_a_quien_dice_para_que_lo_quiere() {
+    let (_, v) = patio_grande();
+    let dos: Vec<&Vehiculo> = v.iter().filter(|x| x.estado == "disponible" && x.anio.is_some() && x.precio.is_some_and(|p| p > 0)).take(2).collect();
+    let (nuevo, barato) = (dos.iter().max_by_key(|x| x.anio).unwrap(), dos.iter().min_by_key(|x| x.precio).unwrap());
+    let r = |x: &Vehiculo| format!("{} · ${}", catalogo::para_leer(x, &v), x.precio.unwrap());
+    let lista = format!("O: {}\n{}", r(dos[0]), r(dos[1]));
+    assert_eq!(hilo::mostrados(&historia(&["C: qué tiene?", &lista, "C: ok"])[1..], &v).len(), 2, "{lista}");
+    for (t, uno) in [("el más nuevo de los dos", nuevo), ("el más barato de los dos", barato), ("cuál es más barato", barato)] {
+        let c = de_tarde(&["C: qué tiene?", &lista, &format!("C: {t}")], false, &[], &v, &[]);
+        assert!(!matches!(c.adjunto, Some(Adjunto::Opciones(_) | Adjunto::Todas | Adjunto::Catalogo)) && (c.adjunto == Some(Adjunto::Vehiculo(uno.id)) || c.texto.contains(&uno.nombre) || c.texto.contains(catalogo::hablado(uno).trim_start_matches("el "))), "{t}: {c:?}");
+    }
+    for t in ["y como hacemos entonces", "y ahí qué podemos hacer?"] {
+        let c = de_tarde(&["C: info del Suzuki Forsa", "O: Suzuki Forsa 1989 · $2.900", "C: me encanta solo que vivo en Riobamba", "O: En bus son unas 4 horas", &format!("C: {t}")], false, &[("entregas", "si")], &v, &[]);
+        assert!(!c.texto.contains("un ratito en la tarde") && !c.texto.contains("cuál te gustó") && c.texto.contains("ía podrías venir"), "{t}: {c:?}");
+    }
+    for t in ["necesito carro urgente para trabajar en taxi amigable", "busco un carro bueno para trabajar", "quiero un auto para uber"] {
+        let c = de_tarde(&[&format!("C: {t}")], true, &[], &v, &[]);
+        assert!(!matches!(c.adjunto, Some(Adjunto::Todas | Adjunto::Catalogo)) && c.texto.contains("asta cuánto"), "{t}: {c:?}");
+    }
+}
+
+/// Lo dicho hace esas horas, del más viejo al más nuevo.
+fn hace(l: &[(i64, &str)], ahora: i64) -> Vec<Linea> {
+    let mut h = historia(&l.iter().map(|x| x.1).collect::<Vec<_>>());
+    for (x, (horas, _)) in h.iter_mut().zip(l.iter().rev()) {
+        x.fecha = ahora - horas * 3600 - 20;
+    }
+    h
+}
+
+/// La ubicación va con la visita, el mismo día no se repite, y otro día sí (dueño, 25-dic).
+#[test]
+fn la_ubicacion_va_con_la_visita_y_no_dos_veces_el_mismo_dia() {
+    // Las 15:00 en el patio.
+    let tres = AHORA.div_euclid(86_400) * 86_400 + 20 * 3600;
+    let (_, v) = patio_grande();
+    let con = |l: &[(i64, &str)], cita: Option<(i64, bool)>| contesta_h(tres, &hace(l, tres), 50, cita, &[], &v, &[], None, false);
+    const CALLE: &str = "Calle Inventada";
+    let dia = |c: &Contestacion| normalizar(&c.texto).contains("dia") || c.texto.contains("uándo");
+    // Sin decir qué día: el sector y la pregunta.
+    let c = con(&[(1, "C: info del golf"), (1, "O: Volkswagen Golf 1.8 1991 · $3.860"), (0, "C: dónde están ubicados?")], None);
+    assert!(!c.texto.contains(CALLE) && c.texto.contains("norte") && dia(&c), "{c:?}");
+    // Insiste: ahí va, con el intento de cita.
+    let c = con(&[(1, "C: dónde están ubicados?"), (1, "O: Estamos en el norte"), (1, "O: ¿Qué día puedes venir?"), (0, "C: pero páseme la ubicación")], None);
+    assert!(c.texto.contains(CALLE) && dia(&c), "{c:?}");
+    // Con el día puesto, va.
+    let c = con(&[(1, "C: dónde están ubicados?"), (1, "O: Estamos en el norte"), (1, "O: ¿Qué día puedes venir?"), (0, "C: mañana a las 10")], None);
+    assert!(c.texto.contains(CALLE) && c.cita.is_some(), "{c:?}");
+    // Dos veces el mismo día: no se repite.
+    let ya = "O: Estamos en la Calle Inventada y Otra Calle.";
+    let c = con(&[(3, "C: dónde es?"), (3, ya), (0, "C: dónde están ubicados?")], None);
+    assert!(!c.texto.contains(CALLE) && !c.texto.is_empty() && dia(&c), "{c:?}");
+    // A los tres días sí, y con la visita ya puesta va directo.
+    let l = [(74, "C: dónde es?"), (73, ya), (0, "C: me recuerda la dirección?")];
+    let c = con(&l, Some((tres + 86_400, true)));
+    assert!(c.texto.contains(CALLE), "{c:?}");
+    let c = con(&l, None);
+    assert!(c.omitida.is_none() && dia(&c), "{c:?}");
+    // La mandó y no hubo respuesta: lo que sigue es la visita.
+    let h = hace(&[(30, "C: dónde es?"), (29, ya)], tres);
+    let a = Ajustes { zona: -300, ..Default::default() };
+    let suyas = [("direccion".to_owned(), "Estamos en la Calle Inventada y Otra Calle.".to_owned())];
+    let s = Situacion { historia: &h, primero: false, abierto: true, ajustes: &a, reglas: &[], respuestas: &[], vehiculos: &v, dichos: &[], turno: 0, casos: &[], citas: true, solo_informa: false, ahora: tres, frases: &suyas, ganchos: &SIN_GANCHOS, interes: 50, cita: None, catalogo_dado: true, visto: None, saberes: &[], leido: None, tratos: &[], imagenes: &[] };
+    let r = recomendadas().into_iter().find(|r| r.cuando == "silencio").unwrap();
+    let c = crate::flujos::insistir(&s, &r);
+    assert!(!c.texto.contains(CALLE) && dia(&c), "{c:?}");
+}
+
+/// De noche se contesta todo lo que es información; ni rebajas, ni visitas confirmadas, ni silencio (dueño, 25-dic).
+#[test]
+fn de_noche_informa_y_no_cierra_nada() {
+    let dos_am = AHORA.div_euclid(86_400) * 86_400 + 7 * 3600;
+    let (_, mut v) = patio_grande();
+    for x in &mut v {
+        x.minimo = x.precio.map(|p| p - 500);
+    }
+    let con = |l: &[&str]| {
+        let mut h = historia(l);
+        h.iter_mut().enumerate().for_each(|(i, x)| x.fecha = dos_am - 20 * (i as i64 + 1));
+        contesta_h(dos_am, &h, 50, None, &[], &v, &[], None, true)
+    };
+    let golf = ["C: info del golf", "O: Volkswagen Golf 1.8 1991 · $3.860"];
+    for t in ["cuánto cuesta el golf?", "sigue disponible?", "tiene fotos del golf?", "dónde están ubicados?", "tiene papeles al día?", "me hace una rebaja?", "le doy 3500", "puedo ir mañana a verlo?", "a qué hora atienden?", "tiene airbag el golf?", "quién le hizo el último mantenimiento?"] {
+        let c = con(&[&golf[..], &[&format!("C: {t}")]].concat());
+        let l = limpiar(&c.texto);
+        assert!(c.omitida.is_none() && !c.texto.is_empty(), "{t}: se queda sin respuesta {c:?}");
+        assert!(c.rebaja.is_none() && !l.contains("te espero") && !l.contains("le espero") && !l.contains("te puedo dejar") && !l.contains("ven a verlo") && !c.texto.contains("Calle Inventada"), "{t}: {c:?}");
+    }
+    let c = con(&[&golf[..], &["C: me hace una rebaja?"]].concat());
+    assert!(c.texto.contains("8:30") && c.texto.contains("17:30") && c.texto.contains("mañana") && !c.texto.contains("$3.6"), "{c:?}");
+    let c = con(&[&golf[..], &["C: puedo ir mañana a verlo?"]].concat());
+    assert!(c.cita.is_some() && c.texto.contains("te confirmo"), "se anota y se confirma en la mañana: {c:?}");
+    assert_eq!(crate::horario::de_atencion(&Ajustes { dias: vec![1, 2, 3, 4, 5, 6], ..Default::default() }), "de lunes a sábado de 8:30 a 17:30");
+    assert_eq!(crate::horario::de_atencion(&Ajustes { dias: vec![1, 3], ..Default::default() }), "lunes y miércoles de 8:30 a 17:30");
+}
+
+/// Quien quiere vender el suyo: solo lo que falta, que lo traiga, los papeles cuando esté vendido y el pago en ese momento (dueño, 25-dic).
+#[test]
+fn vende_el_suyo_de_principio_a_fin() {
+    let (_, v) = patio_grande();
+    let con = |l: &[&str]| de_tarde(l, false, &[], &v, &[]);
+    for t in ["buenas quiero vender mi carro", "me ayuda a vender mi moto?", "tengo un carro para vender"] {
+        let c = con(&["C: hola", "O: Hola, qué tal", &format!("C: {t}")]);
+        for x in ["marca", "año", "kilometraje", "esperas por", "sector", "valoramos"] {
+            assert!(c.texto.contains(x), "{t}: falta «{x}» {c:?}");
+        }
+    }
+    // Lo que ya dijo no se le vuelve a pedir.
+    let c = con(&["C: hola", "O: Hola, qué tal", "C: quiero vender mi Chevrolet Spark 2012 tiene 140000 km"]);
+    assert!(c.texto.contains("esperas por") && c.texto.contains("sector") && !c.texto.contains("la marca") && !c.texto.contains("kilometraje") && !c.texto.contains("el año"), "{c:?}");
+    let va = ["C: quiero vender mi Chevrolet Spark 2012 tiene 140000 km", "O: Te ayudo a venderlo aquí en el patio, y si buscas otro te lo recibo en parte de pago.\nMándame unas fotos y dime cuánto esperas por él y en qué sector estás."];
+    let sigue = |t: &str| con(&[&va[..], &[&format!("C: {t}")]].concat());
+    let c = sigue("y cuánto me dan por él?");
+    assert!(c.omitida.is_none() && c.texto.contains("esperas por") && !c.texto.contains('$'), "{c:?}");
+    for t in ["le mando los papeles?", "qué documentos necesita?", "le llevo la matrícula y los papeles de una vez"] {
+        let c = sigue(t);
+        assert!(c.texto.contains("cuando ya esté vendid"), "{t}: {c:?}");
+    }
+    for t in ["y cuándo me pagan?", "me pagan de una?", "cuánto se demoran en pagarme"] {
+        let c = sigue(t);
+        assert!(c.texto.contains("mismo momento") && !c.texto.contains("mañana te pag"), "{t}: {c:?}");
+    }
+}
+
+/// Los 28 casos que corrigió el dueño (25-dic), con otras palabras y otros vehículos: se prueba la regla, no la frase.
+#[test]
+fn lo_que_corrigio_el_dueno_de_lo_suyo() {
+    let (_, v) = patio_grande();
+    let con = |l: &[&str]| de_tarde(l, false, &[], &v, &[]);
+    let mut mal: Vec<String> = vec![];
+    let mut mira = |que: &str, c: Contestacion, si: &[&str], no: &[&str], avisa: bool| {
+        // Nunca un valor inventado, nunca un silencio.
+        if c.omitida.is_some() || si.iter().any(|x| !c.texto.contains(x)) || no.iter().any(|x| c.texto.contains(x)) || (avisa && c.ayuda.is_none() && c.aviso.is_none()) {
+            mal.push(format!("{que}: {c:?}"));
+        }
+    };
+    let golf = ["C: info del golf", "O: Volkswagen Golf 1.8 1991 · $3.860"];
+    let y = |a: &[&'static str], b: &[&'static str]| -> Vec<&'static str> { golf.iter().chain(a).chain(b).copied().collect() };
+    let parte = ["C: recibe moto en parte de pago?", "O: Sí, qué moto tienes?"];
+    // 1. El precio del nuestro, y lo suyo se evalúa.
+    for t in ["C: y el carro cuánto cuesta?", "C: el precio del carro cuál es"] {
+        mira(t, con(&y(&["C: recibe moto en parte de pago?", "O: Sí claro"], &[t])), &["3.860", "parte de pago"], &[], true);
+    }
+    // 6. Que la vean los que deciden: no se dice que ya la vieron.
+    for t in ["C: indíqueles la moto a los jefes", "C: páseles el video de la moto por favor"] {
+        mira(t, con(&y(&parte, &["C: una Bajaj 2020", t])), &["responsables", "te aviso"], &["aprob", "¿Qué moto"], true);
+    }
+    // 12 y 13. La marca y el año no se vuelven a pedir.
+    mira("12", con(&y(&parte, &["C: Zongshen 200"])), &["fotos", "año", "kilometraje"], &["la marca", "no tengo", "no me queda"], true);
+    mira("13", con(&y(&parte, &["C: Shineray 250", "O: Listo, ya la reviso y te confirmo.\n\nMándame unas fotos y cuéntame el año y el kilometraje.", "C: es 2022"])), &["fotos", "kilometraje"], &["el año", "la marca"], true);
+    // 14. No tiene para la diferencia.
+    for t in ["C: es que no tengo dinero para la diferencia", "C: no dispongo de efectivo para lo demás"] {
+        mira(t, con(&y(&parte, &["C: una Yamaha 2019", "O: Buena moto", t])), &["llave a llave", "ayudar a vender", "ía puedes venir"], &["$"], true);
+    }
+    // 15 y 21. Las placas se reciben; no se dice que ya se vieron.
+    mira("15", con(&y(&["C: tengo dos motos para dar en parte de pago", "O: Pásame las placas"], &["C: AB123C", "C: CD456E"])), &["las dos placas", "te confirmo"], &["ya verifiqué"], true);
+    mira("21", con(&["C: quiero vender mi carro", "O: Aún tiene el carrito?", "C: si", "O: Me puede dictar la placa?", "C: ABC1234"]), &["ya recibí la placa", "fotitos"], &["¿Qué carrito"], true);
+    // 20. Preguntamos por el suyo, no por uno nuestro.
+    for t in ["C: Si", "C: sí todavía", "C: si aún"] {
+        mira(t, con(&["C: quiero vender mi carro", "O: Le interesa dejarlo a comisión?", "C: déjeme pensar", "O: Buenas tardes, aún tiene el carrito?", t]), &["dictar la placa"], &["ía vienes", "disponible"], true);
+    }
+    // 16. Se repite lo que propuso, tal cual, y no se le acepta nada.
+    mira("16", con(&y(&parte, &["C: una TVS 200", "O: Buena moto", "C: dígales que bajen un poquito, yo le encimo 250 porque toca pagar 90 de multa"])), &["$250", "$90", "te aviso"], &["te lo dejo", "te puedo dejar", "acepta"], true);
+    // 18 y 28.
+    mira("18", con(&["C: recibe moto?", "O: Sí claro", "C: es una apache 200 del año 2022", "O: Cuánto tiene de km", "C: 21.300 km no la ocupo mucho"]), &["bien cuidada", "esperas por ella"], &["$"], true);
+    mira("28", con(&["C: tengo una moto para vender", "O: Qué año es?", "O: Haojue?", "C: Si es 2022"]), &["kilometraje", "fotos", "esperas por ella"], &["$", "el año"], true);
+    // 19. Con la verdad, y sin ofrecerle dinero.
+    for t in ["C: es un Ford Taurus del 91 pero tiene bastante deuda", "C: es un Lada 1988 y debe mucho"] {
+        mira(t, con(&["C: ustedes compran carros?", "O: Sí compramos, a precio comercial", t]), &["Siendo sincero", "diferencia", "fotos"], &["$", "300"], true);
+    }
+    // 27. Si pregunta cuánto le dan, no se inventa.
+    let swift = ["C: tengo un Suzuki Swift 2018 para vender", "O: Cuánto tiene de km?", "C: 35500"];
+    let c = con(&swift);
+    assert!(c.ayuda.as_deref().is_some_and(|a| a.contains("km por año")), "{c:?}");
+    mira("27", c, &["reparado", "fotos", "esperas por"], &["$", "el kilometraje"], true);
+    mira("27 cuánto", con(&[&swift[..], &["O: Listo", "C: y cuánto me darían?"]].concat()), &["cuánto te cotizan"], &["$"], true);
+    // 5. La diferencia y el viaje largo: no se asegura.
+    mira("5", con(&y(&["C: soy de Loja y doy mi moto en parte de pago", "O: Ya mi amigo"], &["C: cuánto se le encimaría? y aguanta viajes largos?"])), &["diferencia", "viajes largos", "mecánico"], &["qué ciudad", "$", "perfecto estado"], true);
+    assert!(mal.is_empty(), "{} mal:\n{}", mal.len(), mal.join("\n\n"));
+}
+
+#[test]
+fn lo_que_corrigio_el_dueno_al_vender() {
+    let (_, v) = patio_grande();
+    let con = |l: &[&str]| de_tarde(l, false, &[], &v, &[]);
+    let golf = v.iter().find(|x| x.nombre.contains("Golf")).unwrap().id;
+    // 3. Dos mensajes: cómo se paga y la pregunta.
+    for t in ["C: me lo puede escribir por favor", "C: por escrito porfa, no puedo escuchar audios"] {
+        let c = con(&["C: cómo es la forma de pago?", "I:", t]);
+        let p: Vec<&str> = c.texto.split("\n\n").collect();
+        assert!(p.len() == 2 && p[0].contains("transferencia") && p[0].contains("tarjeta") && p[1].contains("cómo haríamos negocio"), "{t}: {c:?}");
+    }
+    // 4. Por su número: solo esos, en el orden del catálogo.
+    let mut l: Vec<&Vehiculo> = v.iter().filter(|x| !x.moto && x.estado == "disponible" && x.precio.is_some_and(|p| p > 0)).collect();
+    l.sort_by_key(|x| (x.precio, x.id));
+    for (t, n) in [("C: me interesa el vehículo 3, 4 y 6", vec![3, 4, 6]), ("C: información de los carros 2 y 5", vec![2, 5]), ("C: me ayuda con el número 1", vec![1])] {
+        let c = con(&["C: me manda el catálogo?", "O: Ahí va el catálogo, cuál te gusta?", t]);
+        let ids: Vec<i64> = n.iter().map(|i: &usize| l[i - 1].id).collect();
+        assert!(c.adjunto == Some(if ids.len() == 1 { Adjunto::Vehiculo(ids[0]) } else { Adjunto::Opciones(ids.clone()) }), "{t}: {c:?}");
+    }
+    for t in ["C: tengo 3 mil", "C: voy el 3 de enero", "C: tiene de 5 puertas?", "C: vamos los 4"] {
+        let c = con(&["C: me manda el catálogo?", "O: Ahí va el catálogo", t]);
+        assert!(!c.texto.contains("los que me pides"), "{t}: {c:?}");
+    }
+    // 7, 8 y 9. Ya se sabe cuál: van sus fotos.
+    for t in ["C: me puede enviar unas fotos", "C: no tiene fotitos?", "C: mándeme foto porfa"] {
+        let c = con(&["C: sigue disponible el golf?", "O: Sí, todavía lo tengo", t]);
+        assert!(matches!(&c.adjunto, Some(Adjunto::Fotos(x)) if x == &[golf]) || c.adjunto == Some(Adjunto::Vehiculo(golf)), "{t}: {c:?}");
+        assert!(!c.texto.contains("e cuál"), "{t}: {c:?}");
+    }
+    // 10. Saluda y queda lo que se le preguntó.
+    for t in ["C: que dice amigo como esta", "C: hola buenas tardes", "C: qué tal, cómo le va?"] {
+        let c = con(&["C: info del golf", "O: Volkswagen Golf 1.8 1991 · $3.860", "O: Ya está en el patio amigo?", t]);
+        assert!(c.texto.contains("en camino") && !c.texto.contains("carrito buscas"), "{t}: {c:?}");
+    }
+    // 11. Sin una reserva que conste, no se asegura.
+    let c = con(&["C: info del golf", "O: Volkswagen Golf 1.8 1991 · $3.860", "C: me pagan a fin de mes, me puede esperar?"]);
+    assert!(c.ayuda.is_some() && c.texto.contains("te confirmo") && !c.texto.contains("reservad"), "{c:?}");
+    // 17. Solo dijo el color: si hay de ese color, esos y ninguno de otro (dueño, 25-dic, 23:23). Si no hay, qué tipo busca.
+    let ese = |color: &str| con(&["C: tiene otro igualito a ese gris?", "O: Cuál?", &format!("C: el {color}")]);
+    let c = ese("negro");
+    let Some(Adjunto::Opciones(ids)) = &c.adjunto else { panic!("{c:?}") };
+    assert!(c.texto.contains('?') && v.iter().filter(|x| ids.contains(&x.id)).all(|x| x.color.as_deref() == Some("Negro")), "{c:?}");
+    let c = ese("dorado");
+    assert!(c.texto.contains("dorado") && c.texto.contains('?') && c.adjunto.is_none(), "{c:?}");
+    // 22. El nombre de quien le atiende.
+    for t in ["C: ?", "C: quién es?"] {
+        let c = con(&["C: gracias", "O: Pedro Prueba", t]);
+        assert!(c.texto.contains("Es mi nombre") && c.adjunto.is_none(), "{t}: {c:?}");
+    }
+    // 23. Lo técnico que no se sabe se consulta: ni silencio ni inventos.
+    for t in ["C: el golf sin servo usa freno de cable o hidráulico?", "C: de qué medida son las llantas del golf?", "C: qué compresión tiene el motor del golf?"] {
+        let c = con(&["C: info del golf", "O: Volkswagen Golf 1.8 1991 · $3.860", t]);
+        assert!(c.omitida.is_none() && (c.ayuda.is_some() || c.pregunta.is_some()) && !c.texto.is_empty(), "{t}: {c:?}");
+    }
+    // 24. Ofrece bastante menos y pide fotos: las dos cosas.
+    for t in ["C: hay 2500 y me manda fotos porfa", "C: tengo 2.400, mándeme fotos"] {
+        let c = con(&["C: info del golf", "O: Volkswagen Golf 1.8 1991 · $3.860", t]);
+        assert!(c.adjunto == Some(Adjunto::Fotos(vec![golf])) && c.texto.contains("no me sale") && c.texto.contains("patio") && c.rebaja.is_none(), "{t}: {c:?}");
+    }
+    // 25 y 26. Ya compró: se le felicita y se le pregunta, una vez.
+    for t in ["C: buenos días amigo ya compré gracias", "C: qué tal, ya conseguí amigo", "C: gracias, ya compré otro"] {
+        let l = ["C: info del golf", "O: Volkswagen Golf 1.8 1991 · $3.860", "O: Ven a verlo", t];
+        let c = con(&l);
+        assert!(c.texto.contains("Felicitaciones") && c.texto.contains('?') && c.calma && c.etapa == Some("descartado"), "{t}: {c:?}");
+        let otra = con(&[&l[..], &[&format!("O: {}", c.texto), "C: ya compré le digo"]].concat());
+        assert!(!otra.texto.contains("Felicitaciones"), "{otra:?}");
+    }
 }

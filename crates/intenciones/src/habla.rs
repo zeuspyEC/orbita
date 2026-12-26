@@ -91,6 +91,11 @@ pub fn raices(p: &str) -> Vec<String> {
     v
 }
 
+/// Es una de las palabras que las reglas entienden.
+pub(crate) fn conocida(p: &str) -> bool {
+    VOCABULARIO.contains(p)
+}
+
 /// La palabra entera de un diminutivo que las reglas entienden: «descuentito» → «descuento».
 pub(crate) fn entera(p: &str) -> Option<String> {
     if p.len() < 6 || !["ito", "ita", "itos", "itas"].iter().any(|f| p.ends_with(f)) || VOCABULARIO.contains(p) {

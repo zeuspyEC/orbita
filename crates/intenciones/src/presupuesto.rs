@@ -18,7 +18,7 @@ const MAXIMO: f64 = 150_000.0;
 
 /// «3000», «3.000», «3,500.00», «4 mil», «3 mil 500», «3k», con o sin `$` o «dólares». Cinco grupos.
 const MONTO: &str = r"(\$ ?)?(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{2})?|\d{1,6}(?:[.,]\d{1,2})?)( ?mil(?: (\d{3}))?| ?k)?\b(?: ?(dolares|dolaritos|usd|\$))?";
-const TENGO: &str = "(?:tengo|cuento con|cuento solo con|dispongo(?: de)?|solo tengo|presupuesto(?: es| seria| maximo| aproximado)*(?: de| hasta)?|alcanza(?: para)?)";
+const TENGO: &str = "(?:tengo|(?:ando|estoy|voy|vengo) con|cuento con|cuento solo con|dispongo(?: de)?|solo tengo|presupuesto(?: es| seria| maximo| aproximado)*(?: de| hasta)?|alcanza(?: para| con)?)";
 const APROX: &str = "(?: (?:como|unos|unas|solo|solamente|hasta|maximo|aproximadamente|alrededor de|mas o menos|ahorrado|de))*";
 
 static CIFRA: LazyLock<Regex> = LazyLock::new(|| patron(r"\d"));
@@ -32,7 +32,7 @@ static RANGO: LazyLock<Regex> =
     LazyLock::new(|| patron(&format!(r"\b(?:entre|de|desde|unos) {MONTO} (?:y|a|hasta|o) {MONTO}")));
 static ES_ANIO: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(ano|anos|modelo|modelos)\b"));
 static TOPE: LazyLock<Regex> = LazyLock::new(|| {
-    patron(&format!(r"\b(?:no (?:tengo|cuento con|paso de|puedo)(?: pagar)? ?(?:mas (?:de|que))?|maximo(?: de| hasta| unos)?|hasta(?: unos| los| maximo)?|menos de|por debajo de|que no pase de|(?:un |el )rango de) {MONTO}"))
+    patron(&format!(r"\b(?:no (?:tengo|cuento con|paso de|puedo)(?: pagar)? ?(?:mas (?:de|que))?|maximo(?: de| hasta| unos)?|hasta(?: unos| los| maximo)?|menos de|por debajo de|que no pase de|(?:un |el )rango de)(?: los| unos)? {MONTO}"))
 });
 /// «De 3.000 para abajo», «5.000 o menos», «4.000 como máximo».
 static ABAJO: LazyLock<Regex> = LazyLock::new(|| patron(&format!(r"\b{MONTO} (?:(?:para|pa|hacia) abajo|o menos|como (?:maximo|mucho|tope)|maximo|de tope)\b")));

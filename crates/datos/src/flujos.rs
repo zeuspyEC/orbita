@@ -33,6 +33,16 @@ pub struct Ajustes {
     /// Horario para escribir por iniciativa propia: aperturas, seguimientos y recordatorios.
     pub iniciativa_desde: i32,
     pub iniciativa_hasta: i32,
+    /// Minutos que se espera al dueño en el chat de quien insiste en el último precio. Después contesta Órbita.
+    pub espera_precio: i32,
+    /// Lo que se le dice entonces, palabra por palabra.
+    pub respaldo_precio: String,
+    /// Fuera del horario de atención también contesta, pero solo información.
+    pub fuera_horario: bool,
+    /// Lo que se le dice fuera de horario. `{horario}`: días y horas de atención.
+    pub respaldo_noche: String,
+    /// Segundos que se espera al catálogo para confirmar un vehículo antes de mandarlo.
+    pub comprobacion: i32,
     /// Los días que no son como los demás, desde ayer.
     #[sqlx(skip)]
     pub especiales: Vec<Especial>,
@@ -73,6 +83,11 @@ impl Default for Ajustes {
             meta: 83,
             iniciativa_desde: 8 * 60 + 30,
             iniciativa_hasta: 20 * 60,
+            espera_precio: 10,
+            respaldo_precio: "Amigo, no le puedo dar esa respuesta. Tiene que venir al patio, los negocios son presenciales".into(),
+            fuera_horario: true,
+            respaldo_noche: "Atendemos {horario}. Escríbeme en la mañana y lo coordinamos.".into(),
+            comprobacion: 5,
             especiales: vec![],
         }
     }
@@ -119,26 +134,13 @@ impl Ajustes {
 
     /// ¿Es hora de escribirle a alguien que no acaba de escribir? A las tres de la mañana, no.
     pub fn con_iniciativa(&self, ahora: i64) -> bool {
-        self.en_horario(ahora) && (self.iniciativa_desde..self.iniciativa_hasta).contains(&self.local(ahora).1)
+        self.abre(self.local(ahora).0) && (self.iniciativa_desde..self.iniciativa_hasta).contains(&self.local(ahora).1)
     }
 
     /// ¿Se puede recibir al cliente en persona en ese instante (segundos desde 1970)?
     pub fn en_citas(&self, ahora: i64) -> bool {
         let (dia, minuto) = self.local(ahora);
         self.recibe(dia, minuto)
-    }
-
-    /// ¿Está abierto el negocio en ese instante (segundos desde 1970)?
-    pub fn en_horario(&self, ahora: i64) -> bool {
-        let local = ahora.div_euclid(60) + i64::from(self.zona);
-        let (dia, minuto) = (local.div_euclid(1440), local.rem_euclid(1440) as i32);
-        // El 1 de enero de 1970 fue jueves.
-        let semana = |d: i64| (d + 3).rem_euclid(7) as i32 + 1;
-        if self.desde < self.hasta {
-            return self.dias.contains(&semana(dia)) && (self.desde..self.hasta).contains(&minuto);
-        }
-        // Pasa de medianoche: la madrugada pertenece al día anterior.
-        (minuto >= self.desde && self.dias.contains(&semana(dia))) || (minuto < self.hasta && self.dias.contains(&semana(dia - 1)))
     }
 }
 
@@ -147,7 +149,7 @@ pub const MODOS: [&str; 3] = ["apagado", "observando", "respondiendo"];
 pub async fn ajustes(base: &PgPool, empresa: i64) -> sqlx::Result<Ajustes> {
     let v: Option<Ajustes> = sqlx::query_as(
         "SELECT modo, desde, hasta, dias, zona, espera, pausa, tope, reservado, disponibles, citas_desde, citas_hasta, rescate, citas_solas, meta,
-                iniciativa_desde, iniciativa_hasta FROM flujos WHERE empresa_id = $1",
+                iniciativa_desde, iniciativa_hasta, espera_precio, respaldo_precio, fuera_horario, respaldo_noche, comprobacion FROM flujos WHERE empresa_id = $1",
     )
     .bind(empresa)
     .fetch_optional(base)
@@ -208,6 +210,10 @@ pub async fn guardar_ajustes(base: &PgPool, p: &Persona, a: &Ajustes) -> sqlx::R
         Some("El horario de visitas no es válido")
     } else if !(0..1440).contains(&a.iniciativa_desde) || !(1..=1440).contains(&a.iniciativa_hasta) || a.iniciativa_desde >= a.iniciativa_hasta {
         Some("El horario para escribir primero no es válido")
+    } else if !(5..=120).contains(&a.espera_precio) {
+        Some("La espera por el último precio va de 5 a 120 minutos")
+    } else if !(1..=30).contains(&a.comprobacion) {
+        Some("La comprobación antes de enviar va de 1 a 30 segundos")
     } else if !(0..=1440).contains(&a.rescate) || !(1..=100).contains(&a.meta) {
         Some("Uno de los números no es válido")
     } else {
@@ -219,15 +225,20 @@ pub async fn guardar_ajustes(base: &PgPool, p: &Persona, a: &Ajustes) -> sqlx::R
     let (Some(reservado), Some(disponibles)) = (frase(&a.reservado, 500), frase(&a.disponibles, 500)) else {
         return Ok(Err("Escribe las dos frases, de hasta 500 letras"));
     };
+    let (Some(respaldo_precio), Some(respaldo_noche)) = (frase(&a.respaldo_precio, 500), frase(&a.respaldo_noche, 500)) else {
+        return Ok(Err("Escribe los dos textos de respaldo, de hasta 500 letras"));
+    };
     let mut t = base.begin().await?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO flujos (empresa_id, modo, desde, hasta, dias, zona, espera, pausa, tope, reservado, disponibles, citas_desde, citas_hasta,
-                             rescate, citas_solas, meta, iniciativa_desde, iniciativa_hasta, encendido_en, estrenado_en)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, CASE WHEN $2 = 'respondiendo' THEN now() END,
+                             rescate, citas_solas, meta, iniciativa_desde, iniciativa_hasta, espera_precio,
+                             respaldo_precio, fuera_horario, respaldo_noche, comprobacion, encendido_en, estrenado_en)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, CASE WHEN $2 = 'respondiendo' THEN now() END,
                  CASE WHEN $2 = 'respondiendo' THEN now() END)
          ON CONFLICT (empresa_id) DO UPDATE SET modo = $2, desde = $3, hasta = $4, dias = $5, zona = $6, espera = $7, pausa = $8,
            tope = $9, reservado = $10, disponibles = $11, citas_desde = $12, citas_hasta = $13,
-           rescate = $14, citas_solas = $15, meta = $16, iniciativa_desde = $17, iniciativa_hasta = $18,
+           rescate = $14, citas_solas = $15, meta = $16, iniciativa_desde = $17, iniciativa_hasta = $18, espera_precio = $19,
+           respaldo_precio = $20, fuera_horario = $21, respaldo_noche = $22, comprobacion = $23,
            encendido_en = CASE WHEN flujos.modo = 'respondiendo' THEN flujos.encendido_en ELSE excluded.encendido_en END,
            estrenado_en = coalesce(flujos.estrenado_en, excluded.estrenado_en) RETURNING id",
     )
@@ -249,6 +260,11 @@ pub async fn guardar_ajustes(base: &PgPool, p: &Persona, a: &Ajustes) -> sqlx::R
     .bind(a.meta)
     .bind(a.iniciativa_desde)
     .bind(a.iniciativa_hasta)
+    .bind(a.espera_precio)
+    .bind(respaldo_precio)
+    .bind(a.fuera_horario)
+    .bind(respaldo_noche)
+    .bind(a.comprobacion)
     .fetch_one(&mut *t)
     .await?;
     envios::anotar(&mut t, p.empresa, Some(p.usuario), &format!("flujo_{}", a.modo), "flujo", id).await?;
@@ -440,6 +456,9 @@ pub struct Caso {
     pub contesta_pregunta: bool,
     /// Segundos desde lo último que le escribió una persona del negocio. `None`: no le ha escrito ninguna en estas horas.
     pub persona_hace: Option<i64>,
+    /// Insistió en el último precio, se esperó al dueño y no contestó: le contesta Órbita.
+    #[sqlx(default)]
+    pub vencida: bool,
 }
 
 /// Por qué se calló con un cliente que ya atendía alguien. Si esa persona no vuelve, se retoma.
@@ -481,7 +500,7 @@ pub async fn pendientes(base: &PgPool) -> sqlx::Result<Vec<Caso>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT c.empresa_id, c.id AS conversacion_id, u.id AS mensaje_id, false AS rescate, {DATOS} {DE_QUIEN}
          -- Se pidió ayuda por un mensaje anterior: este es otro y se mira igual. Una sola pregunta sin respuesta dejaba muda toda la charla (simulacro del 24-dic).
-         WHERE {VALE} AND NOT c.entregada AND NOT ({ESPERA_PERSONA} AND u.recibido_en <= c.ayuda_en) AND c.ultimo_mensaje_en > now() - interval '1 day' AND NOT u.propio AND u.origen = 'en_vivo' AND u.reaccion IS NULL
+         WHERE {VALE} AND c.pausa_precio_en IS NULL AND NOT c.entregada AND NOT ({ESPERA_PERSONA} AND u.recibido_en <= c.ayuda_en) AND c.ultimo_mensaje_en > now() - interval '1 day' AND NOT u.propio AND u.origen = 'en_vivo' AND u.reaccion IS NULL
            -- Encender para todos no contesta lo que ya estaba ahí.
            AND (modo_chat(c.automatico, c.lista_id, NULL) = 'respondiendo' OR f.modo <> 'respondiendo' OR u.recibido_en > f.encendido_en OR c.retomada_en > f.encendido_en)
            -- O de hoy, si una persona acaba de pedir que Órbita siga.
@@ -572,7 +591,7 @@ pub async fn olvidados(base: &PgPool) -> sqlx::Result<Vec<Caso>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT * FROM (SELECT c.empresa_id, c.id AS conversacion_id, u.id AS mensaje_id, true AS rescate, {DATOS} {DE_QUIEN}
          WHERE f.rescate > 0 AND coalesce(modo_chat(c.automatico, c.lista_id, f.modo) = 'respondiendo', false)
-           AND c.tipo = 'individual' AND x.canal = 'whatsapp' AND k.ignorado IS NULL
+           AND c.tipo = 'individual' AND x.canal = 'whatsapp' AND k.ignorado IS NULL AND c.pausa_precio_en IS NULL
            AND NOT u.propio AND u.origen = 'en_vivo' AND u.reaccion IS NULL AND u.enviado_en > now() - interval '12 hours'
            AND u.recibido_en <= now() - make_interval(secs => least(f.rescate * 60, 25))
            AND (c.entregada OR {ESPERA_PERSONA} OR EXISTS (SELECT 1 FROM decisiones d WHERE d.mensaje_id = u.id AND d.motivo = $1))
@@ -584,6 +603,81 @@ pub async fn olvidados(base: &PgPool) -> sqlx::Result<Vec<Caso>> {
          WHERE o.atendido OR o.edad >= (SELECT f.rescate * 60 FROM flujos f WHERE f.empresa_id = o.empresa_id)"
     )))
     .bind(ATENDIDO)
+    .fetch_all(base)
+    .await
+}
+
+/// En cuánto se le dejó ya cada vehículo a ese cliente, escriba al número que escriba, y si lo puso una persona: `(vehículo, monto, persona)`.
+pub async fn rebajas(base: &PgPool, conversacion: i64) -> sqlx::Result<Vec<(i64, i64, bool)>> {
+    sqlx::query_as(
+        "SELECT DISTINCT ON (v.id) v.id, r.monto, r.de = 'persona' FROM conversaciones c JOIN conversaciones o ON o.empresa_id = c.empresa_id AND (o.id = c.id OR o.contacto_id = c.contacto_id)
+         JOIN rebajas r ON r.conversacion_id = o.id JOIN vehiculos v ON v.empresa_id = c.empresa_id AND coalesce(v.externo, 'v' || v.id) = r.placa
+         WHERE c.id = $1 ORDER BY v.id, r.monto, r.de DESC",
+    )
+    .bind(conversacion)
+    .fetch_all(base)
+    .await
+}
+
+/// Le queda guardada para siempre. Si ya tenía una, vale la menor: al cliente no se le sube lo que se le dijo. Cada paso queda anotado, con el
+/// precio publicado, el descuento y el mensaje del cliente que lo motivó.
+pub async fn anotar_rebaja(c: &mut PgConnection, conversacion: i64, vehiculo: i64, monto: i64, de: &str) -> sqlx::Result<()> {
+    sqlx::query(
+        "WITH nueva AS (INSERT INTO rebajas AS r (empresa_id, conversacion_id, placa, monto, de)
+         SELECT c.empresa_id, c.id, coalesce(v.externo, 'v' || v.id), $3, $4 FROM conversaciones c JOIN vehiculos v ON v.empresa_id = c.empresa_id AND v.id = $2 WHERE c.id = $1
+         ON CONFLICT (conversacion_id, placa) DO UPDATE SET monto = excluded.monto, de = excluded.de WHERE excluded.monto < r.monto
+             RETURNING empresa_id, conversacion_id, placa, monto, de)
+         INSERT INTO rebaja_pasos (empresa_id, conversacion_id, placa, precio, monto, de, mensaje_id)
+         SELECT n.empresa_id, n.conversacion_id, n.placa, (SELECT precio FROM vehiculos WHERE id = $2), n.monto, n.de,
+                (SELECT max(id) FROM mensajes WHERE conversacion_id = n.conversacion_id AND NOT propio AND tipo <> 'aviso') FROM nueva n",
+    )
+    .bind(conversacion)
+    .bind(vehiculo)
+    .bind(monto)
+    .bind(de)
+    .execute(c)
+    .await
+    .map(|_| ())
+}
+
+/// Precios que se le dijeron hace tanto que ya no caben en lo que se lee de la charla: «te lo dejo en $3.900».
+pub async fn precios_de_antes(base: &PgPool, conversacion: i64) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(
+        "SELECT z.texto FROM (SELECT m.texto, m.enviado_en, m.id FROM mensajes m WHERE m.conversacion_id = $1 AND m.tipo <> 'aviso' ORDER BY m.enviado_en DESC NULLS LAST, m.id DESC OFFSET 80) z
+         JOIN mensajes m ON m.id = z.id WHERE m.propio AND m.eliminado_en IS NULL AND m.estado_entrega IS DISTINCT FROM 'fallido' AND z.texto ~* '(dej|baj|qued|pong).{0,60}[0-9]'
+         ORDER BY z.enviado_en DESC NULLS LAST, z.id DESC LIMIT 60",
+    )
+    .bind(conversacion)
+    .fetch_all(base)
+    .await
+}
+
+/// De qué vehículo hablaban cuando ese chat quedó en pausa por el precio.
+pub async fn pausa_de(base: &PgPool, conversacion: i64) -> sqlx::Result<Option<i64>> {
+    sqlx::query_scalar("SELECT pausa_precio_de FROM conversaciones WHERE id = $1").bind(conversacion).fetch_one(base).await
+}
+
+/// Chats en pausa por el último precio en los que ya pasó el tiempo y nadie contestó. Los que contestó una persona dejan de estar en pausa.
+pub async fn pausas_vencidas(base: &PgPool) -> sqlx::Result<Vec<Caso>> {
+    sqlx::query(
+        // Ninguna se queda puesta: también se levanta si ya se le contestó, si ese chat se apagó, o si pasó tanto que ya no viene al caso.
+        "UPDATE conversaciones c SET pausa_precio_en = NULL FROM flujos f WHERE f.empresa_id = c.empresa_id AND c.pausa_precio_en IS NOT NULL
+           AND (c.pausa_precio_en < now() - interval '3 days'
+             OR (c.pausa_precio_en <= now() - make_interval(mins => f.espera_precio)
+                 AND (NOT coalesce(modo_chat(c.automatico, c.lista_id, f.modo) = 'respondiendo', false)
+                      OR coalesce((SELECT u.propio FROM mensajes u WHERE u.conversacion_id = c.id AND u.tipo <> 'aviso' AND NOT (u.propio AND u.tipo = 'texto' AND en_blanco(u.texto))
+                                   ORDER BY u.enviado_en DESC NULLS LAST, u.id DESC LIMIT 1), true)))
+             OR EXISTS (SELECT 1 FROM mensajes m WHERE m.conversacion_id = c.id AND m.propio AND NOT m.automatico AND m.tipo <> 'aviso' AND m.recibido_en > c.pausa_precio_en
+                         AND NOT (m.tipo = 'texto' AND en_blanco(m.texto))))",
+    )
+    .execute(base)
+    .await?;
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT c.empresa_id, c.id AS conversacion_id, u.id AS mensaje_id, true AS rescate, true AS vencida, {DATOS} {DE_QUIEN}
+         WHERE c.pausa_precio_en <= now() - make_interval(mins => f.espera_precio) AND coalesce(modo_chat(c.automatico, c.lista_id, f.modo) = 'respondiendo', false)
+           AND c.tipo = 'individual' AND x.canal = 'whatsapp' AND k.ignorado IS NULL AND NOT u.propio
+         ORDER BY c.pausa_precio_en LIMIT 10"
+    )))
     .fetch_all(base)
     .await
 }
@@ -736,6 +830,14 @@ pub struct Decision {
     pub trato: Option<crate::tratos::Paso>,
     /// Qué tan urgente es para el dueño lo que dice `ayuda` o `aviso`: de 1 a 3.
     pub nivel: i16,
+    /// Insiste en el último precio: este chat queda en pausa hasta que conteste una persona o pase el tiempo.
+    pub pausa: bool,
+    /// De qué vehículo insiste.
+    pub pausa_de: Option<i64>,
+    /// La única rebaja que se le hace de un vehículo: cuál y en cuánto se le dejó.
+    pub rebaja: Option<(i64, i64)>,
+    /// Qué vehículos ofrece cada mensaje de la respuesta, en el mismo orden, y lo que va en su lugar si al mandarlo alguno ya no está seguro.
+    pub ofrece: Vec<(Vec<i64>, String)>,
 }
 
 /// Anota lo decidido y, si corresponde, lo pone en la cola de salida: las dos cosas o ninguna.
@@ -773,7 +875,7 @@ pub async fn decidir(base: &PgPool, c: &Caso, d: &Decision, ids: &[String], piez
          ON CONFLICT (mensaje_id) DO UPDATE SET regla_id = excluded.regla_id, resultado = excluded.resultado, motivo = excluded.motivo,
            texto = excluded.texto, adjunto = excluded.adjunto, puntos = excluded.puntos, peros = excluded.peros, gancho = excluded.gancho,
            aviso = excluded.aviso, rescate = true, creada_en = now()
-         WHERE excluded.rescate AND decisiones.resultado = 'omitida' AND NOT decisiones.rescate",
+         WHERE excluded.rescate AND decisiones.resultado = 'omitida' AND (NOT decisiones.rescate OR $14)",
     )
     .bind(c.empresa_id)
     .bind(c.conversacion_id)
@@ -788,6 +890,7 @@ pub async fn decidir(base: &PgPool, c: &Caso, d: &Decision, ids: &[String], piez
     .bind(&d.gancho)
     .bind(c.rescate)
     .bind(&d.aviso)
+    .bind(c.vencida)
     .execute(&mut *t)
     .await?;
     if n.rows_affected() == 0 {
@@ -803,8 +906,9 @@ pub async fn decidir(base: &PgPool, c: &Caso, d: &Decision, ids: &[String], piez
     if resultado == "enviada" {
         // Sigue «esperando»: que haya contestado sola no significa que alguien la esté atendiendo.
         // Cada pieza es un mensaje, en el orden en que lo mandaría una persona.
-        for ((texto, archivo), id) in piezas.iter().zip(ids) {
-            envios::poner(&mut t, c.empresa_id, c.conversacion_id, conexion, id, texto, None, archivo.as_ref()).await?;
+        for (n, ((texto, archivo), id)) in piezas.iter().zip(ids).enumerate() {
+            let mensaje = envios::poner(&mut t, c.empresa_id, c.conversacion_id, conexion, id, texto, None, archivo.as_ref()).await?;
+            envios::ofrece(&mut t, mensaje, d.ofrece.get(n)).await?;
         }
     }
     // Observando no cambia nada: solo se anota lo que se habría hecho.
@@ -814,6 +918,17 @@ pub async fn decidir(base: &PgPool, c: &Caso, d: &Decision, ids: &[String], piez
             .bind(d.calma)
             .execute(&mut *t)
             .await?;
+        if let Some((vehiculo, monto)) = d.rebaja.filter(|_| resultado == "enviada") {
+            anotar_rebaja(&mut t, c.conversacion_id, vehiculo, monto, "orbita").await?;
+        }
+        if d.pausa || c.vencida {
+            sqlx::query("UPDATE conversaciones SET pausa_precio_en = CASE WHEN $2 THEN now() END, pausa_precio_de = CASE WHEN $2 THEN $3 ELSE pausa_precio_de END WHERE id = $1")
+                .bind(c.conversacion_id)
+                .bind(d.pausa)
+                .bind(d.pausa_de)
+                .execute(&mut *t)
+                .await?;
+        }
         if c.rescate {
             // El aviso a la persona sigue puesto. Si Órbita supo contestar, vuelve a encargarse hasta que haga falta de nuevo.
             sqlx::query(
@@ -853,7 +968,9 @@ pub async fn decidir(base: &PgPool, c: &Caso, d: &Decision, ids: &[String], piez
             .await?;
         }
         if d.vino && resultado == "enviada" {
-            sqlx::query("UPDATE citas SET estado = 'cumplida' WHERE conversacion_id = $1 AND estado IN ('por_confirmar', 'confirmada')").bind(c.conversacion_id).execute(&mut *t).await?;
+            sqlx::query("UPDATE citas SET estado = 'cumplida' WHERE conversacion_id = $1 AND (estado IN ('por_confirmar', 'confirmada')
+                 -- Se había anotado que no vino, y él cuenta que sí.
+                 OR (estado = 'no_vino' AND para BETWEEN now() - interval '20 days' AND now()))").bind(c.conversacion_id).execute(&mut *t).await?;
         }
         if let Some(que) = d.pedido.as_ref().filter(|_| resultado == "enviada") {
             crate::pedidos::anotar(&mut t, c.empresa_id, c.conversacion_id, c.mensaje_id, que).await?;
@@ -862,7 +979,7 @@ pub async fn decidir(base: &PgPool, c: &Caso, d: &Decision, ids: &[String], piez
             sqlx::query("UPDATE conversaciones SET seguir_desde = to_timestamp($2) WHERE id = $1").bind(c.conversacion_id).bind(desde as f64).execute(&mut *t).await?;
         }
         if let Some(que) = d.ayuda.as_ref().or(d.aviso.as_ref()) {
-            crate::avisos::anotar(&mut t, c.empresa_id, c.conversacion_id, c.mensaje_id, d.nivel.clamp(1, 3), que).await?;
+            crate::avisos::anotar(&mut t, c.empresa_id, c.conversacion_id, c.mensaje_id, d.nivel.clamp(1, 3), que, d.ayuda.is_some()).await?;
         }
         if let Some((vehiculo, que)) = &d.pregunta {
             crate::cerebro::preguntar(&mut t, c.empresa_id, c.conversacion_id, c.mensaje_id, *vehiculo, que).await?;
@@ -989,18 +1106,14 @@ mod pruebas {
     use super::*;
 
     #[test]
-    fn horario_con_zona_dias_y_medianoche() {
+fn horario_con_zona_y_dias() {
         // Lunes 5 de enero de 1970, 00:00 universal.
         let lunes = 4 * 86400;
-        let a = Ajustes { dias: vec![1], zona: -300, ..Default::default() };
-        assert!(!a.en_horario(lunes + 12 * 3600), "son las 7 de la mañana");
-        assert!(a.en_horario(lunes + 13 * 3600));
-        assert!(!a.en_horario(lunes + 25 * 3600), "20:00 ya es cerrado");
-        assert!(!a.en_horario(lunes + 86400 + 15 * 3600), "martes");
-        let noche = Ajustes { dias: vec![1], desde: 22 * 60, hasta: 2 * 60, ..Default::default() };
-        assert!(noche.en_horario(lunes + 23 * 3600) && noche.en_horario(lunes + 25 * 3600), "la madrugada es del lunes");
-        assert!(!noche.en_horario(lunes + 3600) && !noche.en_horario(lunes + 86400 + 23 * 3600));
-        assert!(Ajustes { hasta: 1440, desde: 0, ..Default::default() }.en_horario(lunes + 86399));
+        let a = Ajustes { dias: vec![1], zona: -300, citas_desde: 8 * 60, citas_hasta: 18 * 60, ..Default::default() };
+        assert!(!a.en_citas(lunes + 12 * 3600), "son las 7 de la mañana");
+        assert!(a.en_citas(lunes + 13 * 3600));
+        assert!(!a.en_citas(lunes + 25 * 3600), "20:00 ya es cerrado");
+        assert!(!a.en_citas(lunes + 86400 + 15 * 3600), "martes");
     }
 }
 

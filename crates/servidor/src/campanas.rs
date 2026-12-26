@@ -311,6 +311,7 @@ pub(crate) async fn preparar(State(e): State<Estado>, yo: Yo, Json(d): Json<Borr
             turno,
             casos: &n.casos,
             citas: true,
+            solo_informa: false,
             ahora,
             frases: &n.frases,
             ganchos: &n.ganchos,

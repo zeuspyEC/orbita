@@ -27,7 +27,7 @@ export const PRIORIDADES: [1 | 2 | 3, string][] = [
   [2, "Media"],
   [3, "Baja"],
 ];
-export type Contadores = Record<Vista | "ayuda", number> & { modo: Modo; /** AutoPublicador no tiene listo el catálogo en PDF. */ sinPdf: boolean };
+export type Contadores = Record<Vista | "ayuda" | "pendientes", number> & { modo: Modo; /** AutoPublicador no tiene listo el catálogo en PDF. */ sinPdf: boolean };
 
 export type Canal = "whatsapp" | "facebook" | "messenger" | "instagram" | "tiktok";
 
@@ -72,6 +72,10 @@ export interface Conversacion {
   /** Qué tantas ganas de comprar se le notan, de 0 a 100, y por qué. Nulo: todavía no se midió. */
   interes: number | null;
   interesPor: string[];
+  /** El vehículo del que se viene hablando. Nulo: no se sabe con certeza. */
+  quiere: string | null;
+  /** En pausa por el último precio: cuándo contesta Órbita si nadie lo hace. */
+  pausaHasta: number | null;
   /** La visita que tiene por delante. */
   cita: { id: number; para: number; estado: EstadoCita; sinHora: boolean; otros: number[] } | null;
 }
@@ -196,7 +200,7 @@ export interface Trato {
 export interface Toque {
   conversacion: number;
   cliente: string | null;
-  clase: "vispera" | "recordar" | "cerrado" | "negociado" | "no_vino" | "paso" | "despues" | "llego" | "novedades" | "silencio" | "retomar" | "apertura";
+  clase: "vispera" | "recordar" | "cerrado" | "negociado" | "no_vino" | "paso" | "segunda" | "despues" | "llego" | "novedades" | "silencio" | "retomar" | "apertura";
   para: number;
   por: string;
   interes: number;
@@ -227,6 +231,19 @@ export interface Medicion {
   };
   frases: { texto: string; veces: number; contestaron: number }[];
   sugerencias: { id: number; conversacion: number; frase: string; tema: string; respuesta: string | null }[];
+}
+
+/** Lo que un cliente necesita y solo una persona le puede dar. */
+export interface Pendiente {
+  conversacion: number;
+  cliente: string | null;
+  telefono: string | null;
+  necesita: string[];
+  dijo: string | null;
+  desde: number;
+  /** Hay que mandarle algo: escribirle no basta. */
+  mandar: boolean;
+  urgente: boolean;
 }
 
 /** Un cliente que ya esperaba respuesta, y lo que se le diría. */
@@ -390,6 +407,11 @@ export interface Vehiculo {
   matricula: string | null;
   /** Lo que escribiste a mano en su ficha: motor, puertas, tracción y carrocería. */
   rasgos?: string | null;
+  /** Como «golpe: rayón en la puerta». Nulo: su catálogo no lo dice. */
+  detalles?: string[] | null;
+  visita?: "patio" | "cita" | "no" | null;
+  pruebaManejo?: boolean | null;
+  soloContado?: boolean | null;
   /** La foto con precio que se le manda al cliente primero, si su catálogo la tiene. */
   tarjeta?: string | null;
   /** Quién lo está pagando y cuánto le falta, en una línea. */
@@ -467,6 +489,16 @@ export interface Flujos {
     citas_hasta: number;
     /** Minutos que espera a una persona antes de retomar. 0: nunca. */
     rescate: number;
+    /** Minutos que te espera cuando insisten en el último precio. */
+    espera_precio: number;
+    respaldo_precio: string;
+    /** De noche contesta, pero solo información. */
+    fuera_horario: boolean;
+    respaldo_noche: string;
+    /** Segundos para confirmar que un vehículo sigue disponible, justo antes de mandarlo. */
+    comprobacion: number;
+    /** Cómo se lee el horario de atención. Lo arma el servidor. */
+    horario: string;
     /** Confirma sola una visita dentro del horario. */
     citas_solas: boolean;
     /** De cada 100 que siguieron escribiendo, cuántos deben llegar a una cita. */

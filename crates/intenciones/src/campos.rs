@@ -67,7 +67,7 @@ static CAMPOS: LazyLock<Vec<(Campo, Regex)>> = LazyLock::new(|| {
         (Campo::Precio, r"\b(precios?|cuanto (cuesta|cuestan|vale|valen|es|esta|estan|sale|salen|pide|piden|pides|seria|por (el|la|ese|esa))|(que|cual es el) valor|valor (del?|de la)|en cuanto (esta|sale|lo (tiene|vende|da)|la (tiene|vende|da))|a como|costo)\b|^ ?(y )?(cuanto|valor)[ ?!.]*$"),
         (Campo::Kilometraje, r"\b(kilometraje|cuantos (km|kms|kilometros)|(que|cuanto) recorrido|kilometros|kms?)\b"),
         (Campo::Color, r"\b((de )?que color(es)?|(y |el |su )color)\b|\bcolor( es| tiene)?[ ?!.]*$|^ ?color\b"),
-        (Campo::Caja, r"\b(transmision|manual o automatic[oa]|automatic[oa] o manual|(es|caja|sera) (manual|mecanic[oa]|automatic[oa]))\b"),
+        (Campo::Caja, r"\b(transmision|manual o automatic[oa]|automatic[oa] o manual|(es|caja|sera) (manual|mecanic[oa]|automatic[oa])|caja (como|que tal|cual) es|(que|como es la) (tipo de )?caja( es| tiene| trae)?$)\b|^ ?(y |que )?(la )?caja( (de|del|tiene|trae)( (la|el|ese|esa))?( \w+){0,3})?[ ?.]*$|\bes de (cambios|marchas)\b"),
         (Campo::Combustible, r"\b((es )?(a )?(diesel|gasolina)|combustible)\b"),
         (Campo::Puertas, r"\b((de )?cuantas puertas|puertas tiene|(es|son|sera|seria|viene) (de |con |en )?\d puertas?)\b"),
         // «¿Es 4x4?» pregunta por ese; «busco un 4x4» pide que le muestren.

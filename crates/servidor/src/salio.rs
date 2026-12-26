@@ -139,6 +139,10 @@ pub(crate) fn contestar(s: &Situacion, textos: &[&str], pide: &[Intencion]) -> O
     if !viene && !ofrece && !pide.iter().any(de_ese) && !textos.iter().any(del_carro) {
         return None;
     }
+    // Cuenta cómo es el suyo, aunque aquí hubo otro de esa marca.
+    if crate::seguido::describe_el_suyo(s, textos) {
+        return None;
+    }
     let (v, recien) = el_que_salio(s.historia, s.vehiculos, s.ahora)?;
     // Con la visita puesta no se le adelanta que se vendió: «no hay problema, que venga y se lleve el otro; si se le dice, puede que ya no venga ni al patio» (dueño, 24-dic). Si es él
     // quien pregunta por ese carro, sí se le dice la verdad.

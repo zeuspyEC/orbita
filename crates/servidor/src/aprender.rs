@@ -315,7 +315,8 @@ pub async fn medir_pendientes(base: &PgPool) -> sqlx::Result<usize> {
         let historia = flujos::historia(base, *conversacion).await?;
         let i = interes::medir(&historia, v, motor::ahora(), w);
         let propuso = quedo_en_venir(historia.iter().map(|l| (l.propio, l.texto.as_deref(), l.fecha)));
-        aprender::medida(base, *conversacion, i.puntos, &i.motivos, propuso).await?;
+        let quiere = crate::hilo::el_de_ahora(&historia, v).map(|x| crate::catalogo::para_leer(x, v));
+        aprender::medida(base, *conversacion, i.puntos, &i.motivos, propuso, quiere.as_deref()).await?;
     }
     Ok(lista.len())
 }

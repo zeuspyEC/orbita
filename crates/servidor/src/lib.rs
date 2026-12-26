@@ -25,16 +25,22 @@ mod otros_temas;
 mod directo;
 pub mod cerebro;
 mod avisos;
+pub mod pendientes;
 mod capturas;
 mod cliente;
 mod lectura;
 mod negociar;
 mod pedidos;
+mod anotado;
+mod horario;
+mod maestro;
+mod pistas;
 pub mod faltas;
 mod fichas_vistas;
 mod pdf;
 mod perfiles;
 pub mod propuestas;
+mod razonar;
 mod recomendar;
 mod saberes;
 pub mod seguimiento;
@@ -52,6 +58,7 @@ mod viaje;
 mod dias;
 mod dueno;
 mod sabido;
+mod seguido;
 mod salio;
 pub mod vigilar;
 pub mod voz;
@@ -355,9 +362,10 @@ fn desfase(h: &HeaderMap) -> i32 {
 async fn contadores(State(e): State<Estado>, yo: Yo, h: HeaderMap) -> Result<Json<Value>, Fallo> {
     let c = bandeja::contadores(&e.0.base, &yo.persona, desfase(&h)).await?;
     let modo = orbita_datos::flujos::ajustes(&e.0.base, yo.persona.empresa).await?.modo;
+    let pendientes = if yo.persona.rol == Rol::Dueno { orbita_datos::pendientes::cuantos(&e.0.base, yo.persona.empresa).await? } else { 0 };
     Ok(Json(json!({
         "esperando": c.esperando, "contestadas": c.contestadas, "atendiendo": c.atendiendo, "resueltas": c.resueltas, "grupos": c.grupos, "seguir": c.seguir,
-        "ignoradas": c.ignoradas, "listos": c.listos, "ayuda": c.ayuda, "modo": modo, "sinPdf": pdf::FALTA.load(std::sync::atomic::Ordering::Relaxed),
+        "ignoradas": c.ignoradas, "listos": c.listos, "ayuda": c.ayuda, "pendientes": pendientes, "modo": modo, "sinPdf": pdf::FALTA.load(std::sync::atomic::Ordering::Relaxed),
     })))
 }
 
@@ -423,7 +431,7 @@ fn visible(c: Conversacion) -> Value {
         "id": c.id, "canal": c.canal, "tipo": c.tipo, "estado": c.estado, "nombre": c.nombre, "telefono": c.telefono,
         "responsable": c.responsable, "mia": c.mia, "fecha": c.fecha.map(|f| f / 1000), "ultimo": ultimo,
         "conexion": c.conexion, "envia": c.envia, "automatico": c.automatico, "automaticoPropio": c.automatico_propio, "dePrueba": c.de_prueba, "marca": c.marca, "lista": c.lista, "listaNombre": c.lista_nombre, "listaModo": c.lista_modo, "prioridad": c.prioridad, "entregada": c.entregada, "ayuda": c.ayuda, "ignorado": c.ignorado, "etapa": c.etapa, "seguirEl": c.seguir_el, "seguirMotivo": c.seguir_motivo,
-        "interes": c.interes, "interesPor": c.interes_por, "cita": c.cita.map(|para| json!({ "id": c.cita_id, "para": para, "estado": c.cita_estado, "sinHora": c.cita_sin_hora, "otros": c.cita_otros })),
+        "interes": c.interes, "interesPor": c.interes_por, "quiere": c.quiere, "pausaHasta": c.pausa_hasta, "cita": c.cita.map(|para| json!({ "id": c.cita_id, "para": para, "estado": c.cita_estado, "sinHora": c.cita_sin_hora, "otros": c.cita_otros })),
     })
 }
 
@@ -946,6 +954,8 @@ pub async fn rutas(
         .route("/api/tratos", get(tratos::ver))
         .route("/api/pedidos", get(pedidos::mas_pedidos))
         .route("/api/avisos", get(avisos::ver))
+        .route("/api/pendientes", get(pendientes::ver))
+        .route("/api/pendientes/{id}/atendido", post(pendientes::atendido))
         .route("/api/aplicacion", get(aplicacion::ver))
         .route("/api/aplicacion/Orbita.apk", get(aplicacion::bajar))
         .route("/api/avisos/{id}/vistos", post(avisos::vistos))

@@ -3,6 +3,7 @@
   import AlDia from "./AlDia.svelte";
   import Cerebro from "./Cerebro.svelte";
   import Dias from "./Dias.svelte";
+  import Pendientes from "./Pendientes.svelte";
   import Tratos from "./Tratos.svelte";
   import { type Cita, type Conexion, type EstadoCita, type Fila, type Medicion, type Toque, pedir } from "./api";
   import { horaDe } from "./texto";
@@ -13,7 +14,7 @@
   type Parte = "citas" | "aldia" | "sigue" | "vamos" | "cerebro";
   const PARTES: [Parte, string][] = [
     ["citas", "Citas"],
-    ["aldia", "Ponerse al día"],
+    ["aldia", "Ponerme al día"],
     ["sigue", "Lo que sigue"],
     ["vamos", "Cómo vamos"],
     ["cerebro", "Qué aprende"],
@@ -25,6 +26,7 @@
     negociado: "El carro que miraba ya no está",
     no_vino: "No llegó a la visita",
     paso: "Preguntarle esa noche si pudo venir",
+    segunda: "Ofrecerle otro día para venir",
     despues: "Después de la visita",
     llego: "Llegó lo que buscaba",
     novedades: "Llegaron carros que no ha visto",
@@ -157,7 +159,9 @@
       </ul>
     {/if}
   {:else if parte === "aldia"}
-    {#if abierta}<AlDia {conexiones} {fallo} {ir} />{/if}
+    {#if abierta}<Pendientes {fallo} {ir} />
+      <h3>Sin respuesta</h3>
+      <AlDia {conexiones} {fallo} {ir} />{/if}
   {:else if parte === "sigue"}
     <p class="nota">A quién le va a escribir Órbita sin que acabe de escribir, y por qué. Sale una persona por vez, con varios minutos entre una y otra.</p>
     {#if fila?.frenado}<p class="aviso" role="status">WhatsApp limitó el número. Hasta {cuando(fila.frenado).toLowerCase()} solo contesta a quien escriba.</p>{/if}

@@ -3,10 +3,12 @@
 //! Prueba real del dueño (21-dic): preguntó por un Crown a las 22:09; a las 23:11 Órbita le ofreció otros tres, y a las
 //! 23:12 «¿y si tienes fotos?» recibió once fotos del Crown. Un vendedor habría preguntado «¿de cuál?».
 
+use std::sync::LazyLock;
+
 use orbita_datos::catalogo::Vehiculo;
 use orbita_datos::flujos::{Ajustes, Linea};
 use orbita_intenciones::cuando::al_dia_de_hoy;
-use orbita_intenciones::{normalizar, presupuesto};
+use orbita_intenciones::{Regex, normalizar, patron, presupuesto};
 
 use crate::{catalogo, natural};
 
@@ -107,7 +109,8 @@ pub fn el_de_ahora<'a>(historia: &[Linea], vehiculos: &'a [Vehiculo]) -> Option<
         if ahora > 0 && l.fecha > 0 && ahora - l.fecha > VIGENTE && !ultimo_bloque.contains(&n) {
             break;
         }
-        let nombrados = catalogo::que_le_interesa(&[t], None, vehiculos);
+        let claro = (!l.propio).then(|| crate::razonar::sin_lo_negado(t, vehiculos)).flatten();
+        let nombrados = catalogo::que_le_interesa(&[claro.as_deref().unwrap_or(t)], None, vehiculos);
         if l.propio {
             for (v, _) in nombrados {
                 if !mostrados.contains(&v.id) {
@@ -199,6 +202,8 @@ pub fn sin_el_suyo(historia: &mut [Linea]) -> Vec<(String, String)> {
         let Some(t) = historia[i].texto.clone() else { continue };
         let se_los_pedimos = historia[i + 1..].iter().skip_while(|l| !l.propio).take_while(|l| l.propio).filter_map(|l| l.texto.as_deref()).any(|x| normalizar(x).contains("fotos, el ano"));
         let Some(nuevo) = orbita_intenciones::el_suyo_sin_nombre(&t, se_los_pedimos) else { continue };
+        // Queda la seña de que ya dijo cuál es: a quien escribió «mi Spark 2012» se le volvía a pedir la marca y el modelo (25-dic).
+        let nuevo = format!("{nuevo}{}", orbita_intenciones::EL_SUYO);
         historia[i].texto = Some(nuevo.clone());
         v.push((nuevo, t));
     }
@@ -215,11 +220,67 @@ pub fn con_el_elegido(historia: &mut [Linea], vehiculos: &[Vehiculo]) -> Vec<(St
             continue;
         }
         let Some(t) = historia[i].texto.clone() else { continue };
-        let Some(nuevo) = con_su_sena(&t, &historia[i + 1..], vehiculos) else { continue };
+        // Primero lo que quiso decir; después, de cuál habla.
+        let claro = (historia[i].tipo == "texto").then(|| crate::razonar::en_claro(&t, &historia[i + 1..], vehiculos)).flatten();
+        let con = con_su_sena(claro.as_deref().unwrap_or(&t), &historia[i + 1..], vehiculos);
+        let Some(nuevo) = con.or(claro) else { continue };
         historia[i].texto = Some(nuevo.clone());
         v.push((nuevo, t));
     }
     v
+}
+
+/// «El más barato», justo después de enseñarle dos Peugeot: el más barato de esos. Se le mandaban los tres más baratos del patio (tanda difícil, 25-dic).
+fn el_mas_de_esos(t: &str, antes: &[Linea], vehiculos: &[Vehiculo]) -> Option<String> {
+    static EL_MAS: LazyLock<Regex> = LazyLock::new(|| {
+        patron(r"^ ?((y|pero|mejor|ya|ok|bueno|entonces|quiero|me interesa|me gusta|deme|muestreme|cuanto|cual es|cual de (ellos|esos|los dos|las dos|los tres) es|cual sale|cual seria|cual) )*((el|la) (que es |que esta )?|(?:cual (de (ellos|esos|los dos|las dos|los tres) )?(es|sale|seria|esta) ))mas (barat|economic|car|nuev|viej|antigu)\w*( de (esos|esas|estos|estas|los|las|todos)( \w+)?)?( cual es| cuanto debe| cuanto es| es| seria| me interesa| por favor)?[ .!?]*$")
+    });
+    let n = normalizar(t);
+    if !EL_MAS.is_match(&n) {
+        return None;
+    }
+    let vistos: Vec<&Vehiculo> = mostrados(antes, vehiculos).into_iter().filter(|v| v.estado == "disponible").collect();
+    if vistos.len() < 2 {
+        return None;
+    }
+    let con_precio = || vistos.iter().copied().filter(|v| v.precio.is_some_and(|p| p > 0));
+    let con_anio = || vistos.iter().copied().filter(|v| v.anio.is_some());
+    let uno = if n.contains("mas barat") || n.contains("mas econ") {
+        con_precio().min_by_key(|v| v.precio)
+    } else if n.contains("mas car") {
+        con_precio().max_by_key(|v| v.precio)
+    } else if n.contains("mas nuev") {
+        con_anio().max_by_key(|v| v.anio)
+    } else {
+        con_anio().min_by_key(|v| v.anio)
+    }?;
+    // Con su nombre en lugar de «el más barato»: así no se lee que busca uno económico.
+    let debe = if n.contains("cuanto debe") { " cuánto debe" } else { "" };
+    Some(format!("me interesa el {}{debe}", catalogo::para_leer(uno, vehiculos)))
+}
+
+/// «La camioneta esa que tiene a 15 mil, ¿es diésel?»: la señala por lo que vale. Solo si hay una por ahí.
+fn el_que_vale(t: &str, n: &str, vehiculos: &[Vehiculo]) -> Option<String> {
+    static A_TANTO: LazyLock<Regex> = LazyLock::new(|| {
+        patron(r"\b(el|la|ese|esa|este|esta|del|al) (carr\w+|auto|camioneta|moto|furgoneta|jeep|vehiculo|que)\b.{0,30}\b(tiene\w*|esta\w*|vende\w*|publico|ofrece\w*|vale|cuesta) (a|en|por|como a|como en)? ?(unos |los )?\$? ?(\d{1,3}(?:[.,]\d{3})|\d{3,6}|\d{1,3} ?mil)\b")
+    });
+    let c = A_TANTO.captures(n)?;
+    let dicho = &c[6];
+    let cifra: i64 = dicho.chars().filter(char::is_ascii_digit).collect::<String>().parse().ok()?;
+    let vale = if dicho.contains("mil") { cifra * 1000 } else { cifra };
+    let camioneta = n.contains(" camioneta ");
+    let cerca: Vec<&Vehiculo> = vehiculos
+        .iter()
+        .filter(|v| v.estado == "disponible" && v.precio.is_some_and(|p| (p - vale).abs() * 100 <= vale * 7))
+        .filter(|v| !camioneta || crate::recomendar::clase(v) == Some("camioneta"))
+        .collect();
+    // Si uno vale justo eso, es ese.
+    let justo: Vec<&Vehiculo> = cerca.iter().copied().filter(|v| v.precio == Some(vale)).collect();
+    let uno = match (&justo[..], &cerca[..]) {
+        ([uno], _) | ([], [uno]) => *uno,
+        _ => return None,
+    };
+    Some(format!("{t} ({})", catalogo::para_leer(uno, vehiculos)))
 }
 
 fn con_su_sena(t: &str, antes: &[Linea], vehiculos: &[Vehiculo]) -> Option<String> {
@@ -227,6 +288,38 @@ fn con_su_sena(t: &str, antes: &[Linea], vehiculos: &[Vehiculo]) -> Option<Strin
     let cuantas = n.split_whitespace().count();
     let nombra = |t: &str| -> Vec<&Vehiculo> { catalogo::que_le_interesa(&[t], None, vehiculos).into_iter().map(|x| x.0).collect() };
     let van = nombra(t);
+    // «Precio del 306 y del 206»: se nombran dos. Se contestaba solo del primero (tanda difícil, 25-dic).
+    if cuantas <= 25 {
+        let p: Vec<&str> = n.split_whitespace().collect();
+        let numeros = (1..p.len()).filter(|i| matches!(p[i - 1], "el" | "un" | "del" | "al" | "ese" | "y" | "o") && p[*i].len() == 3 && p[*i].bytes().all(|b| b.is_ascii_digit()) && !p.get(i + 1).is_some_and(|x| matches!(*x, "mil" | "km" | "dolares" | "kilometros" | "cc")));
+        let mut son: Vec<&Vehiculo> = vec![];
+        for i in numeros {
+            let de: Vec<&Vehiculo> = vehiculos.iter().filter(|v| v.estado == "disponible" && normalizar(&v.nombre).split_whitespace().any(|x| x == p[i])).collect();
+            if let [uno] = de[..] && !son.iter().any(|x| x.id == uno.id) {
+                son.push(uno);
+            }
+        }
+        // «El 206 y el C3»: uno se dice con su número y el otro con su nombre.
+        if let ([_], [otro]) = (&son[..], &van[..]) && otro.estado == "disponible" && !son.iter().any(|x| x.id == otro.id) && (n.contains(" y ") || n.contains(" o ") || n.contains(" con ")) {
+            // El número, con su nombre ahí mismo: entre paréntesis al final se confundía con el otro.
+            let uno = catalogo::para_leer(son[0], vehiculos);
+            let num = normalizar(&son[0].nombre).split_whitespace().find(|x| x.len() == 3 && x.bytes().all(|b| b.is_ascii_digit()) && p.contains(x)).map(str::to_owned);
+            if let Some(num) = num {
+                return Some(t.split_whitespace().map(|x| if orbita_intenciones::limpiar(x) == num { x.replace(&num, &uno) } else { x.to_owned() }).collect::<Vec<_>>().join(" "));
+            }
+        }
+        if son.len() > 1 && son.iter().any(|x| !van.iter().any(|y| y.id == x.id)) {
+            return Some(format!("{t} ({})", son.iter().map(|v| catalogo::para_leer(v, vehiculos)).collect::<Vec<_>>().join(" y ")));
+        }
+    }
+    // La marca, el color, el año o el precio, y lo que ya se habló, dicen cuál es.
+    if van.len() > 1 && let Some(x) = crate::pistas::el_mas_de_ese_nombre(t, &van, vehiculos) {
+        return Some(x);
+    }
+    if van.len() != 1 && let Some(x) = crate::pistas::cual_es(t, antes, vehiculos) {
+        return Some(x);
+    }
+    // «El toyota del 86», con un solo Toyota, ya dice cuál. «El otro», también después de haber nombrado uno.
     if van.len() == 1 || cuantas > 40 {
         return None;
     }
@@ -239,6 +332,42 @@ fn con_su_sena(t: &str, antes: &[Linea], vehiculos: &[Vehiculo]) -> Option<Strin
         });
         if let [una] = motos[..] && !la_suya && [" la moto ", " esa moto ", " la motito ", " la motocicleta "].iter().any(|x| n.contains(x)) {
             return Some(format!("{t} ({})", catalogo::para_leer(una, vehiculos)));
+        }
+        // «Fotos del Peugeot 306» … «y el 206»: la marca la dijo antes. Se le contestaba que no había, teniéndolo (octava tanda del simulacro, 25-dic).
+        if cuantas <= 14
+            && let Some(m) = crate::pedidos::modelo_que_nombra(antes, &[t])
+            && orbita_intenciones::modelos::marca(&m) != Some(m.as_str())
+            && let [(uno, "nombrado")] = catalogo::que_le_interesa(&[m.as_str()], None, vehiculos)[..]
+            && uno.estado == "disponible"
+            && { let suyo = normalizar(&uno.nombre); normalizar(&m).split_whitespace().all(|p| suyo.split_whitespace().any(|x| x == p)) }
+        {
+            return Some(format!("{t} ({})", catalogo::para_leer(uno, vehiculos)));
+        }
+        // «¿Tiene el 206?»: hay modelos que son un número, y nadie dice la marca.
+        let p: Vec<&str> = n.split_whitespace().collect();
+        let modelo = |i: usize| matches!(p[i], "el" | "un" | "del" | "al" | "ese") && p[i + 1].len() == 3 && p[i + 1].bytes().all(|b| b.is_ascii_digit()) && !p.get(i + 2).is_some_and(|x| matches!(*x, "mil" | "km" | "dolares" | "dolar" | "kilometros" | "cc"));
+        if let Some(num) = (0..p.len().saturating_sub(1)).find(|i| modelo(*i)).map(|i| p[i + 1]) {
+            let de: Vec<&Vehiculo> = vehiculos.iter().filter(|v| v.estado == "disponible" && normalizar(&v.nombre).split_whitespace().any(|x| x == num)).collect();
+            if let [uno] = de[..] {
+                return Some(format!("{t} ({})", catalogo::para_leer(uno, vehiculos)));
+            }
+        }
+        // «De esos, el más nuevo es el 206» … «ese me gusta»: el que se le acaba de decir, aunque antes se le mostraran varios.
+        if cuantas <= 14
+            && [" ese ", " esa ", " este ", " esta "].iter().any(|x| n.contains(x))
+            && el_de_ahora(antes, vehiculos).is_none()
+            && let [uno] = mostrados(antes, vehiculos)[..]
+            && uno.estado == "disponible"
+            && ["gusta", "interesa", "quiero", "me quedo", "me llevo"].iter().any(|x| n.contains(x))
+        {
+            return Some(format!("{t} ({})", catalogo::para_leer(uno, vehiculos)));
+        }
+        // «Jeep», y nada más, con uno solo en el patio: ese.
+        if matches!(n.trim(), "jeep" | "un jeep" | "y jeep" | "y un jeep") && vehiculos.iter().filter(|v| v.estado == "disponible" && normalizar(&v.nombre).starts_with("jeep ")).count() == 1 {
+            return Some("el jeep".into());
+        }
+        if let Some(x) = el_mas_de_esos(t, antes, vehiculos).or_else(|| el_que_vale(t, &n, vehiculos)) {
+            return Some(x);
         }
         // «El azul», «el de 3.690»: señala uno de los que se le acaban de mostrar.
         const SENALA: [&str; 9] = [" el ", " la ", " ese ", " esa ", " este ", " esta ", " del ", " al ", " mejor "];
@@ -311,6 +440,10 @@ pub fn con_presupuesto(historia: &mut [Linea]) {
         if !pregunto {
             continue;
         }
+        // «Tres mil quinientos», dicho en un audio, es la misma cifra. `normalizar` la deja en «3 mil 500».
+        static MILES: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(\d{1,2}) mil (\d00)\b"));
+        let n = MILES.captures(&n).and_then(|c| Some(n.replacen(&c[0], &(c[1].parse::<u32>().ok()? * 1000 + c[2].parse::<u32>().ok()?).to_string(), 1))).unwrap_or(n);
+        let n = crate::razonar::en_cifras(&n, &[], &[]).unwrap_or(n);
         let limpio: String = n.chars().map(|c| if matches!(c, '$' | '?' | '!' | ',') { ' ' } else { c }).collect();
         let palabras: Vec<&str> = limpio
             .split_whitespace()
@@ -391,13 +524,24 @@ pub fn presentados(historia: &[Linea], vehiculos: &[Vehiculo]) -> usize {
     v.len()
 }
 
+/// Una lista en un solo mensaje («Renault Megane 2002 · $3.450», y debajo el Twingo) se lee renglón por renglón: leída junta solo se reconocía uno, y a «el más nuevo
+/// de los dos» se le ofrecían otros (tanda Q, 25-dic).
+pub fn renglones(t: &str) -> Vec<&str> {
+    let v: Vec<&str> = t.lines().filter(|r| r.contains('·') && r.contains('$')).collect();
+    if v.len() > 1 { v } else { vec![t] }
+}
+
 /// Los vehículos que se le mostraron en lo último que se le dijo, en orden.
 pub fn mostrados<'a>(historia: &[Linea], vehiculos: &'a [Vehiculo]) -> Vec<&'a Vehiculo> {
     // La historia va del más nuevo al más viejo: se recorre al revés para devolverlos en el orden en que se mostraron.
     let bloque: Vec<&Linea> = historia.iter().skip_while(|l| !l.propio).take_while(|l| l.propio).collect();
     let mut v: Vec<&Vehiculo> = vec![];
-    for l in bloque.into_iter().rev() {
-        for (x, _) in catalogo::que_le_interesa(&[l.texto.as_deref().unwrap_or_default()], None, vehiculos) {
+    for t in bloque.into_iter().rev().filter_map(|l| l.texto.as_deref()).flat_map(renglones) {
+        for (x, _) in catalogo::que_le_interesa(&[t], None, vehiculos) {
+            // La ficha de uno que ya no está en el catálogo no es la de los demás de su marca (25-dic).
+            if t.contains('·') && catalogo::solo_por_la_marca(&[t], x, vehiculos) {
+                continue;
+            }
             if !v.iter().any(|y| y.id == x.id) {
                 v.push(x);
             }

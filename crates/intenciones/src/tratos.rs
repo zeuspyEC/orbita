@@ -122,7 +122,7 @@ pub fn se_lo_quiere_llevar(texto: &str) -> bool {
 
 /// «¿Y si me arrepiento me devuelve?»: qué pasa con lo que dio.
 pub fn pregunta_por_devolucion(texto: &str) -> bool {
-    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(devuelv\w+|devolver\w*|devolucion|reembols\w+|regres(a|an|e|en)) .{0,24}(dinero|plata|abono|reserva|deposito|adelanto|lo que (di|deposite|pague))\b|\bpierdo (el|la|lo|mi) (abono|reserva|dinero|plata|que di|adelanto)\b|\bsi (me arrepiento|desisto|ya no lo quiero|al final no lo compro)\b|\bsi (despues |luego |al final |ya )?no me (gusta|convence|sirve)\b.{0,20}\b(devuelv|reembols|regresa)\w*"));
+    static R: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(devuelv\w+|devolver\w*|devolucion|reembols\w+|regres(a|an|e|en)) .{0,24}(dinero|plata|abono|reserva|deposito|adelanto|lo que (di|deposite|pague))\b|\bpierdo (el|la|lo|mi) (abono|reserva|dinero|plata|que di|adelanto)\b|\bsi (me arrepiento|desisto|ya no lo quiero|al final no lo compro)\b|\bsi (despues |luego |al final |ya )?no me (gusta|convence|sirve)\b.{0,20}\b(devuelv|reembols|regresa)\w*|\bsi .{0,24}\bno (puedo|podemos|alcanzo|compro|lo compro|lo llevo|voy|junto|consigo)\b.{0,16}\b(devuelv|reembols|regresa)\w*|^ ?(y |pero |entonces |eso |el abono |la reserva )*(me |se |nos )(lo |la )?(devuelv|reembols)\w*( despues| luego)?[ ?.!]*$"));
     // «¿Si sale con fallas me devuelven el dinero?» pregunta por la garantía.
     static FALLA: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(falla\w*|dan[ae]\w*|se dana|problemas?|sale mal|garantia|no sirve)\b"));
     let t = normalizar(texto);

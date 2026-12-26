@@ -90,7 +90,7 @@ async fn ciclo(
         let mut fue = None;
         let emitir = async |e: Envio| {
             if solo {
-                sigue_en_pie(base, &e, espera(antes.as_ref(), &e.chat, e.archivo.is_some())).await?;
+                sigue_en_pie(base, &e, espera(antes.as_ref(), &e.chat, e.archivo.is_some()), e.archivo.is_some()).await?;
                 // Un texto se escribe: el cliente ve «escribiendo…» el rato que le tomaría a una persona, y justo antes de
                 // mandarlo se vuelve a mirar que no haya escrito él ni contestado alguien del negocio.
                 if e.archivo.is_none()
@@ -100,7 +100,7 @@ async fn ciclo(
                     if let Err(f) = estado.send_composing(&chat).await {
                         eprintln!("escribiendo: no se pudo mostrar: {f}");
                     }
-                    let listo = sigue_en_pie(base, &e, tecleo(&e.texto, &e.id)).await;
+                    let listo = sigue_en_pie(base, &e, tecleo(&e.texto, &e.id), true).await;
                     if listo.is_err() {
                         let _ = estado.send_paused(&chat).await;
                     }
@@ -148,10 +148,12 @@ fn tecleo(texto: &str, id: &str) -> Duration {
     Duration::from_millis((texto.chars().count() as u64 * 45 * ritmo / 100).clamp(1200, 7000))
 }
 
-/// Deja un momento por si el cliente sigue o contesta una persona, y lo comprueba justo antes de mandar.
-async fn sigue_en_pie(base: &PgPool, e: &Envio, espera: Duration) -> Result<(), Tropiezo> {
+/// Deja un momento por si el cliente sigue o contesta una persona, y lo comprueba justo antes de mandar. La `ultima` vez confirma además con el
+/// catálogo que lo que se ofrece siga disponible.
+async fn sigue_en_pie(base: &PgPool, e: &Envio, espera: Duration, ultima: bool) -> Result<(), Tropiezo> {
     sleep(espera).await;
-    match envios::impide(base, e.mensaje).await {
+    let m = if ultima { envios::antes_de_mandar(base, e.mensaje).await } else { envios::impide(base, e.mensaje).await };
+    match m {
         Ok(None) => Ok(()),
         Ok(Some(m)) => Err(Tropiezo::Rechazado(m)),
         // Ante la duda no se manda.

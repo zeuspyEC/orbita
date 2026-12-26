@@ -40,9 +40,14 @@ fn entrega(s: &Situacion) -> bool {
     s.saberes.iter().any(|x| vendedor::pide_envio(&x.pregunta))
 }
 
+/// «Soy de Loja»: la provincia se llama igual que su capital, así que ya dijo la ciudad.
+fn sabe_la_ciudad(d: &lugares::Donde) -> bool {
+    d.lugar.nivel != lugares::Nivel::Provincia || d.lugar.nombre == d.lugar.canton
+}
+
 /// Vive lejos y no ha dicho en qué ciudad: para la entrega hace falta saberla. Ya se le preguntó: no se le repite.
 pub(crate) fn falta_la_ciudad(s: &Situacion) -> bool {
-    let sabe = de_donde_es(s.historia, negocio(s.frases)).is_some_and(|d| d.lugar.nivel != lugares::Nivel::Provincia);
+    let sabe = de_donde_es(s.historia, negocio(s.frases)).is_some_and(|d| sabe_la_ciudad(&d));
     let ya = s.historia.iter().filter(|l| l.propio).filter_map(|l| l.texto.as_deref()).any(|t| normalizar(t).contains("que ciudad"));
     !sabe && !ya && entrega(s)
 }
@@ -90,7 +95,7 @@ pub(crate) fn cuantas_horas(s: &Situacion, textos: &[&str]) -> Option<Contestaci
 /// «Soy de la costa»: no se sabe de qué ciudad. Con eso se le dice cuánto tarda; preguntarlo una vez avanza más que «le paso los detalles para que venga seguro»
 /// (simulacro del 24-dic).
 pub(crate) fn pregunta_ciudad(s: &Situacion) -> Option<(String, Option<String>)> {
-    let sabe = de_donde_es(s.historia, negocio(s.frases)).is_some_and(|d| d.lugar.nivel != lugares::Nivel::Provincia);
+    let sabe = de_donde_es(s.historia, negocio(s.frases)).is_some_and(|d| sabe_la_ciudad(&d));
     let ya = s.historia.iter().filter(|l| l.propio).filter_map(|l| l.texto.as_deref()).any(|t| normalizar(t).contains("que ciudad"));
     if sabe || ya || !entrega(s) || ciudad(s).is_none() {
         return None;

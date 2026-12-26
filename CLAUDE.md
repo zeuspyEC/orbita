@@ -3,6 +3,7 @@
 Responder en español claro. Estado y pendientes: [docs/PLAN.md](docs/PLAN.md). Porqués: [docs/DECISIONES.md](docs/DECISIONES.md).
 
 Antes de cambiar cómo responde Órbita, leer [docs/VISION.md](docs/VISION.md): el objetivo del dueño.
+Todo cambio en lo que entiende (reglas, redes, modelo, orden) cumple [docs/GUIA-ENTRENAMIENTO.md](docs/GUIA-ENTRENAMIENTO.md), el contrato del dueño, y deja su bitácora ahí.
 
 ## Reglas
 

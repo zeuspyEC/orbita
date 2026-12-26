@@ -186,6 +186,10 @@ pub fn juzgar(mensajes: &[String], dichos: &[&str], pedido: &[Intencion], saluda
         .filter(|l| !es_dato(l))
         .flat_map(oraciones)
         .filter(|o| !detectar(o).iter().any(|i| pedido.contains(i)))
+        // Al pasarle la cuenta ya no se repite sola: si sale otra vez es porque preguntó si le devuelven (25-dic).
+        .filter(|o| !normalizar(o).contains("se devuelve"))
+        // «¿Cuál era la dirección?»: la pregunta otra vez porque no la tiene a mano.
+        .filter(|o| !(pedido.contains(&Intencion::Ubicacion) && normalizar(o).starts_with("estamos en")))
         // Otro día se vuelve a saludar igual: no es repetirse.
         .filter(|o| saludado || !saluda(o))
         .find(|o| dichos.iter().take(12).flat_map(|d| oraciones(d)).any(|d| parecidas(o, &d)));
@@ -285,6 +289,9 @@ mod pruebas {
         let otra = ["El horario es de lunes a domingo de ocho a cinco".to_owned()];
         assert!(juzgar(&otra, &["El horario es de lunes a domingo de ocho a cinco"], &[], false).puntos < MINIMO);
         assert_eq!(juzgar(&otra, &["El horario es de lunes a domingo de ocho a cinco"], &[Intencion::Horario], false).puntos, 100);
+        // «¿Y si después no puedo me devuelve?»: ya se le había dicho al pasarle la cuenta, y se quedaba sin respuesta.
+        let abono = "El abono no se devuelve, pero le sirve para otro vehículo o como parte de pago";
+        assert!(juzgar(&[abono.to_owned()], &[abono], &[], true).puntos >= MINIMO);
         assert_eq!(nota(&["Buenas tardes, ¿cómo vas?"], &dichos).puntos, 85, "saludar otra vez resta, pero no frena");
     }
 }

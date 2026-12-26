@@ -176,6 +176,28 @@ pub(crate) fn imagen(s: &Situacion, textos: &[&str]) -> Option<Contestacion> {
         return if s.tratos.is_empty() { None } else { di(s, textos, "cedula_recibida", &[]).map(|c| Contestacion { aviso: Some("Mandó su cédula para el contrato".into()), ..c }) };
     }
     let es_un_pago = pagos.iter().any(|i| leer(&letras(i)).is_some()) || textos.iter().any(|t| dice::que_paga(t) == Some(Paga::YaPago));
+    // La consulta de lo que debe una placa, de la página de tránsito: se le preguntaba «¿de qué es?» con la placa escrita al pie (un cliente real, 25-dic).
+    // Qué valores tocan y cuáles no lo dice el dueño.
+    let consulta = |t: &str| crate::fichas_vistas::es_consulta(t);
+    if pagos.iter().any(|i| consulta(&letras(i))) || (!es_un_pago && !habla_del_suyo(s) && crate::lo_suyo::placa(textos)) {
+        // Es la de uno nuestro: se le confirma, con lo que dice el catálogo. Si la página dice otro valor, lo explica el dueño.
+        let nuestro = pagos.iter().find_map(|i| crate::fichas_vistas::el_consultado(&letras(i), s.vehiculos)).filter(|v| v.estado == "disponible");
+        if let Some(v) = nuestro.filter(|_| !habla_del_suyo(s))
+            && let Some(c) = di(s, textos, "consulta_del_nuestro", &[]).filter(|c| !ya_escrita(&c.texto, s))
+        {
+            let debe = v.matricula.as_deref().map(str::trim).filter(|d| !d.is_empty()).map(|d| format!(" {}.", d.trim_end_matches('.'))).unwrap_or_default();
+            return Some(Contestacion {
+                texto: format!("{}{debe}", c.texto),
+                aviso: Some(format!("Mandó la consulta de la placa de {}: revisa si los valores le cuadran con los del catálogo", catalogo::hablado(v))),
+                ..c
+            });
+        }
+        let ayuda = format!("Mandó la consulta de una placa, para saber qué se debe{}", if textos.is_empty() { String::new() } else { format!(": «{}»", textos.join(" · ")) });
+        return Some(match di(s, textos, "consulta_de_placa", &[]).filter(|c| !ya_escrita(&c.texto, s)) {
+            Some(c) => Contestacion { ayuda: Some(ayuda), ..c },
+            None => dudar(ayuda),
+        });
+    }
     // La matrícula del suyo: la manda para que se le diga cuánto debe (un cliente real, 23-dic).
     if !es_un_pago && pagos.iter().any(|i| orbita_intenciones::comprobante::es_matricula(&letras(i))) && (s.tratos.is_empty() || habla_del_suyo(s)) {
         const REVISA: &str = "Mandó la matrícula de su vehículo: dile cuánto debe";

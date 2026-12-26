@@ -66,7 +66,48 @@ pub(crate) fn ya_conversaron(historia: &[orbita_datos::flujos::Linea]) -> bool {
 
 /// Todo lo que se revisa antes de que salga una respuesta.
 pub(crate) fn revisar(c: Contestacion, s: &Situacion) -> Contestacion {
-    sin_preguntar_lo_sabido(sin_repetir_el_catalogo(c, s), s)
+    sin_preguntar_lo_sabido(sin_preguntar_cual(sin_repetir_el_catalogo(c, s), s), s)
+}
+
+/// Pregunta de cuál habla o qué carro busca.
+fn pregunta_cual(oracion: &str) -> bool {
+    let o = format!(" {} ", orbita_intenciones::limpiar(oracion));
+    [" que carrito busca", " que carro busca", " de cual me pregunta", " de cual te paso", " de cual le paso", " de cual ", " dime el modelo", " digame el modelo", " que modelo tiene en mente", " que modelo tienes en mente", " que modelo busca"].iter().any(|x| o.contains(x))
+}
+
+/// Se viene hablando de uno solo y se le iba a preguntar de cuál, o qué carro busca. Al que ya estaba consultando la deuda de un Forsa, con el dueño escribiéndole del Forsa, se le
+/// preguntó «¿qué carrito busca?» (un cliente real, 25-dic). Cada camino lo preguntaba por su cuenta; aquí se mira una vez, para todos.
+/// Si preguntó algo, se le contesta de ese; si no, se le invita a concretar.
+pub(crate) fn sin_preguntar_cual(c: Contestacion, s: &Situacion) -> Contestacion {
+    if c.omitida.is_some() || c.adjunto.is_some() || !natural::oraciones(&c.texto).iter().any(|o| pregunta_cual(o)) {
+        return c;
+    }
+    let textos: Vec<&str> = hilo::de_ahora(s.historia).iter().rev().filter_map(|l| l.texto.as_deref()).collect();
+    let pide = detectar_juntos(&textos);
+    let t = format!(" {} ", orbita_intenciones::limpiar(&textos.join(" ")));
+    // Busca otro, o habla del que él ofrece: ahí la pregunta sí hace falta.
+    let otro = pide.iter().any(|i| matches!(i, Intencion::Catalogo | Intencion::Tipo | Intencion::Presupuesto | Intencion::Cambio | Intencion::Vende | Intencion::Descarte))
+        || [" otro ", " otra ", " otros ", " otras ", " alguno ", " alguna "].iter().any(|x| t.contains(x))
+        || !crate::razonar::ese_no(&textos.join(" "), s.vehiculos).is_empty();
+    let Some(v) = hilo::el_de_ahora(s.historia, s.vehiculos).filter(|v| v.estado == "disponible" && !otro) else { return c };
+    // La red lo entendió a medias («y cuánto me dijo que vale»): sabiendo de cuál, se contesta eso.
+    if s.leido.is_none()
+        && pide.iter().all(|i| i.es_social())
+        && let Some(i) = crate::lectura::a_medias(&textos)
+    {
+        let r = crate::flujos::responder(&Situacion { leido: Some(i), ..*s });
+        if r.omitida.is_none() && !natural::oraciones(&r.texto).iter().any(|o| pregunta_cual(o)) {
+            return r;
+        }
+    }
+    let nombre = crate::catalogo::hablado(v);
+    let datos = [("{trato}", promesas::trato(s.historia).0), ("{el_vehiculo}", nombre.as_str())];
+    let (resto, _) = quitar(&c.texto, pregunta_cual);
+    let resto = if solo_relleno(&resto) || normalizar(&resto).contains("no te entendi") || normalizar(&resto).contains("no le entendi") { String::new() } else { resto };
+    match ["concreta_ese", if crate::viaje::vive_lejos(s) { "lejos_ese" } else { "cierra_con_ese" }].iter().find_map(|k| frase(k, s, &datos).filter(|x| !ya_escrita(&x.0, s))) {
+        Some((texto, gancho)) => Contestacion { texto: if resto.is_empty() { texto } else { format!("{resto}\n\n{texto}") }, gancho, ..c },
+        None => c,
+    }
 }
 
 /// Preguntan qué día viene.
@@ -81,7 +122,7 @@ const DEL_DINERO: [&str; 16] = [
 
 /// Ya se le preguntó cuánto tiene, siguió escribiendo y no lo dijo. No se le insiste: a uno de otra provincia se le preguntó cuatro veces en una hora, no le alcanzaba y se
 /// fue (un cliente real, 23-dic). Medido en las charlas del negocio: después de esa pregunta deja de escribir la mitad.
-fn no_quiso_decir_cuanto(s: &Situacion) -> bool {
+pub(crate) fn no_quiso_decir_cuanto(s: &Situacion) -> bool {
     let lo_ultimo = s.historia.first().map_or(0, |l| l.fecha);
     let antes = &s.historia[hilo::de_ahora(s.historia).len()..];
     let reciente = |l: &&orbita_datos::flujos::Linea| l.fecha == 0 || lo_ultimo - l.fecha < 4 * 86_400;
@@ -226,6 +267,18 @@ pub(crate) fn nuevos(s: &Situacion) -> Vec<i64> {
 
 /// El catálogo completo se manda una sola vez. A quien ya lo vio, en PDF o en fotos, le van solo los que llegaron después; todo otra vez, únicamente si lo pide.
 /// A uno se le mandaron 28 fotos dos días seguidos, la segunda minutos después de pedir un solo carro (regla principal del dueño, 24-dic).
+/// La ficha del que se está hablando, si nunca se le mandó ni se le nombró.
+fn su_ficha(s: &Situacion, c: &Contestacion) -> Option<Contestacion> {
+    let v = hilo::el_de_ahora(s.historia, s.vehiculos).filter(|v| v.estado == "disponible")?;
+    let ficha = Adjunto::Vehiculo(v.id);
+    let nombre = normalizar(&v.nombre);
+    if s.dichos.contains(&crate::flujos::nombre(&ficha, s.vehiculos)) || s.historia.iter().filter(|l| l.propio).filter_map(|l| l.texto.as_deref()).any(|t| normalizar(t).contains(&nombre)) {
+        return None;
+    }
+    let (texto, gancho) = frase("si_de_esa_marca", s, &[("{trato}", promesas::trato(s.historia).0), ("{el_vehiculo}", crate::catalogo::hablado(v).as_str())]).filter(|x| !ya_escrita(&x.0, s))?;
+    Some(Contestacion { texto, gancho, adjunto: Some(ficha), citas: vec![], ..c.clone() })
+}
+
 pub(crate) fn sin_repetir_el_catalogo(c: Contestacion, s: &Situacion) -> Contestacion {
     // El que ya escogió: con ese se cierra, aunque hayan llegado otros o nunca haya visto todo.
     let uno = hilo::el_de_ahora(s.historia, s.vehiculos).is_some_and(|v| v.estado == "disponible");
@@ -246,6 +299,10 @@ pub(crate) fn sin_repetir_el_catalogo(c: Contestacion, s: &Situacion) -> Contest
         && let Some((texto, gancho)) = di("solo_los_nuevos")
     {
         return Contestacion { texto: junta(texto), gancho, adjunto: Some(Adjunto::Opciones(van)), ..c };
+    }
+    // Lo nombró y todavía no se le ha enseñado: primero su ficha. A «¿tienen jeep patriot?» se le hablaba de un descuento (25-dic).
+    if queda.is_empty() && let Some(c) = su_ficha(s, &c) {
+        return c;
     }
     // Habla de uno: se cierra con ese, hacia el día de la visita. Si no, cuál le gustó de los que vio.
     let claves = if uno { ["cierra_con_ese", "vio_los_carritos"] } else { ["vio_los_carritos", "ya_vio_todo"] };

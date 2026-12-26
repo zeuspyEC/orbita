@@ -112,7 +112,10 @@ pub fn abrir(nota: &str, general: Option<&str>, conversaba: bool, s: &Situacion)
     }
     // Primero lo que dice la nota; si no nombra ninguno, el que miraba cuando conversaron.
     // Lo que él escribió manda sobre el anuncio en que preguntó.
-    let suyo: Vec<&str> = dijo.iter().rev().copied().chain([sin_citas.as_str()]).collect();
+    // «Tal vez un cambio? Tengo un Nissan del 2001»: el que tiene es el suyo, no uno que busque aquí (dueño, 25-dic).
+    let es_el_que_da = |t: &str| t.split(['?', '.', '\n', '!', ';']).find(|o| orbita_intenciones::tiene_uno(o) || orbita_intenciones::el_suyo_sin_nombre(o, false).is_some() || crate::flujos::es_suyo(&normalizar(o))).map(str::to_owned);
+    let el_que_da: Option<String> = dijo.iter().find_map(|t| es_el_que_da(t)).or_else(|| es_el_que_da(&sin_citas));
+    let suyo: Vec<&str> = dijo.iter().rev().copied().filter(|t| es_el_que_da(t).is_none()).chain([sin_citas.as_str()].into_iter().filter(|t| es_el_que_da(t).is_none())).collect();
     let mut miraba = catalogo::que_le_interesa(&suyo, None, v);
     if miraba.is_empty() && conversaba {
         let dijo: Vec<&str> = s.historia.iter().filter(|l| !l.propio).filter_map(|l| l.texto.as_deref()).collect();
@@ -137,7 +140,9 @@ pub fn abrir(nota: &str, general: Option<&str>, conversaba: bool, s: &Situacion)
         sabe.push(format!("Le muestro {}", nombres.join(", ")));
     }
     // Nombra uno que no hay, o solo dijo que quiere algo económico: se parte de eso, que es lo suyo.
-    let ausente = if miraba.is_empty() { modelos::modelo(nota) } else { None };
+    let ausente = if miraba.is_empty() { match &el_que_da { Some(o) => modelos::modelo(&nota.replace(o.as_str(), " ")), None => modelos::modelo(nota) } } else { None };
+    // Escribió para un cambio y el que le gustaba no está: van todos, y se le pregunta por el suyo.
+    let lo_suyo_es = el_que_da.as_deref().filter(|_| escribio && uno.is_none()).and_then(modelos::modelo);
     let economico = dinero.is_none() && recomendar::gusto(&[Linea { texto: Some(nota.to_owned()), propio: false, tipo: "texto".into(), fecha: 0 }]).barato;
     if let Some(m) = &ausente {
         sabe.push(format!("Busca {m}: no hay en el catálogo"));
@@ -145,10 +150,11 @@ pub fn abrir(nota: &str, general: Option<&str>, conversaba: bool, s: &Situacion)
         sabe.push("Busca algo económico".into());
     }
     // Escribió hace un momento en otra parte: no es «hace poco hablamos», es contestarle.
-    let todos: Vec<i64> = if escribio && uno.is_none() && opciones.is_empty() && ausente.is_none() { crate::flujos::todas(v).iter().map(|x| x.id).collect() } else { vec![] };
+    let todos: Vec<i64> = if escribio && uno.is_none() && ((opciones.is_empty() && ausente.is_none()) || lo_suyo_es.is_some()) { crate::flujos::todas(v).iter().map(|x| x.id).collect() } else { vec![] };
     // Ya tiene sus fotos de cuando conversaron: solo se le contesta lo que preguntó ahora.
     let ya_lo_vio = uno.is_some_and(|u| s.historia.iter().filter(|l| l.propio).filter_map(|l| l.texto.as_deref()).any(|t| catalogo::que_le_interesa(&[t], None, v).iter().any(|x| x.0.id == u.id)));
     let claves: &[&str] = match (conversaba, uno, opciones.is_empty()) {
+        _ if lo_suyo_es.is_some() && !todos.is_empty() => &["captura_cambio", "captura_todos"],
         (true, Some(_), _) if escribio && ya_lo_vio => &["captura_conocido", "inicio_retomar"],
         (_, Some(_), _) if escribio => &["captura_vehiculo", "inicio_vehiculo"],
         (_, None, true) if !todos.is_empty() && dijimos.iter().any(|t| llegaron(t)) => &["captura_llegaron", "captura_todos", "inicio_nada"],
@@ -169,6 +175,9 @@ pub fn abrir(nota: &str, general: Option<&str>, conversaba: bool, s: &Situacion)
     }
     if let Some(m) = &ausente {
         datos.push(("{modelo}", m));
+    }
+    if let Some(m) = &lo_suyo_es {
+        datos.push(("{datos}", m));
     }
     if let Some(n) = &nombrado {
         datos.push(("{el_vehiculo}", n));
@@ -249,6 +258,7 @@ mod pruebas {
             turno,
             casos: &[],
             citas: true,
+            solo_informa: false,
             ahora: 0,
             frases: &[],
             ganchos: &SIN_GANCHOS,
@@ -262,6 +272,19 @@ mod pruebas {
         imagenes: &[],
         };
         abrir(nota, general, !historia.is_empty(), &s).unwrap()
+    }
+
+    /// Escribió por un cambio y el que le gustaba ya no está (dueño, 25-dic): el que tiene es el suyo, no uno que busque.
+    #[test]
+    fn quien_ofrece_un_cambio_por_uno_que_ya_no_esta() {
+        for (nota, ido, suyo) in [
+            ("Dijo: «Tal vez un cambio? Tengo un Chevrolet Vitara del 2003 4x4». Escribió por Marketplace por el Hyundai Tucson 2008", "Tucson", "Vitara"),
+            ("Escribió por Messenger por el Hyundai Tucson. Tengo un Mazda 323 del 98 para cambio", "Tucson", "Mazda"),
+        ] {
+            let a = arma(nota, None, &[], 0);
+            assert!(!a.texto.contains(ido) && !a.texto.contains("no lo tengo") && a.texto.contains("¿Aún lo tienes disponible?") && a.texto.contains("te ayudo a venderlo") && a.texto.contains(suyo) && a.texto.contains("sector"), "{nota}: {a:?}");
+            assert_eq!(a.vehiculos, [1, 2], "van todos los carros que hay, sin la moto: {a:?}");
+        }
     }
 
     #[test]

@@ -26,6 +26,7 @@ pub mod marcas;
 pub mod prueba;
 pub mod temporales;
 pub mod pedidos;
+pub mod pendientes;
 pub mod punto;
 pub mod respaldo;
 pub mod respuestas;

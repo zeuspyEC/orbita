@@ -202,6 +202,12 @@ pub(crate) fn dice(textos: &[&str], que: &str) -> bool {
     segura(textos).as_deref() == Some(que)
 }
 
+/// Lo que la red cree que pregunta, sin estar segura. Solo sirve cuando ya se sabe de cuál habla.
+pub(crate) fn a_medias(textos: &[&str]) -> Option<Intencion> {
+    let (que, certeza) = tema(textos)?;
+    (certeza >= QUIZA && ["precio", "tecnico", "deuda", "dato", "estado", "fotos"].contains(&que.as_str())).then(|| Intencion::leer(&que)).flatten()
+}
+
 /// Lo que se le contesta cuando ni las reglas ni la base de casos lo entendieron. `None`: la red tampoco.
 pub(crate) fn sin_reglas(s: &Situacion, textos: &[&str]) -> Option<Contestacion> {
     let (tema, certeza) = tema(textos)?;

@@ -18,17 +18,63 @@ const MOTORES: [Rasgo; 4] = [
     ("híbrido", &["hibrido", "hibrida", "hibridos"]),
     ("eléctrico", &["electrico", "electrica", "electricos"]),
 ];
-const TIPOS: [Rasgo; 6] = [
+const TIPOS: [Rasgo; 7] = [
     ("camioneta", &["camioneta", "camionetas", "pickup", "cabina", "balde", "batea"]),
     ("jeep", &["jeep", "jeeps", "suv", "suvs", "todoterreno"]),
     ("sedán", &["sedan", "sedanes"]),
     ("hatchback", &["hatchback", "hatchbacks"]),
     ("moto", &["moto", "motos", "motocicleta"]),
     ("furgoneta", &["furgoneta", "furgonetas", "van", "buseta"]),
+    // Lo que no es moto, camioneta ni furgoneta.
+    ("liviano", &["liviano", "livianos"]),
 ];
+
+/// El color como lo dice el catálogo, cómo lo dice un cliente y cuáles se le parecen.
+type Color = (&'static str, &'static [&'static str], &'static [&'static str]);
+const COLORES: [Color; 14] = [
+    ("rojo", &["rojo", "roja", "rojos", "rojas", "rojito", "rojita", "rojitos"], &["vino", "tomate", "naranja"]),
+    ("vino", &["vino", "guinda", "concho"], &["rojo"]),
+    ("azul", &["azul", "azules", "azulito", "azulita"], &["celeste"]),
+    ("celeste", &["celeste", "celestes"], &["azul"]),
+    ("verde", &["verde", "verdes", "verdecito"], &["esmeralda"]),
+    ("esmeralda", &["esmeralda"], &["verde"]),
+    ("blanco", &["blanco", "blanca", "blancos", "blancas", "blanquito", "blanquita"], &["beige", "crema", "gris"]),
+    ("gris", &["gris", "grises", "plomo", "ploma", "plomos", "plomito", "plata", "plateado", "plateada", "plateados"], &["negro", "blanco"]),
+    ("negro", &["negro", "negra", "negros", "negras", "negrito", "negrita"], &["gris"]),
+    ("amarillo", &["amarillo", "amarilla", "amarillos"], &["dorado", "tomate", "naranja"]),
+    ("dorado", &["dorado", "dorada", "dorados"], &["beige", "amarillo"]),
+    ("beige", &["beige", "crema", "hueso"], &["blanco", "dorado"]),
+    ("cafe", &["cafe", "cafes", "marron"], &["vino", "beige"]),
+    ("tomate", &["tomate", "naranja", "anaranjado", "anaranjada"], &["rojo", "amarillo"]),
+];
+
+/// Los colores que pide, uno por bit: «uno rojo o azul», «carros blancos». «El rojo» y «¿es rojo?» hablan de uno que ya vio, y «no rojo» no lo pide.
+fn colores_que_pide(p: &[&str]) -> u16 {
+    let mut van = 0;
+    for (i, x) in p.iter().enumerate() {
+        let antes = i.checked_sub(1).map_or("", |n| p[n]);
+        let senala = matches!(antes, "el" | "la" | "ese" | "esa" | "este" | "esta" | "del" | "al" | "es" | "era" | "mi" | "su" | "casa" | "luz");
+        // «Vino con plata» no pide ningún color.
+        let otra_cosa = matches!(*x, "vino" | "plata" | "concho" | "hueso" | "crema" | "cafe" | "tomate") && !matches!(antes, "en" | "color" | "uno" | "una" | "o" | "carro" | "auto" | "carrito" | "y");
+        let niega = p[i.saturating_sub(4)..i].iter().any(|w| matches!(*w, "no" | "menos" | "excepto" | "ni"));
+        if !senala && !otra_cosa && !niega
+            && let Some(n) = COLORES.iter().position(|c| c.1.contains(x))
+        {
+            van |= 1 << n;
+        }
+    }
+    van
+}
+
+/// Es de alguno de esos colores. Si el catálogo no dice de qué color es, no.
+fn de_esos_colores(v: &Vehiculo, cuales: u16) -> bool {
+    v.color.as_deref().is_some_and(|c| COLORES.iter().enumerate().any(|(n, x)| cuales & (1 << n) != 0 && crate::catalogo::de_color(x.0, c)))
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Gusto {
+    /// De estos colores: cada bit, uno de `COLORES`.
+    colores: u16,
     caja: Option<usize>,
     motor: Option<usize>,
     tipo: Option<usize>,
@@ -62,6 +108,7 @@ impl Gusto {
         usize::from(self.caja.is_some()) + usize::from(self.motor.is_some()) + usize::from(self.tipo.is_some()) + usize::from(self.desde.is_some()) + usize::from(self.dinero.is_some())
             + usize::from(self.puertas.is_some())
             + usize::from(self.cilindros.is_some())
+            + usize::from(self.colores != 0)
             + usize::from(self.cuatro)
             + usize::from(self.aire)
             + usize::from(self.doble.is_some())
@@ -85,6 +132,8 @@ impl Gusto {
         v.extend(self.desde.map(|a| format!("del {a} en adelante")));
         v.extend(self.puertas.map(|n| format!("de {n} puertas")));
         v.extend(self.cilindros.map(|n| format!("motor {}.{}", n / 10, n % 10)));
+        let colores: Vec<&str> = COLORES.iter().enumerate().filter(|(n, _)| self.colores & (1 << n) != 0).map(|x| x.1.0).collect();
+        v.extend((!colores.is_empty()).then(|| format!("en {}", colores.join(" o "))));
         v.extend(match self.dinero {
             Some(Presupuesto { min: Some(a), max: Some(b) }) => Some(format!("entre ${} y ${}", miles(a.into()), miles(b.into()))),
             Some(Presupuesto { max: Some(b), .. }) => Some(format!("hasta ${}", miles(b.into()))),
@@ -98,6 +147,7 @@ impl Gusto {
     pub fn admite(&self, v: &Vehiculo) -> bool {
         let max = self.dinero.and_then(|d| d.max).map_or(i64::MAX, |m| i64::from(m) * 11 / 10);
         self.puertas.is_none_or(|n| puertas(v).is_none_or(|x| x == n))
+            && (self.colores == 0 || v.color.is_none() || de_esos_colores(v, self.colores))
             && self.cilindros.is_none_or(|n| motor(v).is_none_or(|x| x == n))
             && self.caja.is_none_or(|c| cumple(v.transmision.as_deref(), c, &CAJAS) != Some(false))
             && self.motor.is_none_or(|c| cumple(v.combustible.as_deref(), c, &MOTORES) != Some(false))
@@ -147,7 +197,7 @@ const AHORRA: u16 = 15;
 
 /// «Que no gaste mucho», «ahorrador», «económico en gasolina». Recibe el texto normalizado.
 pub(crate) fn que_gaste_poco(t: &str) -> bool {
-    ["no gast", "gaste poco", "gasta poco", "gasten poco", "ahorrador", "poco consumo", "bajo consumo", "no consum", "consuma poco", "consume poco", "economico en gasolina", "economico de gasolina", "economico en combustible", "rinda ", "rendidor", "menos gast", "menos consum", "menos gasolina", "menos combustible", "poca gasolina", "poco combustible"].iter().any(|x| t.contains(x))
+    ["no trag", "trague poco", "traga poco", "poco tragon", "no sea tragon", "no sean tragon", "no gast", "gaste poco", "gasta poco", "gasten poco", "ahorrador", "poco consumo", "bajo consumo", "no consum", "consuma poco", "consume poco", "economico en gasolina", "economico de gasolina", "economico en combustible", "rinda ", "rendidor", "menos gast", "menos consum", "menos gasolina", "menos combustible", "poca gasolina", "poco combustible"].iter().any(|x| t.contains(x))
 }
 
 fn barato(p: &str) -> bool {
@@ -250,7 +300,7 @@ pub fn traccion(v: &Vehiculo) -> Option<&'static str> {
 }
 
 /// Su nombre en el catálogo lo dice: «Corsa 5P A/C 1.4L», «Cheyenne 4X4 T/M A/A».
-fn con_aire(v: &Vehiculo) -> bool {
+pub(crate) fn con_aire(v: &Vehiculo) -> bool {
     let t = format!(" {} ", normalizar(&format!("{} {}", v.nombre, v.detalle.as_deref().unwrap_or(""))).replace(',', " "));
     [" a/c ", " a/a ", " ac ", " aire acondicionado "].iter().any(|x| t.contains(x))
 }
@@ -303,6 +353,9 @@ pub fn gusto(historia: &[Linea]) -> Gusto {
         g.puertas = g.puertas.or_else(|| puertas_que_pide(&p));
         // Al nombrar un vehículo del catálogo («Corsa 1.4») no pide un cilindraje.
         g.cilindros = g.cilindros.or_else(|| cilindraje(&normal).filter(|_| p.len() <= 8 && !t.contains('·') && modelos::modelo(t).is_none()));
+        if g.colores == 0 && p.len() <= 14 && !t.contains('·') && modelos::modelo(t).is_none() {
+            g.colores = colores_que_pide(&p);
+        }
         if g.desde.is_none() && !g.mas_nuevo && quiere_mas_nuevo(&normal) {
             // Más nuevo que lo último que se le mostró.
             let mostrado = historia[donde + 1..].iter().skip_while(|x| !x.propio).take_while(|x| x.propio).filter_map(|x| x.texto.as_deref()).map(anio_y_precio);
@@ -319,7 +372,8 @@ pub fn gusto(historia: &[Linea]) -> Gusto {
         g.doble = g.doble.or_else(|| cabina_que_pide(&normal));
         g.aire = g.aire || pide_con_aire(&normal);
         g.cuatro = g.cuatro || ["4x4", "4 x 4", "4 por 4", "4wd"].iter().any(|x| normal.contains(x));
-        g.motos = g.motos || p.iter().any(|x| x.starts_with("moto"));
+        // «Con motor 1.6» no pide una moto.
+        g.motos = g.motos || p.iter().any(|x| x.starts_with("moto") && !matches!(*x, "motor" | "motores"));
     }
     g
 }
@@ -331,7 +385,47 @@ pub fn pide_uno_asi(textos: &[&str]) -> bool {
     }
     let l: Vec<Linea> = textos.iter().rev().map(|t| Linea { texto: Some((*t).to_owned()), propio: false, tipo: "texto".into(), fecha: 0 }).collect();
     let g = gusto(&l);
-    g.mas_nuevo || g.puertas.is_some() || g.cilindros.is_some() || g.desde.is_some() || g.caja.is_some() || g.motor.is_some() || g.tipo.is_some() || g.cuatro || g.aire || g.doble.is_some() || g.ahorra
+    g.mas_nuevo || g.puertas.is_some() || g.cilindros.is_some() || g.desde.is_some() || g.caja.is_some() || g.motor.is_some() || g.tipo.is_some() || g.cuatro || g.aire || g.doble.is_some() || g.ahorra || g.colores != 0
+}
+
+/// «¿Qué carros rojos tiene?», «busco uno 1.6», «¿hay alguno automático?»: pide todos los que sean así, y no un dato del que está viendo.
+pub(crate) fn pide_los_que_sean_asi(textos: &[&str]) -> bool {
+    static PIDE: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(busco|buscaba|quiero|quisiera|necesito|me interesan?|algun\w*|algo|un[oa]|carr\w+|autos?|vehiculos?|motos?|camionetas?|los que|las que|cuales|opciones|muestr\w+|mand[ae]\w*|en color|de color|color)\b"));
+    static DE_UNO: LazyLock<Regex> = LazyLock::new(|| patron(r"\b(es|sera|ese|esa|este|esta|una pregunta|una consulta)\b"));
+    let t = normalizar(&textos.join(" "));
+    pide_uno_asi(textos) && PIDE.is_match(&t) && !DE_UNO.is_match(&t)
+}
+
+/// Los que más se acercan cuando no hay ninguno así: un color de la misma familia, un motor de dos décimas más o menos, y las demás cosas que pidió. Lo que no se parece en
+/// nada no se ofrece como parecido (dueño, 25-dic).
+fn los_mas_parecidos<'a>(g: &Gusto, todos: &'a [Vehiculo], meta: i64) -> Vec<&'a Vehiculo> {
+    let familia = COLORES.iter().enumerate().filter(|(n, _)| g.colores & (1 << n) != 0).flat_map(|x| x.1.2).copied().collect::<Vec<_>>();
+    let puntos = |v: &Vehiculo| {
+        let mut p = 0;
+        if g.colores != 0 {
+            p += if de_esos_colores(v, g.colores) { 3 } else { v.color.as_deref().map_or(0, |c| if familia.iter().any(|x| crate::catalogo::de_color(x, c)) { 2 } else { 0 }) };
+        }
+        if let Some((pide, es)) = g.cilindros.zip(motor(v)) {
+            p += match pide.abs_diff(es) { 0 => 3, 1 | 2 => 2, _ => 0 };
+        }
+        p += if g.puertas.is_some() && puertas(v) == g.puertas { 3 } else { 0 };
+        p += if g.caja.is_some_and(|c| cumple(v.transmision.as_deref(), c, &CAJAS) == Some(true)) { 3 } else { 0 };
+        p += if g.motor.is_some_and(|c| cumple(v.combustible.as_deref(), c, &MOTORES) == Some(true)) { 3 } else { 0 };
+        p += if g.desde.zip(v.anio).is_some_and(|(a, es)| es >= a - 3) { 2 } else { 0 };
+        p += if g.cuatro && es_4x4(v) { 3 } else if g.cuatro && clase(v) == Some("jeep") { 2 } else { 0 };
+        p += if g.aire && con_aire(v) { 3 } else { 0 };
+        p + if g.doble.is_some() && de_tipo(v, 0) { 2 } else { 0 }
+    };
+    // El tipo y el dinero no se cambian por otra cosa: a quien pide una camioneta no se le ofrece un sedán del mismo color.
+    let tope = g.dinero.and_then(|d| d.max).map_or(i64::MAX, |m| i64::from(m) * 11 / 10);
+    let mut v: Vec<(i32, &Vehiculo)> = todos
+        .iter()
+        .filter(|v| v.estado == "disponible" && v.moto == g.motos && g.tipo.is_none_or(|t| de_tipo(v, t)) && (g.dinero.is_none() || v.precio.is_some_and(|p| p <= tope)))
+        .map(|v| (puntos(v), v))
+        .filter(|x| x.0 > 0)
+        .collect();
+    v.sort_by_key(|(p, v)| (-p, (v.precio.unwrap_or(i64::MAX / 4) - meta).abs()));
+    v.into_iter().take(4).map(|x| x.1).collect()
 }
 
 /// `None`: el catálogo no lo dice.
@@ -344,6 +438,9 @@ fn de_tipo(v: &Vehiculo, tipo: usize) -> bool {
     // Moto lo dice el catálogo (la misma regla de AutoPublicador), aunque el nombre no lo diga.
     if TIPOS[tipo].0 == "moto" {
         return v.moto;
+    }
+    if TIPOS[tipo].0 == "liviano" {
+        return !v.moto && !matches!(clase(v), Some("camioneta" | "furgoneta"));
     }
     let t = todo(v);
     // El catálogo casi nunca lo escribe, pero todo el mundo sabe que una D-Max es una camioneta y un Vitara, un jeep.
@@ -413,15 +510,18 @@ pub fn ofrecer(g: &Gusto, todos: &[Vehiculo], historia: &[Linea]) -> Option<Ofer
         .flat_map(|t| crate::catalogo::que_le_interesa(&[t], None, todos))
         .map(|x| x.0.id)
         .collect();
+    // Pide una característica ahora mismo: van todos los que la cumplen, aunque alguno ya se le haya enviado (dueño, 25-dic).
+    let ahora: Vec<&str> = historia.iter().take_while(|l| !l.propio).filter_map(|l| l.texto.as_deref()).collect();
+    let pide_ahora = !ahora.is_empty() && pide_uno_asi(&ahora) && !g.mas_nuevo && ahora.iter().all(|t| presupuesto(&normalizar(t)).is_none() && !normalizar(t).contains("otr"));
     let libres: Vec<&Vehiculo> =
-        todos.iter().filter(|v| v.estado == "disponible" && v.moto == g.motos && !presentados.contains(&v.id)).collect();
+        todos.iter().filter(|v| v.estado == "disponible" && v.moto == g.motos && (pide_ahora || !presentados.contains(&v.id))).collect();
     // Si el catálogo no distingue ese tipo, no se puede decir ni que hay ni que no hay.
     let tipo = g.tipo.filter(|t| libres.iter().any(|v| de_tipo(v, *t)));
-    if libres.is_empty() || (tipo.is_none() && (g.tipo.is_some() || ((g.caja, g.motor, g.desde, g.dinero, g.puertas, g.cilindros, g.cuatro, g.aire, g.doble, g.ahorra) == Default::default() && !g.barato))) {
+    if libres.is_empty() || (tipo.is_none() && (g.tipo.is_some() || ((g.caja, g.motor, g.desde, g.dinero, g.puertas, g.cilindros, g.cuatro, g.aire, g.doble, g.ahorra) == Default::default() && !g.barato && g.colores == 0))) {
         return None;
     }
     // «Económico» sin decir cuánto: lo más barato del patio puede ofender a quien piensa en $15.000. Se pregunta.
-    if g.barato && (g.dinero, g.caja, g.motor, g.desde, g.tipo, g.puertas, g.cilindros, g.cuatro, g.aire, g.doble, g.ahorra) == Default::default() {
+    if g.barato && g.colores == 0 && (g.dinero, g.caja, g.motor, g.desde, g.tipo, g.puertas, g.cilindros, g.cuatro, g.aire, g.doble, g.ahorra) == Default::default() {
         let ya = historia.iter().any(|l| l.propio && l.texto.as_deref().is_some_and(le_pregunto_cuanto));
         return (!ya).then(|| Oferta {
             texto: format!("Tengo varios carritos. Para pasarte los que mejor te queden, {}", minuscula(PREGUNTAS[0])),
@@ -446,6 +546,7 @@ pub fn ofrecer(g: &Gusto, todos: &[Vehiculo], historia: &[Linea]) -> Option<Ofer
             && (g.dinero.is_none() || v.precio.is_some_and(|p| (min..=tope).contains(&p)))
             && g.puertas.is_none_or(|n| puertas(v) == Some(n))
             && g.cilindros.is_none_or(|n| motor(v) == Some(n))
+            && (g.colores == 0 || de_esos_colores(v, g.colores))
             && (!g.cuatro || es_4x4(v))
             && (!g.aire || con_aire(v))
             && (!g.ahorra || motor(v).is_some_and(|m| m <= AHORRA))
@@ -479,14 +580,22 @@ pub fn ofrecer(g: &Gusto, todos: &[Vehiculo], historia: &[Linea]) -> Option<Ofer
         let texto = format!("Lo más económico que tengo es {}, está en ${} negociable.", crate::catalogo::hablado(v), miles(v.precio.unwrap_or_default()));
         return Some(Oferta { texto, catalogo: false, opciones: vec![v.id], invita: true, no_hay: true });
     }
+    // Ninguno es así: se le dice, y van los que más se parecen. Nunca como si fueran lo que pidió (dueño, 25-dic).
+    let parecidos = if van.is_empty() && pide_ahora { los_mas_parecidos(g, todos, meta) } else { vec![] };
     if van.is_empty() {
         // Ya vio lo que hay: mandárselo otra vez no le sirve. Se le avisa cuando llegue uno así.
-        if (g.puertas.is_some() || g.cilindros.is_some() || g.mas_nuevo || g.cuatro || g.aire || g.doble.is_some()) && !presentados.is_empty() {
+        if (g.puertas.is_some() || g.cilindros.is_some() || g.mas_nuevo || g.cuatro || g.aire || g.doble.is_some()) && !presentados.is_empty() || g.colores != 0 || !parecidos.is_empty() {
             let asi = g.dicho(true);
             let mut l = asi.chars();
             let asi: String = l.next().map(|c| c.to_uppercase().chain(l).collect()).unwrap_or_default();
             let (ninguno, uno) = if g.doble.is_some() || g.tipo.is_some_and(|t| matches!(TIPOS[t].0, "camioneta" | "moto" | "furgoneta")) { ("ninguna", "una") } else { ("ninguno", "uno") };
-            return Some(Oferta { texto: format!("{asi} no me queda {ninguno} por ahora, apenas me llegue {uno} te aviso."), catalogo: false, opciones: vec![], invita: false, no_hay: true });
+            let mut texto = format!("{asi} no me queda {ninguno} por ahora, apenas me llegue {uno} te aviso.");
+            match parecidos.len() {
+                0 => {}
+                1 => texto.push_str("\n\nLo más parecido que tengo es esto:"),
+                _ => texto.push_str("\n\nLos más parecidos que tengo son estos:"),
+            }
+            return Some(Oferta { texto, catalogo: false, invita: !parecidos.is_empty(), opciones: parecidos.iter().map(|v| v.id).collect(), no_hay: true });
         }
         return Some(Oferta {
             texto: "Por ahora no tengo uno así. Te paso todos los carritos que tengo, por si alguno te sirve.".into(),
@@ -500,10 +609,22 @@ pub fn ofrecer(g: &Gusto, todos: &[Vehiculo], historia: &[Linea]) -> Option<Ofer
     let dichas: Vec<String> = historia.iter().filter(|l| l.propio).filter_map(|l| l.texto.as_deref()).map(usted).collect();
     let falta = [g.dinero.is_none(), g.caja.is_none(), true];
     // «Solo quiero 1.4 nomás»: ya dijo lo que quiere, no se le pregunta más.
-    let invita = g.cilindros.is_some() || g.puertas.is_some() || g.mas_nuevo || g.cuatro || g.aire || g.doble.is_some() || g.ahorra;
+    let invita = g.colores != 0 || g.cilindros.is_some() || g.puertas.is_some() || g.mas_nuevo || g.cuatro || g.aire || g.doble.is_some() || g.ahorra;
     let pregunta = if invita { "" } else { PREGUNTAS.iter().zip(falta).enumerate().map(|(i, (p, f))| (p, f && !(i == 0 && dichas.iter().any(|d| le_pregunto_cuanto(d))))).find(|(p, f)| *f && !dichas.iter().any(|d| d.contains(&usted(pelada(p))))).map_or("", |x| x.0) };
+    // «En rojo tengo estas opciones»: se le contesta con lo que pidió (dueño, 25-dic).
+    let como = if g.colores != 0 || g.cilindros.is_some() {
+        let asi = g.dicho(true);
+        let asi = if asi.starts_with("motor") { format!("con {asi}") } else { asi };
+        let mut l = asi.chars();
+        let asi: String = l.next().map(|c| c.to_uppercase().chain(l).collect()).unwrap_or_default();
+        format!("{asi} tengo {}:", if van.len() == 1 { "esta opción" } else { "estas opciones" })
+    } else {
+        String::new()
+    };
     let intro = if g.mas_nuevo {
         "Más nuevos tengo estos:"
+    } else if !como.is_empty() {
+        &como
     } else if g.ahorra {
         if van.len() == 1 { "De los que menos gastan tengo este:" } else { "De los que menos gastan tengo estos:" }
     } else {
@@ -625,6 +746,43 @@ mod pruebas {
         assert_eq!(patio.iter().filter(|x| de_tipo(x, jeep)).map(|x| x.id).collect::<Vec<_>>(), [2]);
     }
 
+    /// «En rojo tengo estas opciones»: todos los que cumplen, aunque ya se le hayan enviado; y si no hay, lo más parecido, dicho claro (dueño, 25-dic).
+    #[test]
+    fn manda_todos_los_que_cumplen_y_si_no_hay_lo_mas_parecido() {
+        let c = |id, nombre: &str, precio, color: &str| Vehiculo { id, color: Some(color.into()), ..v(nombre, 2005, precio, "Manual", "Gasolina") };
+        let patio = [c(1, "Marca Cometa 1.4", 3000, "Rojo"), c(2, "Marca Lucero 1.6", 4000, "Rojo"), c(3, "Marca Trueno 1.6", 5000, "Vino"), c(4, "Marca Sol 2.4", 6000, "Celeste Perlado"), c(5, "Marca Faro 3.0", 7000, "Negro"),
+            Vehiculo { estado: "vendido".into(), ..c(6, "Marca Nube 1.6", 3500, "Rojo") }, Vehiculo { moto: true, ..c(7, "Marca Rayo", 2000, "Rojo") }];
+        let l = |propio: bool, t: &str| Linea { texto: Some(t.into()), propio, tipo: "texto".into(), fecha: 0 };
+        let visto = |t: &str| vec![l(false, t), l(true, "Marca Cometa 1.4 2005 · $3.000"), l(true, "Marca Sol 2.4 2005 · $6.000")];
+        let va = |t: &str| ofrecer(&gusto(&visto(t)), &patio, &visto(t)).unwrap_or_else(|| panic!("{t}"));
+        for t in ["tiene carros rojos?", "busco uno rojo", "algo en rojo", "en color rojo tiene?", "rojo"] {
+            let o = va(t);
+            assert!(o.opciones == [1, 2] && o.texto.starts_with("En rojo tengo estas opciones:") && !o.no_hay, "{t}: {o:?}");
+        }
+        for t in ["uno con motor 1.6", "que motores 1.6 tiene en carros?"] {
+            assert!(!gusto(&[l(false, t)]).motos, "{t}");
+        }
+        let o = va("quiero uno 1.6");
+        assert!(o.opciones == [2, 3] && o.texto.starts_with("Con motor 1.6 tengo estas opciones:"), "{o:?}");
+        assert_eq!(va("uno rojo 1.6").opciones, [2], "las dos cosas a la vez");
+        assert_eq!(va("uno rojo o negro").opciones, [1, 2, 5]);
+        // No hay: se le dice, y lo que más se acerca.
+        for (t, van, dice) in [("busco uno azul", vec![4], "En azul no me queda"), ("quiero uno 1.5", vec![1, 2, 3], "Motor 1.5 no me queda"), ("uno blanco 1.4", vec![1, 2, 3], "no me queda")] {
+            let o = va(t);
+            assert!(o.opciones == van && o.no_hay && o.texto.contains(dice) && o.texto.contains("parecido"), "{t}: {o:?}");
+        }
+        // Nada se le parece: no se le manda cualquier cosa, y queda anotado.
+        let o = va("busco uno verde");
+        assert!(o.opciones.is_empty() && o.no_hay && !o.catalogo && o.texto.starts_with("En verde no me queda"), "{o:?}");
+        // Esto no pide un color.
+        for t in ["el rojo", "es rojo?", "que no sea rojo", "ya vino mi hermano", "tengo la plata lista", "me gusta ese azul"] {
+            assert_eq!(gusto(&[l(false, t)]).colores, 0, "{t}");
+        }
+        assert!(pide_los_que_sean_asi(&["que carros rojos tiene?"]) && pide_los_que_sean_asi(&["hay alguno automatico"]) && !pide_los_que_sean_asi(&["ese es automatico?"]) && !pide_los_que_sean_asi(&["buenas tardes"]));
+        // Lo que queda anotado se vuelve a entender cuando llegue uno así.
+        assert_eq!(gusto(&[l(false, &format!("busco uno {}", gusto(&[l(false, "uno rojo 1.6")]).dicho(true)))]), gusto(&[l(false, "uno rojo 1.6")]));
+    }
+
     /// Un cliente real, 22-dic: vio el Corsa 2002, dijo «muchos años», luego «solo quiero 1.4 nomás»; otro pidió «3 puertas».
     #[test]
     fn busca_mas_nuevo_con_ese_motor_o_esas_puertas() {
@@ -640,7 +798,7 @@ mod pruebas {
         let con = |t: &str| [vec![l(false, t)], visto.to_vec()].concat();
         let o = va(&con("Muchos años"));
         assert!(o.opciones == [2, 3] && o.texto.starts_with("Más nuevos tengo estos"), "{o:?}");
-        assert_eq!(va(&con("Solo quiero 1.4 nomás")).opciones, [3], "el Cometa ya lo vio");
+        assert_eq!(va(&con("Solo quiero 1.4 nomás")).opciones, [1, 3], "el Cometa también es 1.4, aunque ya lo vio");
         let o = va(&con("3 puertas"));
         assert!(o.opciones.is_empty() && !o.catalogo && o.texto.starts_with("De 3 puertas no me queda ninguno por ahora"), "{o:?}");
         assert_eq!(va(&con("de 4 puertas")).opciones, [3]);
